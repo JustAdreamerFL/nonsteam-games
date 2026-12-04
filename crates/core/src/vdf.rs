@@ -159,13 +159,26 @@ pub fn write_file(path: &std::path::Path, map: &VdfMap) -> Result<()> {
         file.sync_all().ok();
     }
     if let Err(first) = std::fs::rename(&tmp, path) {
-        // Windows cannot rename over an existing file.
+        // Windows cannot always replace a file that is open or indexed. Move the
+        // original aside first, never delete it before the new file is in place.
         if path.exists() {
-            std::fs::remove_file(path).ok();
+            let aside = path.with_extension("vdf.replace-backup");
+            let _ = std::fs::remove_file(&aside);
+            std::fs::rename(path, &aside).with_context(|| {
+                format!("move original {} aside", path.display())
+            })?;
+            if let Err(error) = std::fs::rename(&tmp, path) {
+                let _ = std::fs::rename(&aside, path);
+                return Err(error).with_context(|| {
+                    format!("replace {} after {first}", path.display())
+                });
+            }
+            let _ = std::fs::remove_file(&aside);
+        } else {
+            return Err(first).with_context(|| {
+                format!("replace {}", path.display())
+            });
         }
-        std::fs::rename(&tmp, path).with_context(|| {
-            format!("replace {} ({first})", path.display())
-        })?;
     }
     Ok(())
 }

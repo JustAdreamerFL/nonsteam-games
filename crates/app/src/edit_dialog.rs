@@ -97,21 +97,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let refs_for_reset = refs.clone();
     let game_for_reset = game.clone();
     reset.connect_clicked(move |_| {
-        let refs = refs_for_reset.clone();
-        let game = game_for_reset.clone();
-        ui_common::toast(&refs.toast, &tr("Loading artwork…"));
-        ui_common::run_async(
-            move || artwork::ensure_artwork(&game, true),
-            move |messages| {
-                let text = if messages.is_empty() {
-                    tr("Official artwork refreshed")
-                } else {
-                    messages.join(", ")
-                };
-                ui_common::toast(&refs.toast, &text);
-                library::refresh(&refs);
-            },
-        );
+        crate::refresh_artwork(&refs_for_reset, &game_for_reset);
     });
     reset_row.add_suffix(&reset);
     danger.add(&reset_row);
@@ -222,23 +208,16 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         let dialog = dialog_for_save.clone();
                         ui_common::run_async(
                             move || {
-                                let outcome = artwork::install_artwork(
-                                    &game,
-                                    &nonsteam_core::paths::grid_dir(
-                                        &nonsteam_core::paths::config_dir(
-                                            &nonsteam_core::paths::steam_root().unwrap_or_default(),
-                                            None,
-                                        )
-                                        .unwrap_or_default(),
-                                    ),
-                                    Some(id),
-                                    true,
-                                    None,
-                                );
-                                outcome
+                                let _ = id;
+                                artwork::ensure_artwork(&game, true)
                             },
-                            move |_| {
-                                ui_common::toast(&refs.toast, &tr("Artwork is ready"));
+                            move |messages| {
+                                let text = if messages.is_empty() {
+                                    tr("Artwork is ready")
+                                } else {
+                                    messages.join("\n")
+                                };
+                                ui_common::toast(&refs.toast, &text);
                                 dialog.close();
                                 library::refresh(&refs);
                             },
