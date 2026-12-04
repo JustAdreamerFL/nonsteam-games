@@ -15,6 +15,7 @@ mod edit_dialog;
 mod i18n;
 mod image_cache;
 mod library;
+mod preferences_dialog;
 mod setup_dialog;
 mod tilt_picture;
 mod ui_common;
@@ -140,9 +141,25 @@ fn build_ui(app: &adw::Application) {
     });
     window.add_action(&shortcuts_action);
 
+    let preferences_action = gio::SimpleAction::new("preferences", None);
+    preferences_action.connect_activate({
+        let refs = refs.clone();
+        move |_, _| preferences_dialog::open_preferences_dialog(&refs)
+    });
+    window.add_action(&preferences_action);
+
+    let about_action = gio::SimpleAction::new("about", None);
+    about_action.connect_activate({
+        let refs = refs.clone();
+        move |_, _| show_about(&refs)
+    });
+    window.add_action(&about_action);
+
     app.set_accels_for_action("win.add-game", &["<Control>n"]);
     app.set_accels_for_action("win.refresh", &["<Control>r"]);
     app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
+    app.set_accels_for_action("win.preferences", &["<Control>comma"]);
+    app.set_accels_for_action("app.quit", &["<Control>q"]);
 
     window.present();
 
@@ -207,6 +224,22 @@ fn build_ui(app: &adw::Application) {
     }
 
     #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_PREFERENCES").is_some() {
+        let refs = refs.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            preferences_dialog::open_preferences_dialog(&refs);
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_ABOUT").is_some() {
+        let refs = refs.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            show_about(&refs);
+        });
+    }
+
+    #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_ADD").is_some() {
         eprintln!("test hook: scheduling add dialog");
         let refs = refs.clone();
@@ -225,12 +258,31 @@ pub(crate) fn rebuild_menu(refs: &UiRefs) {
 
 fn build_menu() -> gio::Menu {
     let menu = gio::Menu::new();
-    if !sgdb::has_key() {
-        menu.append(Some(&tr("SteamGridDB API key…")), Some("win.sgdb-setup"));
-    }
-    menu.append(Some(&tr("Refresh library")), Some("win.refresh"));
-    menu.append(Some(&tr("Keyboard Shortcuts")), Some("win.shortcuts"));
+    let app_section = gio::Menu::new();
+    app_section.append(Some(&tr("Preferences")), Some("win.preferences"));
+    app_section.append(Some(&tr("Refresh library")), Some("win.refresh"));
+    app_section.append(Some(&tr("Keyboard Shortcuts")), Some("win.shortcuts"));
+    menu.append_section(None, &app_section);
+
+    let system_section = gio::Menu::new();
+    system_section.append(Some(&tr("About nonsteam games")), Some("win.about"));
+    system_section.append(Some(&tr("Quit")), Some("app.quit"));
+    menu.append_section(None, &system_section);
     menu
+}
+
+fn show_about(refs: &UiRefs) {
+    let about = adw::AboutDialog::builder()
+        .application_name("nonsteam games")
+        .application_icon("applications-games-symbolic")
+        .developer_name("JustAdreamerFL")
+        .developers(["JustAdreamerFL"])
+        .version(env!("CARGO_PKG_VERSION"))
+        .website("https://github.com/JustAdreamerFL/nonsteam-games")
+        .issue_url("https://github.com/JustAdreamerFL/nonsteam-games/issues")
+        .license_type(gtk::License::Gpl20)
+        .build();
+    about.present(Some(&refs.window));
 }
 
 fn show_shortcuts(refs: &UiRefs) {
@@ -250,6 +302,8 @@ fn show_shortcuts(refs: &UiRefs) {
         (tr("Add Game…"), "Ctrl+N"),
         (tr("Refresh library"), "Ctrl+R"),
         (tr("Keyboard Shortcuts…"), "Ctrl+?"),
+        (tr("Preferences"), "Ctrl+,"),
+        (tr("Quit"), "Ctrl+Q"),
     ] {
         let row = adw::ActionRow::builder().title(title).build();
         let label = gtk::Label::new(Some(accel));
