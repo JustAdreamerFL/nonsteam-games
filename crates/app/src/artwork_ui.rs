@@ -3,7 +3,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::artwork::{self, Artwork, AssetSpec, ASSET_SPECS};
 use nonsteam_core::sgdb::{self, SgdbAsset, SgdbGame};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
