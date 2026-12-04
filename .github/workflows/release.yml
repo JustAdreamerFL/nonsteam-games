@@ -28,7 +28,6 @@ jobs:
           export VERSION
           ./packaging/build-linux.sh "$VERSION"
           (cd dist/installed-linux && zip -qr "../NonSteamGames-$VERSION-linux-installed.zip" .)
-          cp "dist/NonSteamGames-$VERSION-linux-portable.zip" "dist/NonSteamGames-$VERSION-linux-portable.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-dist
