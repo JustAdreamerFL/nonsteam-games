@@ -1,6 +1,10 @@
+use crate::artwork::{self, ASSET_SPECS};
+use crate::config;
 use crate::paths;
 use crate::vdf::{self, VdfMap, VdfValue};
 use anyhow::{Context, Result, bail};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,6 +33,26 @@ pub struct ApplyResult {
     pub shortcuts_path: PathBuf,
     pub grid_dir: PathBuf,
     pub backup: Option<PathBuf>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct RenameResult {
+    pub ok: bool,
+    pub old_appid: u32,
+    pub new_appid: u32,
+    pub name: String,
+    pub backup: Option<PathBuf>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct DeleteResult {
+    pub ok: bool,
+    pub appid: u32,
+    pub name: String,
+    pub backup: Option<PathBuf>,
+    pub removed_assets: Vec<String>,
     pub message: String,
 }
 
@@ -104,9 +128,17 @@ pub fn read_shortcuts(path: &Path) -> Result<Vec<(u32, VdfMap)>> {
     let Some(VdfValue::Map(entries)) = root.get("shortcuts") else {
         return Ok(Vec::new());
     };
-    Ok(entries
+    let mut indexed: Vec<(u64, u32, VdfMap)> = entries
         .iter()
-        .filter_map(|(key, value)| shortcut_map_from_entry(key, value))
+        .filter_map(|(key, value)| {
+            let index = key.parse::<u64>().unwrap_or(u64::MAX);
+            shortcut_map_from_entry(key, value).map(|(appid, map)| (index, appid, map))
+        })
+        .collect();
+    indexed.sort_by_key(|(index, _, _)| *index);
+    Ok(indexed
+        .into_iter()
+        .map(|(_, appid, map)| (appid, map))
         .collect())
 }
 
@@ -179,7 +211,8 @@ pub fn apply_game_with_check(
     if check_running && paths::steam_running() {
         bail!("Steam is running - close it first");
     }
-    let config = paths::config_dir(root, prefer_user).context("No Steam user config found")?;
+    let config = paths::config_dir(root, prefer_user)
+        .context("No Steam user config found")?;
     let shortcuts_path = config.join("shortcuts.vdf");
     let grid = paths::grid_dir(&config);
     paths::ensure_dir(&grid)?;
@@ -208,16 +241,307 @@ pub fn apply_game_with_check(
     })
 }
 
-fn first_existing(grid: &Path, appid: u32, suffixes: &[&str]) -> Option<PathBuf> {
-    for suffix in suffixes {
-        for extension in ["png", "jpg", "jpeg", "webp"] {
-            let path = grid.join(format!("{appid}{suffix}.{extension}"));
-            if path.is_file() {
-                return Some(path);
+pub fn read_game_ids() -> BTreeMap<String, u64> {
+    for path in config::config_read_candidates("game-ids.json") {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let Some(object) = value.as_object() else {
+            continue;
+        };
+        let mut out = BTreeMap::new();
+        for (key, item) in object {
+            if let Some(number) = item.as_u64() {
+                out.insert(key.clone(), number);
+            } else if let Some(text) = item.as_str().and_then(|value| value.parse::<u64>().ok()) {
+                out.insert(key.clone(), text);
+            }
+        }
+        return out;
+    }
+    BTreeMap::new()
+}
+
+pub fn write_game_ids(data: &BTreeMap<String, u64>) -> Result<()> {
+    let text = serde_json::to_string_pretty(data)?;
+    config::write_private("game-ids.json", &format!("{text}\n"))?;
+    Ok(())
+}
+
+pub fn stored_store_appid(game: &LibraryGame) -> Option<u64> {
+    read_game_ids()
+        .get(&game.appid.to_string())
+        .copied()
+        .filter(|value| *value > 0)
+}
+
+pub fn set_store_appid(shortcut_appid: u32, store_appid: Option<u64>) -> Result<()> {
+    let mut data = read_game_ids();
+    match store_appid.filter(|value| *value > 0) {
+        Some(value) => {
+            data.insert(shortcut_appid.to_string(), value);
+        }
+        None => {
+            data.remove(&shortcut_appid.to_string());
+        }
+    }
+    write_game_ids(&data)
+}
+
+pub fn store_appid_for(game: &LibraryGame) -> Option<u64> {
+    if let Some(saved) = stored_store_appid(game) {
+        return Some(saved);
+    }
+    let found = artwork::find_steam_game(&game.name)?;
+    let _ = set_store_appid(game.appid, Some(found.id));
+    Some(found.id)
+}
+
+pub fn update_shortcut_icon(shortcut_appid: u32, icon_path: &Path) -> Result<bool> {
+    let Some(root) = paths::steam_root() else {
+        return Ok(false);
+    };
+    let Some(config) = paths::config_dir(&root, None) else {
+        return Ok(false);
+    };
+    let shortcuts_path = config.join("shortcuts.vdf");
+    let mut entries = read_shortcuts(&shortcuts_path)?;
+    let Some((_, map)) = entries
+        .iter_mut()
+        .find(|(appid, _)| *appid == shortcut_appid)
+    else {
+        return Ok(false);
+    };
+    let _ = backup(&shortcuts_path)?;
+    map.insert(
+        "icon".into(),
+        VdfValue::String(icon_path.to_string_lossy().into_owned()),
+    );
+    write_shortcuts(&shortcuts_path, &entries)?;
+    Ok(true)
+}
+
+/// Rename a shortcut and move all of its grid art to the new crc32 appid.
+pub fn rename_game(
+    game: &LibraryGame,
+    new_name: &str,
+    store_appid: Option<u64>,
+) -> RenameResult {
+    let new_name = new_name.trim();
+    if new_name.is_empty() {
+        return RenameResult {
+            ok: false,
+            old_appid: game.appid,
+            new_appid: game.appid,
+            name: game.name.clone(),
+            backup: None,
+            message: "Name is empty".to_string(),
+        };
+    }
+    let Some(root) = paths::steam_root() else {
+        return RenameResult {
+            ok: false,
+            old_appid: game.appid,
+            new_appid: game.appid,
+            name: game.name.clone(),
+            backup: None,
+            message: "Steam installation not found".to_string(),
+        };
+    };
+    let Some(config) = paths::config_dir(&root, None) else {
+        return RenameResult {
+            ok: false,
+            old_appid: game.appid,
+            new_appid: game.appid,
+            name: game.name.clone(),
+            backup: None,
+            message: "No Steam user config found".to_string(),
+        };
+    };
+    let shortcuts_path = config.join("shortcuts.vdf");
+    let grid = paths::grid_dir(&config);
+    let mut entries = match read_shortcuts(&shortcuts_path) {
+        Ok(entries) => entries,
+        Err(error) => {
+            return RenameResult {
+                ok: false,
+                old_appid: game.appid,
+                new_appid: game.appid,
+                name: game.name.clone(),
+                backup: None,
+                message: error.to_string(),
+            };
+        }
+    };
+    let Some(index) = entries.iter().position(|(appid, _)| *appid == game.appid) else {
+        return RenameResult {
+            ok: false,
+            old_appid: game.appid,
+            new_appid: game.appid,
+            name: game.name.clone(),
+            backup: None,
+            message: "Shortcut not found".to_string(),
+        };
+    };
+    let exe = entries[index]
+        .1
+        .get("Exe")
+        .and_then(VdfValue::as_str)
+        .unwrap_or_default()
+        .trim_matches('"')
+        .to_string();
+    let (new_unsigned, new_signed) = shortcut_appid(&exe, new_name);
+    let backup = match backup(&shortcuts_path) {
+        Ok(backup) => backup,
+        Err(error) => {
+            return RenameResult {
+                ok: false,
+                old_appid: game.appid,
+                new_appid: game.appid,
+                name: game.name.clone(),
+                backup: None,
+                message: error.to_string(),
+            };
+        }
+    };
+
+    let mut moves = Vec::new();
+    for spec in ASSET_SPECS.iter() {
+        let old_stem = spec.stem(game.appid);
+        let new_stem = spec.stem(new_unsigned);
+        for extension in artwork::ASSET_EXTENSIONS {
+            let source = grid.join(format!("{old_stem}.{extension}"));
+            if !source.is_file() {
+                continue;
+            }
+            let target = grid.join(format!("{new_stem}.{extension}"));
+            if target.exists() && target != source {
+                return RenameResult {
+                    ok: false,
+                    old_appid: game.appid,
+                    new_appid: game.appid,
+                    name: game.name.clone(),
+                    backup,
+                    message: format!(
+                        "Target already exists: {}",
+                        target.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                };
+            }
+            moves.push((source, target));
+        }
+    }
+
+    entries[index].1.insert("AppName".into(), VdfValue::String(new_name.to_string()));
+    if new_unsigned != game.appid {
+        entries[index].1.insert("appid".into(), VdfValue::Int(new_signed));
+        if let Some(old_icon) = entries[index]
+            .1
+            .get("icon")
+            .and_then(VdfValue::as_str)
+            .map(str::to_string)
+        {
+            if old_icon.contains(&game.appid.to_string()) {
+                entries[index].1.insert(
+                    "icon".into(),
+                    VdfValue::String(old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string())),
+                );
             }
         }
     }
-    None
+    if let Err(error) = write_shortcuts(&shortcuts_path, &entries) {
+        return RenameResult {
+            ok: false,
+            old_appid: game.appid,
+            new_appid: game.appid,
+            name: game.name.clone(),
+            backup,
+            message: error.to_string(),
+        };
+    }
+    for (source, target) in moves {
+        if source != target {
+            let _ = fs::rename(source, target);
+        }
+    }
+    let mut ids = read_game_ids();
+    let old_id = ids.remove(&game.appid.to_string());
+    if let Some(value) = store_appid.filter(|value| *value > 0) {
+        ids.insert(new_unsigned.to_string(), value);
+    } else if let Some(value) = old_id {
+        ids.insert(new_unsigned.to_string(), value);
+    }
+    let _ = write_game_ids(&ids);
+    RenameResult {
+        ok: true,
+        old_appid: game.appid,
+        new_appid: new_unsigned,
+        name: new_name.to_string(),
+        backup,
+        message: format!("Renamed to {new_name:?} (appid {new_unsigned}); restart Steam to see it."),
+    }
+}
+
+pub fn delete_game_full(
+    root: &Path,
+    prefer_user: Option<&str>,
+    appid: u32,
+    fallback_name: &str,
+) -> Result<DeleteResult> {
+    let config = paths::config_dir(root, prefer_user).context("No Steam user config found")?;
+    let shortcuts_path = config.join("shortcuts.vdf");
+    let mut entries = read_shortcuts(&shortcuts_path)?;
+    let Some(index) = entries.iter().position(|(id, _)| *id == appid) else {
+        bail!("Shortcut not found");
+    };
+    let map = entries.remove(index).1;
+    let name = map
+        .get("AppName")
+        .and_then(VdfValue::as_str)
+        .unwrap_or(fallback_name)
+        .to_string();
+    let backup = backup(&shortcuts_path)?;
+    write_shortcuts(&shortcuts_path, &entries)?;
+    let grid = paths::grid_dir(&config);
+    let mut removed_assets = Vec::new();
+    if grid.is_dir() {
+        let prefixes = artwork::asset_delete_prefixes(appid);
+        for entry in fs::read_dir(&grid)? {
+            let path = entry?.path();
+            let Some(file_name) = path.file_name().and_then(|value| value.to_str()) else {
+                continue;
+            };
+            if !path.is_file() {
+                continue;
+            }
+            let extension = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default()
+                .to_lowercase();
+            if !artwork::ASSET_EXTENSIONS.contains(&extension.as_str()) {
+                continue;
+            }
+            if prefixes.iter().any(|prefix| file_name.starts_with(prefix)) {
+                fs::remove_file(&path)?;
+                removed_assets.push(file_name.to_string());
+            }
+        }
+    }
+    Ok(DeleteResult {
+        ok: true,
+        appid,
+        name: name.clone(),
+        backup,
+        removed_assets: removed_assets.clone(),
+        message: format!(
+            "Removed {name:?} (appid {appid}); deleted {} artwork file(s)",
+            removed_assets.len()
+        ),
+    })
 }
 
 pub fn list_games(root: &Path, prefer_user: Option<&str>) -> Result<Vec<LibraryGame>> {
@@ -227,49 +551,48 @@ pub fn list_games(root: &Path, prefer_user: Option<&str>) -> Result<Vec<LibraryG
     let grid = paths::grid_dir(&config);
     let mut games = Vec::new();
     for (appid, map) in read_shortcuts(&config.join("shortcuts.vdf"))? {
+        if map.get("IsHidden").and_then(VdfValue::as_int).unwrap_or(0) != 0 {
+            continue;
+        }
         let shortcut = shortcut_from_map(appid, &map);
         games.push(LibraryGame {
             appid,
             name: shortcut.name,
             exe: shortcut.exe,
             icon: PathBuf::from(shortcut.icon),
-            portrait: first_existing(&grid, appid, &["p", ""]),
-            wide: first_existing(&grid, appid, &[""]),
-            hero: first_existing(&grid, appid, &["_hero"]),
+            portrait: artwork::find_asset(
+                &grid,
+                artwork::spec("portrait").expect("portrait spec"),
+                appid,
+                &artwork::PREVIEW_EXTENSIONS,
+            ),
+            wide: artwork::find_asset(
+                &grid,
+                artwork::spec("wide").expect("wide spec"),
+                appid,
+                &artwork::PREVIEW_EXTENSIONS,
+            ),
+            hero: artwork::find_asset(
+                &grid,
+                artwork::spec("hero").expect("hero spec"),
+                appid,
+                &artwork::PREVIEW_EXTENSIONS,
+            ),
         });
     }
+    games.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
     Ok(games)
 }
 
 pub fn delete_game(root: &Path, prefer_user: Option<&str>, appid: u32) -> Result<Vec<PathBuf>> {
+    let result = delete_game_full(root, prefer_user, appid, "")?;
     let config = paths::config_dir(root, prefer_user).context("No Steam user config found")?;
-    let shortcuts_path = config.join("shortcuts.vdf");
-    let mut entries = read_shortcuts(&shortcuts_path)?;
-    let before = entries.len();
-    entries.retain(|(id, _)| *id != appid);
-    if entries.len() == before {
-        bail!("Shortcut not found");
-    }
-    let _ = backup(&shortcuts_path)?;
-    write_shortcuts(&shortcuts_path, &entries)?;
     let grid = paths::grid_dir(&config);
-    let mut removed = Vec::new();
-    if grid.is_dir() {
-        for entry in fs::read_dir(&grid)? {
-            let path = entry?.path();
-            let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            if name.starts_with(&format!("{appid}."))
-                || name.starts_with(&format!("{appid}p."))
-                || name.starts_with(&format!("{appid}_"))
-            {
-                fs::remove_file(&path)?;
-                removed.push(path);
-            }
-        }
-    }
-    Ok(removed)
+    Ok(result
+        .removed_assets
+        .into_iter()
+        .map(|name| grid.join(name))
+        .collect())
 }
 
 pub fn appid_signed(map: &VdfMap) -> i32 {
@@ -320,17 +643,18 @@ mod tests {
     #[test]
     fn delete_removes_entry_and_art() {
         let (_temp, root) = root_with_user();
-        let result =
-            apply_game_with_check(&root, Some("123456"), "/games/Test.exe", "Test", "", false)
-                .unwrap();
+        let result = apply_game_with_check(
+            &root,
+            Some("123456"),
+            "/games/Test.exe",
+            "Test",
+            "",
+            false,
+        )
+        .unwrap();
         fs::write(result.grid_dir.join(format!("{}p.png", result.appid)), b"x").unwrap();
         delete_game(&root, Some("123456"), result.appid).unwrap();
         assert!(list_games(&root, Some("123456")).unwrap().is_empty());
-        assert!(
-            !result
-                .grid_dir
-                .join(format!("{}p.png", result.appid))
-                .exists()
-        );
+        assert!(!result.grid_dir.join(format!("{}p.png", result.appid)).exists());
     }
 }

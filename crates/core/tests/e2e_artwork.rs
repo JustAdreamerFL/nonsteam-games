@@ -16,17 +16,19 @@ fn download_official_artwork_and_apply_shortcut() {
     let config = temp.path().join("userdata/123456/config");
     fs::create_dir_all(&config).unwrap();
     let exe = "/games/Portal 2/portal2.exe";
-    let applied =
-        steam::apply_game_with_check(temp.path(), Some("123456"), exe, "Portal 2", "", false)
-            .expect("apply shortcut");
+    let applied = steam::apply_game_with_check(
+        temp.path(),
+        Some("123456"),
+        exe,
+        "Portal 2",
+        "",
+        false,
+    )
+    .expect("apply shortcut");
 
     let installed = artwork::install(&applied.grid_dir, applied.appid, Some(portal.id))
         .expect("install artwork");
-    assert!(
-        installed.missing.is_empty(),
-        "missing: {:?}",
-        installed.missing
-    );
+    assert!(installed.missing.is_empty(), "missing: {:?}", installed.missing);
 
     let portrait = applied.grid_dir.join(format!("{}p.png", applied.appid));
     let wide = applied.grid_dir.join(format!("{}.png", applied.appid));

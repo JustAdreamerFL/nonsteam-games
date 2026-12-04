@@ -1,85 +1,396 @@
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
 
-const GENERIC_STEMS: &[&str] = &[
-    "game", "start", "launcher", "run", "play", "bin", "win64", "win32", "x64", "x86",
-];
+fn set(items: &[&'static str]) -> HashSet<&'static str> {
+    items.iter().copied().collect()
+}
 
-fn cleanup(value: &str) -> String {
-    let mut value = value.replace(['_', '-', '.'], " ");
-    while value.contains("  ") {
-        value = value.replace("  ", " ");
+fn inner_names() -> HashSet<&'static str> {
+    set(&[
+        "pc", "bin", "bin64", "x64", "x86", "engine", "game", "data", "content", "sds",
+        "shaders", "installers", "redist", "_redist", "crashreporter", "dlcs", "mods",
+        "runtime", "support", "tools", "binaries/win64", "engine/binaries/win64",
+        "engine/binaries",
+    ])
+}
+
+fn stop_names() -> HashSet<&'static str> {
+    set(&[
+        "games", "hry", "gog games", "library", "libraries", "steamapps", "common",
+        "documents", "downloads", "desktop",
+    ])
+}
+
+fn toplevel_names() -> HashSet<&'static str> {
+    set(&["tmp", "home", "root", "var", "mnt", "media", "opt"])
+}
+
+fn name_noise() -> HashSet<&'static str> {
+    set(&[
+        "setup", "unins", "launcher", "redist", "common", "steam", "epic", "umu", "wine",
+        "bin", "x64", "x86", "pc", "game", "data", "build", "release", "windows", "win64",
+        "portable", "apps", "proton", "home", "users", "user", "justadreamer", "server",
+        "games", "hry", "steamapps", "documents", "downloads", "desktop",
+    ])
+}
+
+fn root_file_hints() -> HashMap<&'static str, f64> {
+    let mut hints = HashMap::new();
+    for name in [
+        "unins000.exe",
+        "unins000.dat",
+        "setup.exe",
+        "install.exe",
+        "installscript.vdf",
+        "steam_install.vdf",
+        "steam_appid.txt",
+        "controller.vdf",
+        "steam_emu.ini",
+    ] {
+        hints.insert(name, 8.0);
     }
-    value.trim().to_owned()
+    for name in [
+        "launcher-configuration.json",
+        "launcher.exe",
+        "gameinfo.txt",
+        "nadeo.ini",
+    ] {
+        hints.insert(name, 6.0);
+    }
+    for name in [
+        "redprelauncher.exe",
+        "unitycrashhandler64.exe",
+        "unityplayer.dll",
+        "ds.exe",
+        "repo.exe",
+        "tmforever.exe",
+        "tmforeverlauncher.exe",
+        "brawlhalla.exe",
+        "discovery.exe",
+        "synergy.exe",
+        "wargaming_game_center_s_install_na.exe",
+        "language.changer.exe",
+    ] {
+        hints.insert(name, 5.0);
+    }
+    for name in [
+        "gfx_aang.swf",
+        "settings.cfg",
+        "steamworksexample.exe",
+        "readme.txt",
+        "readme.md",
+        "manual.pdf",
+        "thirdpartylegalnotices.txt",
+        "steam_api64.dll",
+        "steam_api.dll",
+        "bink2w64.dll",
+        "binkw32.dll",
+        "nvngx_dlss.dll",
+        "libxess.dll",
+        "d3dcompiler_47.dll",
+        "openal32.dll",
+        "sdkencryptedappticket.dll",
+        "xefx.dll",
+    ] {
+        hints.insert(name, 3.0);
+    }
+    hints.insert("gfx_aang.swf", 4.0);
+    hints.insert("settings.cfg", 4.0);
+    hints.insert("steamworksexample.exe", 4.0);
+    hints
 }
 
-fn is_generic(value: &str) -> bool {
-    let lower = value.to_lowercase();
-    GENERIC_STEMS.contains(&lower.as_str()) || lower.len() < 3
+fn root_dir_hints() -> HashMap<&'static str, f64> {
+    let mut hints = HashMap::new();
+    for name in [
+        "bin", "bin64", "binaries", "x64", "x86", "engine", "game", "pc", "d3d12",
+        "monobleedingedge", "sdk_content", "installers", "pioneergame", "platform", "data",
+        "content", "gamedata", "repo_data", "kingdom_data", "wednesdays_data", "portal2",
+        "r6", "archive", "packs", "anims", "audio", "worlds", "res", "images", "icons",
+        "fontdata", "bones", "sprites", "mapart", "map", "languages", "_commonredist",
+        "_redist", "redist", "redistributables", "steam", "steam_input", "errorreporting",
+        "logs", "update", "cache", "manual", "artwork", "movies", "screenshots", "artbook",
+        "soundtrack", "bonus pinups", "wallpapers", "12on7", "dlc-tombstones",
+        "blood and wine extras", "hearts of stone extras", "localdownloaddatapc",
+        "adobe air", "meta-inf", "blizzardbrowser", "synergy", "discovery", "edit", "eu",
+    ] {
+        let weight = match name {
+            "logs" | "update" | "cache" | "discovery" | "edit" | "eu" => 2.0,
+            "d3d12"
+            | "monobleedingedge"
+            | "sdk_content"
+            | "pioneergame"
+            | "platform"
+            | "archive"
+            | "packs"
+            | "anims"
+            | "audio"
+            | "worlds"
+            | "res"
+            | "images"
+            | "icons"
+            | "fontdata"
+            | "bones"
+            | "sprites"
+            | "mapart"
+            | "map"
+            | "languages"
+            | "steam"
+            | "steam_input"
+            | "errorreporting"
+            | "manual"
+            | "artwork"
+            | "movies"
+            | "screenshots"
+            | "artbook"
+            | "soundtrack"
+            | "bonus pinups"
+            | "wallpapers"
+            | "12on7"
+            | "dlc-tombstones"
+            | "blood and wine extras"
+            | "hearts of stone extras"
+            | "localdownloaddatapc"
+            | "adobe air"
+            | "meta-inf"
+            | "blizzardbrowser"
+            | "synergy" => 3.0,
+            _ => 4.0,
+        };
+        hints.insert(name, weight);
+    }
+    hints
 }
 
-fn normalize(value: &str) -> String {
-    value
-        .chars()
-        .filter(|ch| ch.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+fn last_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
-pub fn detect_name(exe: &Path) -> String {
-    let stem = exe
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    let parent = exe
+fn is_inner(path: &Path) -> bool {
+    let names = inner_names();
+    let last = last_name(path);
+    if names.contains(last.as_str()) {
+        return true;
+    }
+    let parent = path
         .parent()
-        .and_then(Path::file_name)
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    let chosen = if !is_generic(parent) && normalize(parent) == normalize(stem) && !is_generic(stem)
-    {
-        parent
-    } else if is_generic(stem) {
-        let mut current = exe.parent();
-        let mut chosen = "";
-        while let Some(path) = current {
-            if let Some(name) = path.file_name().and_then(|value| value.to_str())
-                && !is_generic(name)
-            {
-                chosen = name;
-                break;
-            }
-            current = path.parent();
-        }
-        chosen
-    } else {
-        stem
-    };
-    let cleaned = cleanup(chosen);
-    if cleaned.is_empty() {
-        "Unknown game".to_owned()
-    } else {
-        cleaned
+        .and_then(|parent| parent.file_name())
+        .map(|name| name.to_string_lossy().to_lowercase());
+    match parent {
+        Some(parent) => names.contains(format!("{parent} {last}").as_str()),
+        None => false,
     }
+}
+
+fn is_category(path: &Path) -> bool {
+    last_name(path).ends_with(" games")
+}
+
+pub fn root_score(path: &Path) -> f64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return -100.0;
+    };
+    let files = root_file_hints();
+    let dirs = root_dir_hints();
+    let mut score = 0.0;
+    let mut count = 0;
+    for entry in entries.flatten() {
+        count += 1;
+        let Some(name) = entry.file_name().to_str().map(str::to_lowercase) else {
+            continue;
+        };
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_file() {
+            if let Some(value) = files.get(name.as_str()) {
+                score += value;
+            }
+            for (suffix, weight) in [(".msi", 5.0), (".swf", 1.0), (".vdf", 3.0)] {
+                if name.ends_with(suffix) {
+                    score += weight;
+                }
+            }
+        } else if file_type.is_dir() {
+            score += dirs.get(name.as_str()).copied().unwrap_or(1.0);
+        }
+    }
+    score += count.min(16) as f64 * 0.5;
+    if is_inner(path) {
+        score -= 6.0;
+    }
+    if is_category(path) {
+        score -= 6.0;
+    }
+    score
+}
+
+fn steam_common_root(folder: &Path) -> Option<PathBuf> {
+    let components: Vec<Component> = folder.components().collect();
+    for index in 0..components.len().saturating_sub(1) {
+        if components[index].as_os_str().to_string_lossy().eq_ignore_ascii_case("steamapps")
+            && components[index + 1]
+                .as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("common")
+        {
+            if components.get(index + 2).is_some() {
+                let mut root = PathBuf::new();
+                for item in &components[..=index + 2] {
+                    root.push(item.as_os_str());
+                }
+                return Some(root);
+            }
+        }
+    }
+    None
+}
+
+pub fn find_game_root(exe_path: &Path) -> PathBuf {
+    let abs = fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
+    let mut folder = abs
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    if let Some(root) = steam_common_root(&folder) {
+        return root;
+    }
+    while is_inner(&folder) || is_category(&folder) {
+        let Some(parent) = folder.parent() else {
+            break;
+        };
+        if parent == folder {
+            break;
+        }
+        folder = parent.to_path_buf();
+    }
+    loop {
+        let Some(parent) = folder.parent() else {
+            break;
+        };
+        if parent == folder {
+            break;
+        }
+        let parent_name = last_name(parent);
+        let current_name = last_name(&folder);
+        if parent_name.is_empty()
+            || parent_name == "/"
+            || parent.parent().is_none()
+            || stop_names().contains(parent_name.as_str())
+            || toplevel_names().contains(parent_name.as_str())
+            || stop_names().contains(current_name.as_str())
+            || toplevel_names().contains(current_name.as_str())
+        {
+            break;
+        }
+        if root_score(parent) > root_score(&folder) + 2.0 {
+            folder = parent.to_path_buf();
+        } else {
+            break;
+        }
+    }
+    folder
+}
+
+fn clean_name(value: &str) -> String {
+    value
+        .replace('_', " ")
+        .replace('-', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn guess_name(exe_path: &Path) -> String {
+    let root = find_game_root(exe_path);
+    let base = root
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if !base.is_empty() && !name_noise().contains(base.to_lowercase().as_str()) {
+        return clean_name(&base);
+    }
+    let stem = exe_path
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if !stem.is_empty() && !name_noise().contains(stem.to_lowercase().as_str()) {
+        return clean_name(&stem);
+    }
+    stem
+}
+
+pub fn looks_like_game(exe_path: &Path) -> bool {
+    let name = exe_path
+        .file_name()
+        .map(|value| value.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if !(name.ends_with(".exe")
+        || name.ends_with(".sh")
+        || name.ends_with(".bat")
+        || name.ends_with(".appimage"))
+    {
+        return false;
+    }
+    root_score(&find_game_root(exe_path)) > 0.0
+}
+
+#[derive(Clone, Debug)]
+pub struct Detection {
+    pub exe: PathBuf,
+    pub root: PathBuf,
+    pub name: String,
+    pub confidence: f64,
+    pub depth: i32,
+}
+
+pub fn detect(exe_path: &Path) -> Detection {
+    let root = find_game_root(exe_path);
+    let score = root_score(&root).clamp(0.0, 100.0);
+    let depth = exe_path
+        .strip_prefix(&root)
+        .map(|relative| relative.components().count().saturating_sub(1) as i32)
+        .unwrap_or(-1);
+    Detection {
+        exe: exe_path.to_path_buf(),
+        root,
+        name: guess_name(exe_path),
+        confidence: (score / 40.0 * 1000.0).round() / 1000.0,
+        depth,
+    }
+}
+
+pub fn detect_name(exe_path: &Path) -> String {
+    guess_name(exe_path)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::detect_name;
-    use std::path::Path;
+    use super::*;
+    use std::fs;
 
     #[test]
-    fn uses_parent_for_generic_binary() {
-        assert_eq!(
-            detect_name(Path::new("/games/Mafia_2/pc/game.exe")),
-            "Mafia 2"
-        );
+    fn uses_meaningful_parent_name() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("Portal 2");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("portal2.exe"), b"").unwrap();
+        assert_eq!(detect_name(&root.join("portal2.exe")), "Portal 2");
     }
 
     #[test]
-    fn uses_meaningful_binary_name() {
+    fn steamapps_common_stops_at_game_component() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("steamapps/common/Portal 2/bin");
+        fs::create_dir_all(&root).unwrap();
+        let exe = root.join("portal2.exe");
+        fs::write(&exe, b"").unwrap();
         assert_eq!(
-            detect_name(Path::new("/games/Portal 2/portal2.exe")),
-            "Portal 2"
+            find_game_root(&exe),
+            temp.path().join("steamapps/common/Portal 2")
         );
     }
 }

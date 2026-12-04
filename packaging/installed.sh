@@ -12,5 +12,24 @@ install -d "$OUT/versions/$VERSION" "$OUT/staging" "$OUT/state"
 cp -a "$APP_DIR"/. "$OUT/versions/$VERSION"/
 cp "$LAUNCHER" "$OUT/launcher"
 cp "$UPDATER" "$OUT/updater"
+chmod 755 "$OUT/launcher" "$OUT/updater"
+cat > "$OUT/nonsteam-games" <<'WRAPPER'
+#!/bin/sh
+set -eu
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$DIR/launcher" --root "$DIR" --updater "$DIR/updater" "$@"
+WRAPPER
+chmod 755 "$OUT/nonsteam-games"
+cat > "$OUT/nonsteam-games.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=nonsteam games
+Comment=Add non-Steam games to your Steam library with artwork
+Exec=nonsteam-games
+Icon=applications-games
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true
+DESKTOP
 printf '%s\n' "$VERSION" > "$OUT/current.txt"
 echo "installed layout: $OUT"

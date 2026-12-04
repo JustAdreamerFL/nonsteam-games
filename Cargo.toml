@@ -9,16 +9,20 @@ license = "GPL-3.0-only"
 
 [workspace.dependencies]
 anyhow = "1"
+ab_glyph = "0.2"
 crc32fast = "1"
 dirs = "6"
 ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+strsim = "0.11"
+urlencoding = "2"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 
 [profile.release]
