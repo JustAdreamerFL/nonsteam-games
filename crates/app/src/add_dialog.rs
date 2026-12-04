@@ -510,7 +510,7 @@ fn build_review_page(
                     &exe,
                     &name,
                     "",
-                    false,
+                    true,
                 )
                 .map_err(|error| error.to_string())?;
                 let results = artwork::build_assets(
