@@ -1,0 +1,16 @@
+[package]
+name = "launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "launcher"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+nonsteam-updater = { package = "updater", path = "../updater" }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,28 @@
+[package]
+name = "updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "nonsteam_updater"
+path = "src/lib.rs"
+
+[[bin]]
+name = "updater"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+time = { version = "0.3", features = ["parsing"] }
+zip.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Build both release layouts. Portable has no launcher, updater or state.
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+VERSION=${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$HERE/Cargo.toml" | head -1)}
+OUT=${2:-$HERE/dist}
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HERE/target}
+
+cd "$HERE"
+cargo build --release -p nonsteam-games -p launcher -p updater
+
+rm -rf "$OUT"
+mkdir -p "$OUT/installed-app" "$OUT/portable-app"
+cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/installed-app/app"
+cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
+
+"$HERE/packaging/installed.sh" "$OUT/installed-app" "$VERSION" "$OUT/installed-linux"
+"$HERE/packaging/portable.sh" "$OUT/portable-app" "$OUT/NonSteamGames-$VERSION-linux-portable.zip"
+
+echo "version: $VERSION"
+echo "installed: $OUT/installed-linux"
+echo "portable: $OUT/NonSteamGames-$VERSION-linux-portable.zip"
