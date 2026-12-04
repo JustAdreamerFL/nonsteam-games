@@ -25,7 +25,7 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
     let page = adw::StatusPage::builder()
         .title(tr("Welcome to nonsteam games"))
         .description(tr(
-            "SteamGridDB provides better artwork. Get your API key automatically with Steam, or skip and keep plain Steam artwork.",
+            "SteamGridDB provides better artwork. Paste your API key below, or skip and keep plain Steam artwork.",
         ))
         .icon_name("image-x-generic-symbolic")
         .build();
@@ -37,30 +37,7 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
     inner.set_margin_start(12);
     inner.set_margin_end(12);
 
-    let automatic = gtk::Button::with_label(&tr("Get API key automatically"));
-    automatic.add_css_class("pill");
-    automatic.set_halign(gtk::Align::Center);
-    automatic.set_tooltip_text(Some(&tr(
-        "Guided: sign in with Steam and the key is imported automatically.",
-    )));
-    automatic.set_sensitive(false);
-    automatic.set_visible(false);
-    automatic.connect_clicked({
-        let status = gtk::Label::new(None);
-        move |_| {
-            let _ = &status;
-        }
-    });
-    inner.append(&automatic);
-    let unavailable = gtk::Label::new(Some(&tr(
-        "Automated API key retrieval is not available on this system.",
-    )));
-    unavailable.add_css_class("dim-label");
-    unavailable.set_wrap(true);
-    unavailable.set_justify(gtk::Justification::Center);
-    inner.append(&unavailable);
-
-    let hint = gtk::Label::new(Some(&tr("Or paste an existing API key")));
+    let hint = gtk::Label::new(Some(&tr("Paste an existing API key")));
     hint.add_css_class("dim-label");
     hint.set_halign(gtk::Align::Center);
     inner.append(&hint);
