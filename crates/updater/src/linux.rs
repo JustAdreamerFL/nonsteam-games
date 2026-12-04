@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -11,16 +11,18 @@ pub fn replace_file(temp: &Path, target: &Path) -> Result<()> {
 pub fn after_extract(version_dir: &Path, app_rel: &str) -> Result<()> {
     let app = version_dir.join(app_rel);
     if !app.exists() {
-        let portable = version_dir.join("nonsteam-games");
-        if portable.is_file() {
-            fs::rename(&portable, &app)
-                .with_context(|| format!("rename {} -> {}", portable.display(), app.display()))?;
+        let legacy = version_dir.join("app");
+        if legacy.is_file() {
+            fs::rename(&legacy, &app)
+                .with_context(|| format!("rename {} -> {}", legacy.display(), app.display()))?;
         }
     }
     if app.exists() {
         let mut permissions = fs::metadata(&app)?.permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(&app, permissions)?;
+    } else {
+        bail!("linux payload has no {}", app.display());
     }
     Ok(())
 }

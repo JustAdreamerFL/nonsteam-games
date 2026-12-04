@@ -214,7 +214,7 @@ impl InstallLayout {
     fn apply_full(&self, target: &Path, artifact: &Path) -> Result<()> {
         fs::create_dir_all(target)?;
         extract_zip(artifact, target)?;
-        crate::platform::after_extract(target, "app")?;
+        crate::platform::after_extract(target, "nonsteam-games")?;
         Ok(())
     }
 
@@ -252,7 +252,7 @@ impl InstallLayout {
             }
         }
         let _ = fs::remove_file(index_path);
-        crate::platform::after_extract(target, "app")?;
+        crate::platform::after_extract(target, "nonsteam-games")?;
         Ok(())
     }
 }

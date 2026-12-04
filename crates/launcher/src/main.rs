@@ -20,9 +20,9 @@ fn main() -> Result<()> {
     );
     let app_rel = arg(&args, "--app").unwrap_or_else(|| {
         if cfg!(windows) {
-            "app.exe".to_string()
+            "nonsteam-games.exe".to_string()
         } else {
-            "app".to_string()
+            "nonsteam-games".to_string()
         }
     });
     let updater = arg(&args, "--updater");
