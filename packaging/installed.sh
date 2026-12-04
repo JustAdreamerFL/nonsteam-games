@@ -16,7 +16,8 @@ chmod 755 "$OUT/launcher" "$OUT/updater"
 cat > "$OUT/nonsteam-games" <<'WRAPPER'
 #!/bin/sh
 set -eu
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SELF=$(readlink -f -- "$0")
+DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
 exec "$DIR/launcher" --root "$DIR" --updater "$DIR/updater" "$@"
 WRAPPER
 chmod 755 "$OUT/nonsteam-games"

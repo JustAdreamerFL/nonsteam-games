@@ -2,7 +2,7 @@
 """Create a signed-manifest JSON for the GitHub release artifacts.
 
 Usage: make-manifest.py VERSION PUBLIC_KEY ASSET_DIR OUT
-Artifacts are named NonSteamGames-<version>-linux-installable.zip,
+Artifacts are named NonSteamGames-<version>-linux-installer.run,
 NonSteamGames-<version>-linux-portable.zip,
 NonSteamGames-<version>-win64-installable.exe and
 NonSteamGames-<version>-win64-portable.zip.
