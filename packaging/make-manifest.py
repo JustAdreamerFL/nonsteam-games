@@ -21,9 +21,11 @@ for name in sorted(os.listdir(asset_dir)):
     if not name.startswith("NonSteamGames-"):
         continue
     path = os.path.join(asset_dir, name)
-    if name.endswith("-linux-installed.tar.gz") or name.endswith("-linux-portable.zip"):
+    # The updater consumes a payload ZIP, not the user-facing installed ZIP.
+    # Portable ZIPs contain the app binary and its runtime at the archive root.
+    if name.endswith("-linux-portable.zip"):
         os_name, arch = "linux", "x86_64"
-    elif name.endswith("-win64-installed.zip") or name.endswith("-win64-portable.zip"):
+    elif name.endswith("-win64-portable.zip"):
         os_name, arch = "windows", "x86_64"
     else:
         continue
