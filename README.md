@@ -77,3 +77,9 @@ The same Rust GTK4 app builds for Windows with MSYS2 GTK4/libadwaita. The
 updater and launcher already have Windows-specific removal and file URL paths,
 verified in the Windows Server 2025 VM on Bob. Packaging helpers are
 `packaging/windows-installed.ps1` and `packaging/windows-portable.ps1`.
+
+The app itself currently builds and links on Windows, but running it in the
+test VM hits a CRT mismatch: the VM has UCRT64 GTK while the Rust build used
+w64devkit/MSVCRT, and a minimal GTK window reproduces the crash in
+`libgtk-4-1.dll`. Use a Rust toolchain and GTK built for the same CRT before
+shipping the Windows runtime.
