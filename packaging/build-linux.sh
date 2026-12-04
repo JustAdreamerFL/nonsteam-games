@@ -18,11 +18,16 @@ cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
 cp "$HERE/packaging/install-user.sh" "$OUT/installable-linux/install.sh"
 chmod 755 "$OUT/installable-linux/install.sh"
 
-# A zip is the portable artifact on Linux. It deliberately contains only the
-# executable: GTK/libadwaita are host libraries, and a portable AppImage would
-# duplicate the distribution's GTK stack and theme data.
+# The installable artifact is a self-extracting installer with a bundled
+# uninstaller. The portable artifact remains a ZIP because it has no updater,
+# launcher or state and is meant to be run from any directory.
+INSTALLER="$OUT/NonSteamGames-$VERSION-linux-installer.run"
+cat "$HERE/packaging/linux-installer.sh" > "$INSTALLER"
+tar -C "$OUT/installable-linux" -czf - . >> "$INSTALLER"
+chmod 755 "$INSTALLER"
 "$HERE/packaging/portable.sh" "$OUT/portable-app" "$OUT/NonSteamGames-$VERSION-linux-portable.zip"
 
 echo "version: $VERSION"
-echo "installable: $OUT/installable-linux"
+echo "installable layout: $OUT/installable-linux"
+echo "installer: $INSTALLER"
 echo "portable: $OUT/NonSteamGames-$VERSION-linux-portable.zip"
