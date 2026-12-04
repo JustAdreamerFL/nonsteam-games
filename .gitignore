@@ -1,3 +1,8 @@
-target/
-dist/
+/target/
+/dist/
+/.hermes.md
+/README.md
+/docs/
+*.log
 *.zip
+.DS_Store

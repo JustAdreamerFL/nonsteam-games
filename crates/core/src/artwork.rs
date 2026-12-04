@@ -1,34 +1,977 @@
-use crate::paths;
+use crate::sgdb;
 use anyhow::{Context, Result, bail};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::imageops::FilterType;
+use image::{DynamicImage, Rgba, RgbaImage};
+use regex::Regex;
 use serde::Deserialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
-const SEARCH_URL: &str = "https://store.steampowered.com/api/storesearch/";
+pub const ASSET_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+pub const PREVIEW_EXTENSIONS: [&str; 2] = ["png", "jpg"];
+pub const CDN_BASE: &str = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps";
+const SEARCH_URL: &str = "https://store.steampowered.com/search/results/";
+const STORESEARCH_URL: &str = "https://store.steampowered.com/api/storesearch/";
 const DETAILS_URL: &str = "https://store.steampowered.com/api/appdetails";
+const UA: &str = "nonsteam-games/1.0 (+https://github.com/JustAdreamerFL)";
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug)]
+pub struct AssetSpec {
+    pub key: &'static str,
+    pub template: &'static str,
+    pub size: Option<(u32, u32)>,
+    pub sgdb_kind: &'static str,
+    pub optional: bool,
+    pub label: &'static str,
+}
+
+pub const ASSET_SPECS: [AssetSpec; 5] = [
+    AssetSpec {
+        key: "wide",
+        template: "{appid}.png",
+        size: Some((920, 430)),
+        sgdb_kind: "grids",
+        optional: false,
+        label: "grid (wide 920x430)",
+    },
+    AssetSpec {
+        key: "portrait",
+        template: "{appid}p.png",
+        size: Some((600, 900)),
+        sgdb_kind: "grids",
+        optional: false,
+        label: "portrait (600x900)",
+    },
+    AssetSpec {
+        key: "hero",
+        template: "{appid}_hero.png",
+        size: Some((1920, 620)),
+        sgdb_kind: "heroes",
+        optional: false,
+        label: "hero (1920x620)",
+    },
+    AssetSpec {
+        key: "icon",
+        template: "{appid}_icon.png",
+        size: Some((256, 256)),
+        sgdb_kind: "icons",
+        optional: false,
+        label: "icon (256x256)",
+    },
+    AssetSpec {
+        key: "logo",
+        template: "{appid}_logo.png",
+        size: None,
+        sgdb_kind: "logos",
+        optional: true,
+        label: "logo",
+    },
+];
+
+impl AssetSpec {
+    pub fn filename(&self, appid: u32) -> String {
+        self.template.replace("{appid}", &appid.to_string())
+    }
+
+    pub fn stem(&self, appid: u32) -> String {
+        self.filename(appid)
+            .rsplit_once('.')
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| self.filename(appid))
+    }
+}
+
+pub fn spec(key: &str) -> Option<&'static AssetSpec> {
+    ASSET_SPECS.iter().find(|spec| spec.key == key)
+}
+
+pub fn asset_stems(appid: u32) -> Vec<String> {
+    ASSET_SPECS.iter().map(|spec| spec.stem(appid)).collect()
+}
+
+pub fn asset_delete_prefixes(appid: u32) -> Vec<String> {
+    let mut prefixes = BTreeSet::new();
+    for stem in asset_stems(appid) {
+        prefixes.insert(format!("{stem}."));
+        if let Some((prefix, _)) = stem.split_once('_') {
+            prefixes.insert(format!("{prefix}_"));
+        }
+    }
+    prefixes.into_iter().collect()
+}
+
+pub fn find_asset(out_dir: &Path, spec: &AssetSpec, appid: u32, extensions: &[&str]) -> Option<PathBuf> {
+    for extension in extensions {
+        let candidate = out_dir.join(format!("{}.{}", spec.stem(appid), extension));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Artwork {
+    pub header: String,
+    pub background: String,
+    pub portrait: String,
+    pub hero: String,
+    pub logo: String,
+    pub icon: String,
+    pub screenshots: Vec<String>,
+    pub game_name: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct SearchResult {
     pub id: u64,
     pub name: String,
     #[serde(default)]
     pub tiny_image: String,
+    #[serde(default)]
+    pub kind: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct AssetResult {
+    pub label: String,
+    pub source_url: String,
+    pub path: Option<PathBuf>,
+    pub error: String,
+    pub key: String,
+}
+
+impl AssetResult {
+    pub fn ok(&self) -> bool {
+        self.error.is_empty() && self.path.is_some()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct InstallOutcome {
+    pub results: Vec<AssetResult>,
+    pub status: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct SearchResponse {
+struct StoreSearch {
     #[serde(default)]
     items: Vec<SearchResult>,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct ArtworkUrls {
-    pub portrait: Option<String>,
-    pub wide: Option<String>,
-    pub hero: Option<String>,
-    pub icon: Option<String>,
-    pub logo: Option<String>,
+static SEARCH_ITEM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<a[^>]*data-ds-appid="(\d+)"[^>]*>(.*?)</a>"#).unwrap()
+});
+static SEARCH_TITLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)<span class="title">(.*?)</span>"#).unwrap());
+static SEARCH_IMG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)<img[^>]+src="([^"]+)""#).unwrap());
+
+fn client() -> Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent(UA)
+        .build()
+        .context("build HTTP client")
+}
+
+fn get_json_query(url: &str, params: &[(&str, String)]) -> Result<Value> {
+    Ok(client()?
+        .get(url)
+        .query(params)
+        .send()?
+        .error_for_status()?
+        .json()
+        .context("decode JSON response")?)
+}
+
+pub fn search(term: &str) -> Result<Vec<SearchResult>> {
+    let response: StoreSearch = get_json_query(
+        STORESEARCH_URL,
+        &[
+            ("term", term.to_string()),
+            ("l", "english".to_string()),
+            ("cc", "US".to_string()),
+        ],
+    )
+    .map(|value| serde_json::from_value(value).unwrap_or(StoreSearch { items: Vec::new() }))?;
+    Ok(response
+        .items
+        .into_iter()
+        .filter(|item| item.kind.is_empty() || item.kind == "app")
+        .collect())
+}
+
+fn html_text(fragment: &str) -> String {
+    let without_tags = Regex::new(r"<[^>]+>").unwrap().replace_all(fragment, " ");
+    html_unescape(&without_tags)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn html_unescape(value: &str) -> String {
+    value
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+}
+
+fn search_games_raw(query: &str, count: usize) -> Result<Vec<SearchResult>> {
+    let value = get_json_query(
+        SEARCH_URL,
+        &[
+            ("term", query.to_string()),
+            ("category1", "998".to_string()),
+            ("infinite", "1".to_string()),
+            ("count", count.to_string()),
+            ("l", "en".to_string()),
+            ("cc", "us".to_string()),
+        ],
+    )?;
+    let raw = value
+        .get("results_html")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for cap in SEARCH_ITEM.captures_iter(raw) {
+        let id: u64 = cap[1].parse().unwrap_or(0);
+        if id == 0 || !seen.insert(id) {
+            continue;
+        }
+        let body = &cap[2];
+        let Some(title) = SEARCH_TITLE.captures(body) else {
+            continue;
+        };
+        let name = html_text(&title[1]);
+        if name.is_empty() {
+            continue;
+        }
+        let tiny_image = SEARCH_IMG
+            .captures(body)
+            .map(|image| html_unescape(&image[1]))
+            .unwrap_or_default();
+        out.push(SearchResult {
+            id,
+            name,
+            tiny_image,
+            kind: "game".to_string(),
+        });
+        if out.len() >= count {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+fn appdetails_types(appids: &[u64]) -> BTreeMap<u64, String> {
+    let mut out = BTreeMap::new();
+    for appid in appids.iter().copied().collect::<BTreeSet<_>>() {
+        let value = get_json_query(
+            DETAILS_URL,
+            &[
+                ("appids", appid.to_string()),
+                ("l", "english".to_string()),
+                ("cc", "us".to_string()),
+            ],
+        );
+        let Ok(value) = value else {
+            continue;
+        };
+        if value
+            .get(appid.to_string())
+            .and_then(|entry| entry.get("success"))
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            if let Some(kind) = value
+                .get(appid.to_string())
+                .and_then(|entry| entry.get("data"))
+                .and_then(|data| data.get("type"))
+                .and_then(Value::as_str)
+            {
+                out.insert(appid, kind.to_string());
+            }
+        }
+    }
+    out
+}
+
+pub fn steam_search(query: &str, limit: usize, games_only: bool) -> Result<Vec<SearchResult>> {
+    if games_only {
+        if let Ok(items) = search_games_raw(query, (limit * 2).max(20)) {
+            return Ok(items.into_iter().take(limit).collect());
+        }
+    }
+    let mut items = search(query)?;
+    if games_only && !items.is_empty() {
+        let kinds = appdetails_types(&items.iter().map(|item| item.id).collect::<Vec<_>>());
+        items.retain(|item| {
+            let kind = kinds.get(&item.id).cloned().unwrap_or_default();
+            kind == "game" || kind.is_empty()
+        });
+    }
+    Ok(items.into_iter().take(limit).collect())
+}
+
+pub fn find_steam_game(name: &str) -> Option<SearchResult> {
+    let mut names = vec![name.to_string()];
+    let cleaned = Regex::new(r"(?i)^(test|zzz|debug|demo)\s*[-:]\s*")
+        .unwrap()
+        .replace(name, "")
+        .trim()
+        .to_string();
+    if !cleaned.is_empty() && cleaned != name {
+        names.push(cleaned);
+    }
+    let mut matches = Vec::new();
+    for term in names {
+        matches = steam_search(&term, 8, true).unwrap_or_default();
+        if !matches.is_empty() {
+            break;
+        }
+    }
+    matches.into_iter().max_by(|left, right| {
+        let left_score = strsim::jaro_winkler(&name.to_lowercase(), &left.name.to_lowercase());
+        let right_score = strsim::jaro_winkler(&name.to_lowercase(), &right.name.to_lowercase());
+        left_score.total_cmp(&right_score)
+    })
+}
+
+static LIBRARY_ART_CACHE: LazyLock<Mutex<BTreeMap<u64, BTreeMap<String, String>>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub fn steam_library_art(appid: u64) -> BTreeMap<String, String> {
+    if let Ok(cache) = LIBRARY_ART_CACHE.lock() {
+        if let Some(value) = cache.get(&appid) {
+            return value.clone();
+        }
+    }
+    let candidates = [
+        ("portrait", ["library_600x900_2x.jpg", "library_600x900.jpg"].as_slice()),
+        ("wide", ["header.jpg", "capsule_616x353.jpg"].as_slice()),
+        ("hero", ["library_hero.jpg", "page_bg_raw.jpg"].as_slice()),
+        ("logo", ["logo.png"].as_slice()),
+    ];
+    let mut out = BTreeMap::new();
+    for (key, names) in candidates {
+        for name in names {
+            let url = format!("{CDN_BASE}/{appid}/{name}");
+            if head_ok(&url) {
+                out.insert(key.to_string(), url);
+                break;
+            }
+        }
+    }
+    if let Ok(mut cache) = LIBRARY_ART_CACHE.lock() {
+        cache.insert(appid, out.clone());
+    }
+    out
+}
+
+fn head_ok(url: &str) -> bool {
+    let Ok(response) = client().and_then(|client| Ok(client.head(url).send()?)) else {
+        return false;
+    };
+    response.status().is_success()
+}
+
+pub fn steam_appdetails(appid: u64) -> Artwork {
+    let Ok(value) = get_json_query(
+        DETAILS_URL,
+        &[
+            ("appids", appid.to_string()),
+            ("l", "english".to_string()),
+            ("cc", "us".to_string()),
+        ],
+    ) else {
+        return Artwork::default();
+    };
+    let Some(entry) = value.get(appid.to_string()) else {
+        return Artwork::default();
+    };
+    if entry.get("success").and_then(Value::as_bool) != Some(true) {
+        return Artwork::default();
+    }
+    let Some(data) = entry.get("data") else {
+        return Artwork::default();
+    };
+    let get = |key: &str| {
+        data.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let screenshots = data
+        .get("screenshots")
+        .and_then(Value::as_array)
+        .map(|shots| {
+            shots
+                .iter()
+                .filter_map(|shot| shot.get("path_full").and_then(Value::as_str))
+                .take(6)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    Artwork {
+        header: get("header_image"),
+        background: {
+            let raw = get("background_raw");
+            if raw.is_empty() { get("background") } else { raw }
+        },
+        portrait: {
+            let capsule = get("capsule_imagev5");
+            if capsule.is_empty() { get("capsule_image") } else { capsule }
+        },
+        hero: get("background_raw"),
+        logo: String::new(),
+        icon: get("img_icon_url"),
+        screenshots,
+        game_name: get("name"),
+    }
+}
+
+pub fn official_art_url(
+    key: &str,
+    art: &Artwork,
+    store_appid: u64,
+    native: Option<&BTreeMap<String, String>>,
+) -> String {
+    let native = native.cloned().unwrap_or_default();
+    match key {
+        "wide" => native
+            .get("wide")
+            .cloned()
+            .or_else(|| (!art.header.is_empty()).then(|| art.header.clone()))
+            .or_else(|| (!art.background.is_empty()).then(|| art.background.clone()))
+            .unwrap_or_default(),
+        "portrait" => native
+            .get("portrait")
+            .cloned()
+            .or_else(|| (!art.portrait.is_empty()).then(|| art.portrait.clone()))
+            .or_else(|| art.screenshots.first().cloned())
+            .or_else(|| (!art.header.is_empty()).then(|| art.header.clone()))
+            .unwrap_or_default(),
+        "hero" => native
+            .get("hero")
+            .cloned()
+            .or_else(|| (!art.hero.is_empty()).then(|| art.hero.clone()))
+            .or_else(|| (!art.background.is_empty()).then(|| art.background.clone()))
+            .or_else(|| (!art.header.is_empty()).then(|| art.header.clone()))
+            .unwrap_or_default(),
+        "logo" => native
+            .get("logo")
+            .cloned()
+            .or_else(|| (!art.logo.is_empty()).then(|| art.logo.clone()))
+            .unwrap_or_default(),
+        "icon" => {
+            if art.icon.starts_with("http") {
+                return art.icon.clone();
+            }
+            if !art.icon.is_empty() {
+                return format!(
+                    "https://media.steampowered.com/steamcommunity/public/images/apps/{store_appid}/{}.jpg",
+                    art.icon
+                );
+            }
+            format!("{CDN_BASE}/{store_appid}/capsule_231x87.jpg")
+        }
+        _ => String::new(),
+    }
+}
+
+pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
+    if url.is_empty() {
+        bail!("empty image URL");
+    }
+    Ok(client()?
+        .get(url)
+        .send()?
+        .error_for_status()?
+        .bytes()?
+        .to_vec())
+}
+
+fn fetch_image(url: &str) -> Result<DynamicImage> {
+    let bytes = fetch_bytes(url)?;
+    image::load_from_memory(&bytes).context("decode image")
+}
+
+fn cover(source: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    source.resize_to_fill(width, height, FilterType::Lanczos3)
+}
+
+fn save_png(image: &DynamicImage, path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    image.save_with_format(path, image::ImageFormat::Png)?;
+    Ok(())
+}
+
+fn remove_alternate_formats(target: &Path) -> Result<()> {
+    let Some(parent) = target.parent() else {
+        return Ok(());
+    };
+    let Some(stem) = target.file_stem().and_then(|value| value.to_str()) else {
+        return Ok(());
+    };
+    if !parent.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(parent)? {
+        let path = entry?.path();
+        if path == target || !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if !name.starts_with(&format!("{stem}.")) {
+            continue;
+        }
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_lowercase();
+        if ASSET_EXTENSIONS.contains(&extension.as_str()) || extension == "ico" {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Ok(())
+}
+
+fn choose_icon_source(art: &Artwork, store_appid: Option<u64>, choice: Option<&str>) -> Vec<String> {
+    let mut sources = Vec::new();
+    if let Some(choice) = choice.filter(|value| !value.is_empty()) {
+        sources.push(choice.to_string());
+    }
+    if !art.icon.is_empty() {
+        if art.icon.starts_with("http") {
+            sources.push(art.icon.clone());
+        } else {
+            sources.push(format!(
+                "https://cdn.cloudflare.steamstatic.com/steam/apps/{}/capsule_231x87.jpg",
+                art.icon
+            ));
+        }
+    }
+    if let Some(store_appid) = store_appid {
+        sources.push(format!("{CDN_BASE}/{store_appid}/capsule_231x87.jpg"));
+    }
+    if !art.icon.is_empty() {
+        sources.push(art.icon.clone());
+    }
+    sources
+}
+
+fn build_icon(
+    art: &Artwork,
+    appid: u32,
+    out_dir: &Path,
+    store_appid: Option<u64>,
+    choice: Option<&str>,
+    wide_url: &str,
+) -> AssetResult {
+    let spec = spec("icon").expect("icon spec");
+    let target = out_dir.join(spec.filename(appid));
+    for source in choose_icon_source(art, store_appid, choice) {
+        let Ok(image) = fetch_image(&source) else {
+            continue;
+        };
+        let square = cover(&image, 256, 256);
+        if save_png(&square, &target).is_ok() {
+            let _ = remove_alternate_formats(&target);
+            return AssetResult {
+                label: spec.label.to_string(),
+                source_url: source,
+                path: Some(target),
+                error: String::new(),
+                key: spec.key.to_string(),
+            };
+        }
+    }
+    if !wide_url.is_empty() {
+        if let Ok(image) = fetch_image(wide_url) {
+            let square = cover(&image, 256, 256);
+            if save_png(&square, &target).is_ok() {
+                let _ = remove_alternate_formats(&target);
+                return AssetResult {
+                    label: "icon (from wide)".to_string(),
+                    source_url: wide_url.to_string(),
+                    path: Some(target),
+                    error: String::new(),
+                    key: spec.key.to_string(),
+                };
+            }
+        }
+    }
+    AssetResult {
+        label: spec.label.to_string(),
+        source_url: art.icon.clone(),
+        path: None,
+        error: "no icon source could be fetched".to_string(),
+        key: spec.key.to_string(),
+    }
+}
+
+fn source_urls(art: &Artwork, choices: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    out.insert(
+        "portrait".into(),
+        choices
+            .get("portrait")
+            .cloned()
+            .or_else(|| (!art.portrait.is_empty()).then(|| art.portrait.clone()))
+            .or_else(|| art.screenshots.first().cloned())
+            .or_else(|| (!art.header.is_empty()).then(|| art.header.clone()))
+            .unwrap_or_default(),
+    );
+    out.insert(
+        "wide".into(),
+        choices
+            .get("wide")
+            .cloned()
+            .or_else(|| (!art.header.is_empty()).then(|| art.header.clone()))
+            .or_else(|| (!art.background.is_empty()).then(|| art.background.clone()))
+            .unwrap_or_default(),
+    );
+    out.insert(
+        "hero".into(),
+        choices
+            .get("hero")
+            .cloned()
+            .or_else(|| (!art.background.is_empty()).then(|| art.background.clone()))
+            .or_else(|| (!art.header.is_empty()).then(|| art.header.clone()))
+            .unwrap_or_default(),
+    );
+    out.insert(
+        "logo".into(),
+        choices
+            .get("logo")
+            .cloned()
+            .or_else(|| (!art.logo.is_empty()).then(|| art.logo.clone()))
+            .unwrap_or_default(),
+    );
+    out
+}
+
+/// Download and prepare the five Steam grid assets. `only` limits the work
+/// and `overwrite=false` leaves existing PNGs untouched.
+pub fn build_assets(
+    art: &Artwork,
+    appid: u32,
+    out_dir: &Path,
+    store_appid: Option<u64>,
+    choices: &BTreeMap<String, String>,
+    only: Option<&BTreeSet<String>>,
+    native: Option<&BTreeMap<String, String>>,
+    overwrite: bool,
+) -> Vec<AssetResult> {
+    let _ = fs::create_dir_all(out_dir);
+    let mut art = art.clone();
+    if let Some(native) = native {
+        if let Some(value) = native.get("wide") {
+            art.header = value.clone();
+        }
+        if let Some(value) = native.get("hero") {
+            art.background = value.clone();
+            art.hero = value.clone();
+        }
+        if let Some(value) = native.get("portrait") {
+            art.portrait = value.clone();
+        }
+        if let Some(value) = native.get("logo") {
+            art.logo = value.clone();
+        }
+    }
+    let sources = source_urls(&art, choices);
+    let mut results = Vec::new();
+    for spec in ASSET_SPECS.iter() {
+        if let Some(only) = only {
+            if !only.contains(spec.key) {
+                continue;
+            }
+        }
+        let target = out_dir.join(spec.filename(appid));
+        if !overwrite && target.is_file() {
+            continue;
+        }
+        if spec.key == "icon" {
+            results.push(build_icon(
+                &art,
+                appid,
+                out_dir,
+                store_appid,
+                choices.get("icon").map(String::as_str),
+                sources.get("wide").map(String::as_str).unwrap_or_default(),
+            ));
+            continue;
+        }
+        let url = sources.get(spec.key).cloned().unwrap_or_default();
+        if url.is_empty() {
+            if !spec.optional {
+                results.push(AssetResult {
+                    label: spec.label.to_string(),
+                    source_url: String::new(),
+                    path: None,
+                    error: "no source URL".to_string(),
+                    key: spec.key.to_string(),
+                });
+            }
+            continue;
+        }
+        let result = fetch_image(&url).and_then(|image| {
+            let prepared = if let Some((width, height)) = spec.size {
+                cover(&image, width, height)
+            } else if image.width() > 1920 {
+                let height = (image.height() as f64 * 1920.0 / image.width() as f64).round() as u32;
+                image.resize(1920, height.max(1), FilterType::Lanczos3)
+            } else {
+                image
+            };
+            save_png(&prepared, &target)?;
+            remove_alternate_formats(&target)?;
+            Ok(())
+        });
+        match result {
+            Ok(()) => results.push(AssetResult {
+                label: spec.label.to_string(),
+                source_url: url,
+                path: Some(target),
+                error: String::new(),
+                key: spec.key.to_string(),
+            }),
+            Err(error) => results.push(AssetResult {
+                label: spec.label.to_string(),
+                source_url: url,
+                path: None,
+                error: error.to_string(),
+                key: spec.key.to_string(),
+            }),
+        }
+    }
+    results
+}
+
+fn font_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let candidates = [
+        r"C:\Windows\Fonts\segoeuib.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf",
+        r"C:\Windows\Fonts\segoeui.ttf",
+    ];
+    #[cfg(not(windows))]
+    let candidates = [
+        "/usr/share/fonts/TTF/OpenSans-Bold.ttf",
+        "/usr/share/fonts/TTF/VeraBd.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+    ];
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+}
+
+fn draw_initials(image: &mut RgbaImage, text: &str, color: Rgba<u8>) {
+    let Some(path) = font_path() else {
+        return;
+    };
+    let Ok(bytes) = fs::read(path) else {
+        return;
+    };
+    let Ok(font) = FontRef::try_from_slice(&bytes) else {
+        return;
+    };
+    let scale = PxScale::from((image.height().min(image.width()) as f32 * 0.4).max(12.0));
+    let scaled = font.as_scaled(scale);
+    let mut width = 0.0;
+    let mut previous = None;
+    for ch in text.chars() {
+        let glyph_id = scaled.glyph_id(ch);
+        if let Some(prev) = previous {
+            width += scaled.kern(prev, glyph_id);
+        }
+        width += scaled.h_advance(glyph_id);
+        previous = Some(glyph_id);
+    }
+    let mut pen_x = (image.width() as f32 - width) / 2.0;
+    let pen_y = image.height() as f32 / 2.0 + scaled.ascent() / 2.0;
+    previous = None;
+    for ch in text.chars() {
+        let glyph_id = scaled.glyph_id(ch);
+        if let Some(prev) = previous {
+            pen_x += scaled.kern(prev, glyph_id);
+        }
+        let glyph = glyph_id.with_scale_and_position(scale, ab_glyph::point(pen_x, pen_y));
+        if let Some(outlined) = font.outline_glyph(glyph) {
+            let bounds = outlined.px_bounds();
+            outlined.draw(|x, y, coverage| {
+                let px = bounds.min.x as i32 + x as i32;
+                let py = bounds.min.y as i32 + y as i32;
+                if px < 0 || py < 0 || px >= image.width() as i32 || py >= image.height() as i32 {
+                    return;
+                }
+                let alpha = (coverage * color[3] as f32).round() as u8;
+                let existing = image.get_pixel(px as u32, py as u32);
+                let blend = |src: u8, dst: u8| {
+                    ((src as f32 * alpha as f32 + dst as f32 * (255 - alpha) as f32) / 255.0)
+                        .round() as u8
+                };
+                image.put_pixel(
+                    px as u32,
+                    py as u32,
+                    Rgba([blend(color[0], existing[0]), blend(color[1], existing[1]), blend(color[2], existing[2]), 255]),
+                );
+            });
+        }
+        pen_x += scaled.h_advance(glyph_id);
+        previous = Some(glyph_id);
+    }
+}
+
+/// Minimal deterministic covers, like Adw.Avatar's muted hash palette. Never
+/// overwrites existing artwork.
+pub fn generate_placeholder_art(name: &str, appid: u32, grid: &Path) -> Vec<String> {
+    let _ = fs::create_dir_all(grid);
+    let palettes = [
+        ((52u8, 61u8, 70u8), (235u8, 240u8, 245u8)),
+        ((71, 58, 74), (245, 238, 245)),
+        ((48, 68, 66), (234, 244, 240)),
+        ((74, 64, 48), (245, 240, 231)),
+        ((55, 62, 82), (236, 239, 248)),
+        ((66, 52, 56), (246, 237, 238)),
+    ];
+    let digest = Sha256::digest(name.as_bytes());
+    let (background, foreground) = palettes[digest[0] as usize % palettes.len()];
+    let initials = name
+        .split_whitespace()
+        .take(2)
+        .filter_map(|word| word.chars().next())
+        .collect::<String>()
+        .to_uppercase();
+    let initials = if initials.is_empty() {
+        "?".to_string()
+    } else {
+        initials
+    };
+    let mut made = Vec::new();
+    for spec in ASSET_SPECS.iter() {
+        let Some((width, height)) = spec.size else {
+            continue;
+        };
+        let target = grid.join(spec.filename(appid));
+        if target.is_file() {
+            continue;
+        }
+        let mut image = RgbaImage::from_pixel(width, height, Rgba([background.0, background.1, background.2, 255]));
+        draw_initials(&mut image, &initials, Rgba([foreground.0, foreground.1, foreground.2, 255]));
+        if let Err(error) = DynamicImage::ImageRgba8(image).save_with_format(&target, image::ImageFormat::Png) {
+            made.push(format!("{}: FAIL {error}", target.file_name().unwrap_or_default().to_string_lossy()));
+            continue;
+        }
+        let _ = remove_alternate_formats(&target);
+        made.push(format!("{}: generated", target.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    if made.is_empty() {
+        made.push("Artwork already complete".to_string());
+    }
+    made
+}
+
+pub fn install_artwork(
+    game: &crate::steam::LibraryGame,
+    grid: &Path,
+    store_appid: Option<u64>,
+    force: bool,
+    native: Option<&BTreeMap<String, String>>,
+) -> InstallOutcome {
+    let _ = fs::create_dir_all(grid);
+    let missing: BTreeSet<String> = ASSET_SPECS
+        .iter()
+        .filter(|spec| !spec.optional && !grid.join(spec.filename(game.appid)).is_file())
+        .map(|spec| spec.key.to_string())
+        .collect();
+    if missing.is_empty() && !force {
+        return InstallOutcome {
+            results: Vec::new(),
+            status: "complete".to_string(),
+        };
+    }
+    let appid = store_appid.or_else(|| crate::steam::store_appid_for(game));
+    let Some(store_appid) = appid else {
+        return InstallOutcome {
+            results: Vec::new(),
+            status: if force { "no_match" } else { "placeholder" }.to_string(),
+        };
+    };
+    let native_map = native
+        .cloned()
+        .unwrap_or_else(|| steam_library_art(store_appid));
+    let art = steam_appdetails(store_appid);
+    let mut only = missing;
+    if !force && !grid.join(spec("logo").expect("logo spec").filename(game.appid)).is_file() {
+        only.insert("logo".to_string());
+    }
+    let results = build_assets(
+        &art,
+        game.appid,
+        grid,
+        Some(store_appid),
+        &BTreeMap::new(),
+        (!force).then_some(&only),
+        Some(&native_map),
+        force,
+    );
+    InstallOutcome {
+        results,
+        status: "done".to_string(),
+    }
+}
+
+pub fn ensure_artwork(game: &crate::steam::LibraryGame, force: bool) -> Vec<String> {
+    let Some(root) = crate::paths::steam_root() else {
+        return vec!["Steam installation not found".to_string()];
+    };
+    let Some(config) = crate::paths::config_dir(&root, None) else {
+        return vec!["No Steam user config found".to_string()];
+    };
+    let grid = crate::paths::grid_dir(&config);
+    let outcome = install_artwork(game, &grid, None, force, None);
+    let mut messages = Vec::new();
+    for result in &outcome.results {
+        if result.error == "no source URL" {
+            messages.push(format!("{}: no source", result.key));
+        } else if !result.error.is_empty() {
+            messages.push(format!("{}: FAIL {}", result.key, result.error));
+        } else {
+            messages.push(format!("{}: OK", result.key));
+        }
+    }
+    if messages.is_empty() {
+        if outcome.status == "complete" {
+            messages.push("Artwork already complete".to_string());
+        } else if outcome.status == "no_match" || outcome.status == "placeholder" {
+            messages.extend(generate_placeholder_art(&game.name, game.appid, &grid));
+        }
+    } else if outcome.status == "done" && outcome.results.iter().any(|r| !r.ok()) {
+        messages.extend(generate_placeholder_art(&game.name, game.appid, &grid));
+    }
+    messages
 }
 
 #[derive(Clone, Debug, Default)]
@@ -37,198 +980,155 @@ pub struct InstalledArtwork {
     pub missing: Vec<String>,
 }
 
-fn client() -> Result<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .user_agent("nonsteam-games/0.1")
-        .build()
-        .context("build HTTP client")
-}
-
-pub fn search(term: &str) -> Result<Vec<SearchResult>> {
-    let response: SearchResponse = client()?
-        .get(SEARCH_URL)
-        .query(&[("term", term), ("l", "english"), ("cc", "US")])
-        .send()?
-        .error_for_status()?
-        .json()?;
-    Ok(response.items)
-}
-
-pub fn details_urls(appid: u64) -> Result<ArtworkUrls> {
-    let value: serde_json::Value = client()?
-        .get(DETAILS_URL)
-        .query(&[("appids", appid.to_string()), ("l", "english".to_owned())])
-        .send()?
-        .error_for_status()?
-        .json()?;
-    let data = value
-        .get(appid.to_string())
-        .and_then(|node| node.get("data"))
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
-    let get = |key: &str| {
-        data.get(key)
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
-    };
-    let base = format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}");
-    Ok(ArtworkUrls {
-        portrait: Some(format!("{base}/library_600x900.jpg")),
-        wide: get("header_image"),
-        hero: Some(format!("{base}/library_hero.jpg")).or_else(|| get("background_raw")),
-        icon: Some(format!("{base}/library_600x900.jpg")),
-        logo: Some(format!("{base}/logo.png")),
-    })
-}
-
-fn download(url: &str) -> Result<image::DynamicImage> {
-    let bytes = client()?
-        .get(url)
-        .send()?
-        .error_for_status()?
-        .bytes()
-        .context("read image response")?;
-    image::load_from_memory(&bytes).context("decode image")
-}
-
-fn save_fit(source: &image::DynamicImage, width: u32, height: u32, path: &Path) -> Result<()> {
-    let fitted = source.resize_to_fill(width, height, FilterType::Lanczos3);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fitted.save_with_format(path, image::ImageFormat::Png)?;
-    Ok(())
-}
-
-fn save_icon(source: &image::DynamicImage, path: &Path) -> Result<()> {
-    let (w, h) = (source.width(), source.height());
-    let side = w.min(h);
-    let x = (w - side) / 2;
-    let y = (h - side) / 2;
-    let cropped = source.crop_imm(x, y, side, side);
-    let resized = cropped.resize_exact(256, 256, FilterType::Lanczos3);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    resized.save_with_format(path, image::ImageFormat::Png)?;
-    Ok(())
-}
-
-fn placeholder(appid: u32, width: u32, height: u32, path: &Path) -> Result<()> {
-    let mut image = image::RgbaImage::new(width, height);
-    let hue = (appid % 360) as f32 / 360.0;
-    let base = hsv_to_rgb(hue, 0.32, 0.22);
-    let accent = hsv_to_rgb((hue + 0.08) % 1.0, 0.45, 0.38);
-    for (x, y, pixel) in image.enumerate_pixels_mut() {
-        let t = (x as f32 / width.max(1) as f32 + y as f32 / height.max(1) as f32) / 2.0;
-        let color = mix(base, accent, t * 0.8);
-        *pixel = image::Rgba([color[0], color[1], color[2], 255]);
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    image.save_with_format(path, image::ImageFormat::Png)?;
-    Ok(())
-}
-
-fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
-    let i = (h * 6.0).floor() as i32;
-    let f = h * 6.0 - i as f32;
-    let p = v * (1.0 - s);
-    let q = v * (1.0 - f * s);
-    let t = v * (1.0 - (1.0 - f) * s);
-    let (r, g, b) = match i.rem_euclid(6) {
-        0 => (v, t, p),
-        1 => (q, v, p),
-        2 => (p, v, t),
-        3 => (p, q, v),
-        4 => (t, p, v),
-        _ => (v, p, q),
-    };
-    [
-        (r * 255.0).round() as u8,
-        (g * 255.0).round() as u8,
-        (b * 255.0).round() as u8,
-    ]
-}
-
-fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    [
-        (a[0] as f32 * (1.0 - t) + b[0] as f32 * t) as u8,
-        (a[1] as f32 * (1.0 - t) + b[1] as f32 * t) as u8,
-        (a[2] as f32 * (1.0 - t) + b[2] as f32 * t) as u8,
-    ]
-}
-
+/// Backwards-compatible official-art install helper used by the e2e tests and
+/// the small `install_shortcut` example. New UI code uses `build_assets` /
+/// `install_artwork` directly.
 pub fn install(grid: &Path, appid: u32, steam_appid: Option<u64>) -> Result<InstalledArtwork> {
-    paths::ensure_dir(grid)?;
-    let urls = steam_appid
-        .map(details_urls)
-        .transpose()?
-        .unwrap_or_default();
+    fs::create_dir_all(grid)?;
     let mut installed = InstalledArtwork::default();
-
-    let targets: [(&str, u32, u32, Option<&str>); 3] = [
-        ("p.png", 600, 900, urls.portrait.as_deref()),
-        (".png", 920, 430, urls.wide.as_deref()),
-        ("_hero.png", 1920, 620, urls.hero.as_deref()),
-    ];
-    for (suffix, width, height, url) in targets {
-        let path = grid.join(format!("{appid}{suffix}"));
-        let result = url
-            .ok_or_else(|| anyhow::anyhow!("no source URL"))
-            .and_then(download)
-            .and_then(|source| save_fit(&source, width, height, &path));
-        match result {
-            Ok(()) => installed.files.push(path),
-            Err(_) => {
-                placeholder(appid, width, height, &path)?;
-                installed.files.push(path);
-                installed.missing.push(suffix.to_string());
-            }
-        }
-    }
-
-    let icon_path = grid.join(format!("{appid}_icon.png"));
-    let icon_result = urls
-        .icon
-        .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("no icon URL"))
-        .and_then(download)
-        .and_then(|source| save_icon(&source, &icon_path));
-    match icon_result {
-        Ok(()) => installed.files.push(icon_path),
-        Err(_) => {
-            placeholder(appid, 256, 256, &icon_path)?;
-            installed.files.push(icon_path);
-            installed.missing.push("_icon.png".into());
-        }
-    }
-
-    if let Some(url) = urls.logo.as_deref() {
-        let path = grid.join(format!("{appid}_logo.png"));
-        if let Ok(source) = download(url) {
-            let width = source.width().min(1000);
-            let height = ((source.height() as f32 / source.width().max(1) as f32) * width as f32)
-                .round() as u32;
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            source
-                .resize(width, height.max(1), FilterType::Lanczos3)
-                .save_with_format(&path, image::ImageFormat::Png)?;
+    let art = steam_appid.map(steam_appdetails).unwrap_or_default();
+    let results = build_assets(
+        &art,
+        appid,
+        grid,
+        steam_appid,
+        &BTreeMap::new(),
+        None,
+        steam_appid.map(|id| steam_library_art(id)).as_ref(),
+        true,
+    );
+    for result in results {
+        if let Some(path) = result.path {
             installed.files.push(path);
+        } else {
+            installed.missing.push(result.key);
         }
     }
-
     if installed.files.is_empty() {
-        bail!("no artwork could be written");
+        let name = art.game_name;
+        let generated = generate_placeholder_art(&name, appid, grid);
+        if generated.iter().any(|line| line.ends_with(": generated")) {
+            installed.missing.push("generated placeholder".to_string());
+        } else {
+            bail!("no artwork could be written");
+        }
     }
     Ok(installed)
 }
 
-pub fn tiny(url: &str) -> Result<Vec<u8>> {
-    let bytes = client()?.get(url).send()?.error_for_status()?.bytes()?;
-    Ok(bytes.to_vec())
+pub fn download_image(url: &str) -> Result<DynamicImage> {
+    fetch_image(url)
+}
+
+pub fn exists_any(grid: &Path, appid: u32) -> bool {
+    grid.is_dir()
+        && fs::read_dir(grid)
+            .ok()
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(&format!("{appid}"))
+                })
+            })
+            .unwrap_or(false)
+}
+
+pub fn image_dimensions(url: &str) -> Option<(u32, u32)> {
+    fetch_image(url).ok().map(|image| (image.width(), image.height()))
+}
+
+pub fn style_label(style: &str) -> String {
+    match style.to_lowercase().as_str() {
+        "alternate" => "Alternate".to_string(),
+        "white_logo" => "White logo".to_string(),
+        "no_logo" => "No logo".to_string(),
+        "material" => "Material".to_string(),
+        "official" => "Official".to_string(),
+        "custom" => "Custom".to_string(),
+        "black" => "Black".to_string(),
+        "white" => "White".to_string(),
+        "default" => "Default".to_string(),
+        _ => {
+            let replaced = style.replace('_', " ");
+            let words: Vec<String> = replaced
+                .split_whitespace()
+                .map(|word| {
+                    let mut chars = word.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                        None => String::new(),
+                    }
+                })
+                .collect();
+            words.join(" ")
+        }
+    }
+}
+
+pub fn best_sgdb_assets(key: &str, assets: &[sgdb::SgdbAsset]) -> Vec<(String, sgdb::SgdbAsset)> {
+    let Some(spec) = spec(key) else {
+        return Vec::new();
+    };
+    let accepted: Vec<sgdb::SgdbAsset> = assets
+        .iter()
+        .filter(|asset| {
+            if key == "logo" {
+                asset.width > 0 && asset.height > 0
+            } else {
+                let (width, height) = spec.size.unwrap_or((0, 0));
+                sgdb::ratio_ok(asset.width, asset.height, width, height)
+            }
+        })
+        .cloned()
+        .collect();
+    sgdb::best_by_style(&accepted, None)
+}
+
+pub fn asset_choice_urls(choices: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    choices
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+#[allow(dead_code)]
+fn _unused() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spec_filenames_match_steam() {
+        assert_eq!(spec("portrait").unwrap().filename(42), "42p.png");
+        assert_eq!(spec("hero").unwrap().filename(42), "42_hero.png");
+        assert_eq!(spec("logo").unwrap().filename(42), "42_logo.png");
+    }
+
+    #[test]
+    fn delete_prefixes_cover_extra_assets() {
+        let prefixes = asset_delete_prefixes(42);
+        assert!(prefixes.contains(&"42.".to_string()));
+        assert!(prefixes.contains(&"42p.".to_string()));
+        assert!(prefixes.contains(&"42_".to_string()));
+    }
+
+    #[test]
+    fn ratio_accepts_exact_and_near_targets() {
+        assert!(sgdb::ratio_ok(920, 430, 920, 430));
+        assert!(sgdb::ratio_ok(600, 901, 600, 900));
+        assert!(!sgdb::ratio_ok(460, 215, 600, 900));
+    }
+
+    #[test]
+    fn official_icon_url_handles_hash_and_full_url() {
+        let mut art = Artwork::default();
+        art.icon = "abc123".to_string();
+        assert!(official_art_url("icon", &art, 7, None).contains("/7/abc123.jpg"));
+        art.icon = "https://cdn.example/icon.png".to_string();
+        assert_eq!(official_art_url("icon", &art, 7, None), art.icon);
+    }
 }

@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GTK development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev zip
+      - name: Build Linux packages
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          VERSION="${VERSION#v}"
+          export VERSION
+          ./packaging/build-linux.sh "$VERSION"
+          (cd dist/installed-linux && zip -qr "../NonSteamGames-$VERSION-linux-installed.zip" .)
+          cp "dist/NonSteamGames-$VERSION-linux-portable.zip" "dist/NonSteamGames-$VERSION-linux-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: dist/NonSteamGames-*
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-lld
+            zip
+      - name: Install Rust with UCRT target
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-gnu/rustup-init.exe -OutFile rustup-init.exe
+          ./rustup-init.exe -y --default-host x86_64-pc-windows-gnu --default-toolchain stable --profile minimal
+          & "$env:USERPROFILE\.cargo\bin\rustup.exe" target add x86_64-pc-windows-gnullvm
+      - name: Build Windows packages
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          VERSION="${VERSION#v}"
+          export PATH="/c/Users/runneradmin/.cargo/bin:/ucrt64/bin:$PATH"
+          export PKG_CONFIG_PATH=/ucrt64/lib/pkgconfig
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_ALLOW_CROSS_x86_64_pc_windows_gnullvm=1
+          export CC_x86_64_pc_windows_gnullvm=clang
+          export CXX_x86_64_pc_windows_gnullvm=clang++
+          export AR_x86_64_pc_windows_gnullvm=ar
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=clang
+          export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+          cargo build --release --target x86_64-pc-windows-gnullvm -p nonsteam-games -p launcher -p updater
+          ./packaging/windows-build.sh "$VERSION" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist/NonSteamGames-*
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+      - name: Build updater
+        run: cargo build --release -p updater
+      - name: Assemble release assets and update feed
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION#v}"
+          mkdir -p public/updates release-assets pages/updates
+          find release -type f -name 'NonSteamGames-*' -exec cp {} release-assets/ \;
+          ./target/release/updater pubkey --key-hex "$UPDATE_SIGNING_KEY" > pages/updates/public-key.txt
+          pub=$(cat pages/updates/public-key.txt)
+          python3 packaging/make-manifest.py "$VERSION" "$pub" release-assets pages/updates/latest.json
+          ./target/release/updater sign --manifest pages/updates/latest.json --key-hex "$UPDATE_SIGNING_KEY" --out pages/updates/latest.json.sig
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          draft: false
+          prerelease: false
+      - name: Publish update feed to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+      - uses: actions/deploy-pages@v4
