@@ -18,7 +18,13 @@ fn main() -> Result<()> {
             .or_else(|| env::var("NONSTEAM_GAMES_ROOT").ok())
             .context("missing --root or NONSTEAM_GAMES_ROOT")?,
     );
-    let app_rel = arg(&args, "--app").unwrap_or_else(|| "app".to_string());
+    let app_rel = arg(&args, "--app").unwrap_or_else(|| {
+        if cfg!(windows) {
+            "app.exe".to_string()
+        } else {
+            "app".to_string()
+        }
+    });
     let updater = arg(&args, "--updater");
     let layout = InstallLayout::new(root.clone());
     let version = layout.current_version()?;
@@ -29,9 +35,26 @@ fn main() -> Result<()> {
     }
     let log = CappedLog::new(layout.state_dir())?;
     log.write("INFO", &format!("launch {version}"));
-    let status = Command::new(&app)
+    let mut command = Command::new(&app);
+    command
         .current_dir(&version_dir)
-        .env("NONSTEAM_GAMES_ROOT", &root)
+        .env("NONSTEAM_GAMES_ROOT", &root);
+    #[cfg(windows)]
+    {
+        let old_path = env::var_os("PATH").unwrap_or_default();
+        let mut paths = vec![version_dir.clone(), root.clone()];
+        paths.extend(env::split_paths(&old_path));
+        if let Ok(joined) = env::join_paths(paths) {
+            command.env("PATH", joined);
+        }
+        command
+            .env("XDG_DATA_DIRS", version_dir.join("share"))
+            .env(
+                "GDK_PIXBUF_MODULE_FILE",
+                version_dir.join("lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
+            );
+    }
+    let status = command
         .status()
         .with_context(|| format!("start {}", app.display()))?;
     log.write("INFO", &format!("exit {status}"));

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use std::fs;
 use std::path::Path;
 use std::thread;
@@ -15,7 +15,22 @@ pub fn replace_file(temp: &Path, target: &Path) -> Result<()> {
         .with_context(|| format!("rename {} -> {}", temp.display(), target.display()))
 }
 
-pub fn after_extract(_version_dir: &Path, _app_rel: &str) -> Result<()> {
+pub fn after_extract(version_dir: &Path, _app_rel: &str) -> Result<()> {
+    let app = version_dir.join("app.exe");
+    if app.exists() {
+        return Ok(());
+    }
+    for candidate in ["nonsteam-games.exe", "app"] {
+        let source = version_dir.join(candidate);
+        if source.is_file() {
+            fs::rename(&source, &app)
+                .with_context(|| format!("rename {} -> app.exe", source.display()))?;
+            break;
+        }
+    }
+    if !app.is_file() {
+        bail!("windows payload has no app.exe or nonsteam-games.exe");
+    }
     Ok(())
 }
 
