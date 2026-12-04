@@ -2,44 +2,44 @@
   "schema": 1,
   "app": "nonsteam-games",
   "channel": "stable",
-  "version": "0.1.1",
-  "released_at": "2026-12-04T10:59:43+00:00",
-  "expires": "2027-04-03T10:59:43+00:00",
+  "version": "0.1.2",
+  "released_at": "2026-12-04T11:09:19+00:00",
+  "expires": "2027-04-03T11:09:19+00:00",
   "artifacts": [
     {
       "os": "linux",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.1/NonSteamGames-0.1.1-linux-installed.zip",
-      "size": 4813575,
-      "sha256": "ae09809e6a5f1c0153cb650aca1ccd802682e19dfabdb3cf6776317ab44aef6a",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.2/NonSteamGames-0.1.2-linux-installed.zip",
+      "size": 4813672,
+      "sha256": "8d758147d7ae2b0775e134d0a29da4e53af3d92f1b8412190308e83c52fe4ab0",
       "format": "zip"
     },
     {
       "os": "linux",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.1/NonSteamGames-0.1.1-linux-portable.zip",
-      "size": 2869591,
-      "sha256": "d39ec5bac4cc1a6dde403e2e1409b02c8d13a034ea1f55fda3c3d0d6ba6a1f4e",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.2/NonSteamGames-0.1.2-linux-portable.zip",
+      "size": 2869688,
+      "sha256": "30175f248ad14f2a6ca5af99b7bd139a30e5cf9730466e62687f1eee3821f0da",
       "format": "zip"
     },
     {
       "os": "windows",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.1/NonSteamGames-0.1.1-win64-installed.zip",
-      "size": 51269527,
-      "sha256": "ca90df08ce94f3c304e7bf28290080c6dd72a78adbcd137b7e8cf272bb140ab6",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.2/NonSteamGames-0.1.2-win64-installed.zip",
+      "size": 51269562,
+      "sha256": "5b355c6ecece777c8e49bc16e053271aa983b35fd6b372cbecceccfd7566b54a",
       "format": "zip"
     },
     {
       "os": "windows",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.1/NonSteamGames-0.1.1-win64-portable.zip",
-      "size": 30436583,
-      "sha256": "f25dddf4370972299cf89cacc738d6455fbf1989bc2d3452cfbaf20da2c7f21c",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.1.2/NonSteamGames-0.1.2-win64-portable.zip",
+      "size": 30436620,
+      "sha256": "12db51cf5d232031e4238b8dfd5629ce0db1fa8db470424c4453c3da58eff2bd",
       "format": "zip"
     }
   ]
