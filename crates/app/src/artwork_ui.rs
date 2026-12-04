@@ -3,6 +3,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::artwork::{self, Artwork, AssetSpec, ASSET_SPECS};
 use nonsteam_core::sgdb::{self, SgdbAsset, SgdbGame};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -237,7 +238,7 @@ pub fn open_picker_window(
         .default_width(620)
         .default_height(700)
         .build();
-    let content = build_picker_content(key, catalog, current, {
+    let content = build_picker_content(key, catalog, current, window.clone(), {
         let window = window.clone();
         let on_pick = on_pick.clone();
         Rc::new(move |url| {
@@ -249,10 +250,124 @@ pub fn open_picker_window(
     window.present();
 }
 
+fn open_preview_window(
+    parent: &adw::Window,
+    title: &str,
+    url: &str,
+    on_use: Rc<dyn Fn(String)>,
+) {
+    let window = adw::Window::builder()
+        .title(title)
+        .transient_for(parent)
+        .modal(true)
+        .default_width(960)
+        .default_height(720)
+        .build();
+    let toolbar = adw::ToolbarView::new();
+    let header = adw::HeaderBar::new();
+    let zoom_out = gtk::Button::from_icon_name("zoom-out-symbolic");
+    let zoom_in = gtk::Button::from_icon_name("zoom-in-symbolic");
+    let reset = gtk::Button::with_label("1:1");
+    zoom_out.set_tooltip_text(Some(&tr("Zoom out")));
+    zoom_in.set_tooltip_text(Some(&tr("Zoom in")));
+    reset.set_tooltip_text(Some(&tr("Reset zoom")));
+    header.pack_start(&zoom_out);
+    header.pack_start(&zoom_in);
+    header.pack_start(&reset);
+    header.set_title_widget(Some(&adw::WindowTitle::new(title, "")));
+    toolbar.add_top_bar(&header);
+
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Contain);
+    picture.set_can_shrink(false);
+    picture.set_hexpand(true);
+    picture.set_vexpand(true);
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .child(&picture)
+        .build();
+    scroller.set_vexpand(true);
+    toolbar.set_content(Some(&scroller));
+
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bottom.set_halign(gtk::Align::End);
+    bottom.set_margin_top(10);
+    bottom.set_margin_bottom(10);
+    bottom.set_margin_end(18);
+    let use_button = gtk::Button::with_label(&tr("Use this variant"));
+    use_button.add_css_class("suggested-action");
+    bottom.append(&use_button);
+    toolbar.add_bottom_bar(&bottom);
+    window.set_content(Some(&toolbar));
+
+    let base = Rc::new(Cell::new((960i32, 720i32)));
+    let zoom = Rc::new(Cell::new(1.0f64));
+    let apply_zoom = {
+        let picture = picture.clone();
+        let base = base.clone();
+        let zoom = zoom.clone();
+        Rc::new(move || {
+            let (width, height) = base.get();
+            let factor = zoom.get();
+            picture.set_size_request(
+                ((width as f64) * factor).max(64.0) as i32,
+                ((height as f64) * factor).max(64.0) as i32,
+            );
+        })
+    };
+    {
+        let picture = picture.clone();
+        let base = base.clone();
+        let apply_zoom = apply_zoom.clone();
+        ui_common::load_texture_async(url.to_string(), move |texture| {
+            if let Some(texture) = texture {
+                base.set((texture.width(), texture.height()));
+                picture.set_paintable(Some(&texture));
+                apply_zoom();
+            }
+        });
+    }
+    zoom_out.connect_clicked({
+        let zoom = zoom.clone();
+        let apply_zoom = apply_zoom.clone();
+        move |_| {
+            zoom.set((zoom.get() / 1.25).max(0.25));
+            apply_zoom();
+        }
+    });
+    zoom_in.connect_clicked({
+        let zoom = zoom.clone();
+        let apply_zoom = apply_zoom.clone();
+        move |_| {
+            zoom.set((zoom.get() * 1.25).min(4.0));
+            apply_zoom();
+        }
+    });
+    reset.connect_clicked({
+        let zoom = zoom.clone();
+        let apply_zoom = apply_zoom.clone();
+        move |_| {
+            zoom.set(1.0);
+            apply_zoom();
+        }
+    });
+    let url = url.to_string();
+    use_button.connect_clicked({
+        let window = window.clone();
+        move |_| {
+            on_use(url.clone());
+            window.close();
+        }
+    });
+    window.present();
+}
+
 fn build_picker_content(
     key: &str,
     catalog: &ArtworkCatalog,
     current: Option<&str>,
+    parent: adw::Window,
     on_pick: Rc<dyn Fn(String)>,
 ) -> gtk::Widget {
     let toolbar = adw::ToolbarView::new();
@@ -284,8 +399,10 @@ fn build_picker_content(
         );
         let url = official.url.clone();
         let on_pick = on_pick.clone();
+        let parent = parent.clone();
+        let title = tr("Steam official");
         button.connect_clicked(move |_| {
-            on_pick(url.clone());
+            open_preview_window(&parent, &title, &url, on_pick.clone());
         });
         flow.append(&button);
     }
@@ -302,7 +419,11 @@ fn build_picker_content(
         );
         let url = asset.url.clone();
         let on_pick = on_pick.clone();
-        button.connect_clicked(move |_| on_pick(url.clone()));
+        let parent = parent.clone();
+        let title = label.clone();
+        button.connect_clicked(move |_| {
+            open_preview_window(&parent, &title, &url, on_pick.clone());
+        });
         flow.append(&button);
     }
 
