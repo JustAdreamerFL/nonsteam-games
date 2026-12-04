@@ -128,6 +128,15 @@ fn build_ui(app: &adw::Application) {
     });
     window.add_action(&shortcuts_action);
 
+    if app.lookup_action("quit").is_none() {
+        let quit_action = gio::SimpleAction::new("quit", None);
+        quit_action.connect_activate({
+            let app = app.clone();
+            move |_, _| app.quit()
+        });
+        app.add_action(&quit_action);
+    }
+
     let preferences_action = gio::SimpleAction::new("preferences", None);
     preferences_action.connect_activate({
         let refs = refs.clone();
