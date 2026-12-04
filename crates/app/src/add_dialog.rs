@@ -12,7 +12,7 @@ use std::rc::Rc;
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::tr;
 use crate::ui_common;
-use crate::{library, UiRefs};
+use crate::{UiRefs, library};
 
 #[derive(Default, Clone)]
 struct AddState {
@@ -27,24 +27,17 @@ pub fn open_add_dialog(refs: &Rc<UiRefs>) {
 }
 
 pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
-    let dialog = adw::Window::builder()
+    let dialog = adw::Dialog::builder()
         .title(tr("Add Game"))
-        .transient_for(&refs.window)
-        .modal(true)
-        .default_width(760)
-        .default_height(600)
+        .content_width(760)
+        .content_height(600)
         .build();
 
-    let stack = gtk::Stack::new();
-    stack.set_transition_type(gtk::StackTransitionType::None);
-    stack.set_vexpand(true);
-    stack.set_hexpand(true);
-    dialog.set_content(Some(&stack));
+    let navigation = adw::NavigationView::new();
+    dialog.set_child(Some(&navigation));
 
     let select_toolbar = adw::ToolbarView::new();
     let select_header = adw::HeaderBar::new();
-    let select_title = adw::WindowTitle::new(&tr("Add Game"), "");
-    select_header.set_title_widget(Some(&select_title));
     select_toolbar.add_top_bar(&select_header);
 
     let page = adw::PreferencesPage::new();
@@ -107,13 +100,22 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     continue_button.set_sensitive(false);
     select_bottom.append(&continue_button);
     select_toolbar.add_bottom_bar(&select_bottom);
-    stack.add_named(&select_toolbar, Some("select"));
-    stack.set_visible_child_name("select");
+    let select_page = adw::NavigationPage::new(&select_toolbar, &tr("Add Game"));
+    select_page.set_tag(Some("add-select"));
+    navigation.push(&select_page);
+    navigation.connect_popped({
+        let dialog = dialog.clone();
+        move |_, page| {
+            if page.tag().as_deref() == Some("add-select") {
+                dialog.set_title(&tr("Add Game"));
+            }
+        }
+    });
 
     let state = Rc::new(RefCell::new(AddState::default()));
 
     choose.connect_clicked({
-        let dialog = dialog.clone();
+        let parent_window = refs.window.clone();
         let state = state.clone();
         let executable_row = executable_row.clone();
         let name_row = name_row.clone();
@@ -127,7 +129,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let name_row = name_row.clone();
             let search = search.clone();
             chooser.open(
-                Some(&dialog),
+                Some(&parent_window),
                 None::<&gio::Cancellable>,
                 move |result| {
                     let Ok(file) = result else {
@@ -243,7 +245,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     continue_button.connect_clicked({
         let dialog = dialog.clone();
-        let select_toolbar = select_toolbar.clone();
+        let navigation = navigation.clone();
         let state = state.clone();
         let name_row = name_row.clone();
         let refs = refs.clone();
@@ -253,23 +255,16 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             if value.path.is_none() || name.is_empty() {
                 return;
             }
-            let select_for_back = select_toolbar.clone();
-            let dialog_for_back = dialog.clone();
-            let on_back: Rc<dyn Fn()> = Rc::new(move || {
-                dialog_for_back.set_content(Some(&select_for_back));
-            });
             let review = build_review_page(
                 &refs,
                 &dialog,
+                &navigation,
                 &name,
                 value.selected.clone(),
                 value.path.clone(),
-                on_back,
             );
-            dialog.set_content(Some(&review));
-            dialog.set_default_size(760, 740);
-            review.set_visible(true);
-            dialog.queue_draw();
+            dialog.set_title(&tr("Artwork"));
+            navigation.push(&review);
         }
     });
 
@@ -293,26 +288,19 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     }
 
-    dialog.present();
+    dialog.present(Some(&refs.window));
 }
 
 fn build_review_page(
     refs: &Rc<UiRefs>,
-    parent: &adw::Window,
+    parent: &adw::Dialog,
+    navigation: &adw::NavigationView,
     name: &str,
     selected: Option<artwork::SearchResult>,
     exe_path: Option<PathBuf>,
-    on_back: Rc<dyn Fn()>,
-) -> gtk::Widget {
+) -> adw::NavigationPage {
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let back = gtk::Button::from_icon_name("go-previous-symbolic");
-    back.set_tooltip_text(Some(&tr("Back")));
-    header.pack_start(&back);
-    let on_back_for_install = on_back.clone();
-    back.connect_clicked(move |_| on_back());
-    let title = adw::WindowTitle::new(&tr("Artwork"), "");
-    header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
     let page = adw::PreferencesPage::new();
@@ -356,39 +344,34 @@ fn build_review_page(
                 let choices_for_card = choices.clone();
                 let holder_for_card = holder.clone();
                 let parent_for_card = parent.clone();
-                let card = artwork_ui::slot_card(
-                    &catalog_value,
-                    &choices.borrow(),
-                    &key,
-                    {
-                        let key = key.clone();
-                        let catalog = catalog_for_card.clone();
-                        let choices = choices_for_card.clone();
-                        let holder = holder_for_card.clone();
-                        let parent = parent_for_card.clone();
-                        move || {
-                            let current = choices.borrow().get(&key).cloned();
-                            let holder_for_pick = holder.clone();
-                            let choices_for_pick = choices.clone();
-                            let key_for_pick = key.clone();
-                            let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
-                                choices_for_pick
-                                    .borrow_mut()
-                                    .insert(key_for_pick.clone(), url);
-                                if let Some(rebuild) = holder_for_pick.borrow().clone() {
-                                    rebuild();
-                                }
-                            });
-                            artwork_ui::open_picker_window(
-                                &parent,
-                                &key,
-                                &catalog,
-                                current.as_deref(),
-                                on_pick,
-                            );
-                        }
-                    },
-                );
+                let card = artwork_ui::slot_card(&catalog_value, &choices.borrow(), &key, {
+                    let key = key.clone();
+                    let catalog = catalog_for_card.clone();
+                    let choices = choices_for_card.clone();
+                    let holder = holder_for_card.clone();
+                    let parent = parent_for_card.clone();
+                    move || {
+                        let current = choices.borrow().get(&key).cloned();
+                        let holder_for_pick = holder.clone();
+                        let choices_for_pick = choices.clone();
+                        let key_for_pick = key.clone();
+                        let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
+                            choices_for_pick
+                                .borrow_mut()
+                                .insert(key_for_pick.clone(), url);
+                            if let Some(rebuild) = holder_for_pick.borrow().clone() {
+                                rebuild();
+                            }
+                        });
+                        artwork_ui::open_picker_dialog(
+                            &parent,
+                            &key,
+                            &catalog,
+                            current.as_deref(),
+                            on_pick,
+                        );
+                    }
+                });
                 let placement = match key.as_str() {
                     "wide" => (0, 0, 2, 1),
                     "portrait" => (2, 0, 1, 2),
@@ -462,7 +445,7 @@ fn build_review_page(
                 let catalog_value = catalog_for_load.borrow().clone().unwrap_or_default();
                 glib::timeout_add_seconds_local_once(1, move || {
                     let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
-                    artwork_ui::open_picker_window(
+                    artwork_ui::open_picker_dialog(
                         &parent,
                         "portrait",
                         &catalog_value,
@@ -483,7 +466,7 @@ fn build_review_page(
     let status_for_click = status.clone();
     let name_for_click = name.to_string();
     let refs_for_click = refs.clone();
-    let on_back_for_install = on_back_for_install.clone();
+    let navigation_for_install = navigation.clone();
     install.connect_clicked(move |_| {
         let Some(catalog_value) = catalog_for_click.borrow().clone() else {
             return;
@@ -496,7 +479,7 @@ fn build_review_page(
         let exe = exe_for_click.clone();
         let install_for_cb = install_for_click.clone();
         let status_for_cb = status_for_click.clone();
-        let on_back_for_install = on_back_for_install.clone();
+        let navigation_for_install = navigation_for_install.clone();
         install_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
@@ -504,15 +487,9 @@ fn build_review_page(
                 let user = paths::active_user(&root, None);
                 let path = exe.ok_or_else(|| tr("Choose an executable first."))?;
                 let exe = path.to_string_lossy().into_owned();
-                let result = steam::apply_game_with_check(
-                    &root,
-                    user.as_deref(),
-                    &exe,
-                    &name,
-                    "",
-                    true,
-                )
-                .map_err(|error| error.to_string())?;
+                let result =
+                    steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", true)
+                        .map_err(|error| error.to_string())?;
                 let results = artwork::build_assets(
                     &catalog_value.art,
                     result.appid,
@@ -545,7 +522,7 @@ fn build_review_page(
                     ui_common::toast(&refs.toast, &message);
                     library::refresh(&refs);
                     if add_another.is_active() {
-                        on_back_for_install();
+                        navigation_for_install.pop_to_tag("add-select");
                         install_for_cb.set_sensitive(true);
                     } else {
                         dialog.close();
@@ -559,5 +536,5 @@ fn build_review_page(
         );
     });
 
-    toolbar.upcast()
+    adw::NavigationPage::new(&toolbar, &tr("Artwork"))
 }

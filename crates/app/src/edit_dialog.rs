@@ -1,4 +1,3 @@
-use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -10,20 +9,16 @@ use std::rc::Rc;
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::{tr, tr_args};
 use crate::ui_common;
-use crate::{library, UiRefs};
+use crate::{UiRefs, library};
 
 pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
-    let dialog = adw::Window::builder()
-        .title(tr("Edit game"))
-        .transient_for(&refs.window)
-        .modal(true)
-        .default_width(640)
-        .default_height(620)
+    let dialog = adw::Dialog::builder()
+        .title(tr_args("Edit {name}", &[("name", &game.name)]))
+        .content_width(640)
+        .content_height(560)
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new(&tr_args("Edit {name}", &[("name", &game.name)]), "");
-    header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
     let page = adw::PreferencesPage::new();
@@ -53,7 +48,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     details.add(&save);
     page.add(&details);
 
-    let artwork_group = adw::PreferencesGroup::builder().title(tr("Artwork")).build();
+    let artwork_group = adw::PreferencesGroup::builder()
+        .title(tr("Artwork"))
+        .build();
     if sgdb::has_key() {
         let row = adw::ActionRow::builder()
             .title(tr("Artwork Variants"))
@@ -87,10 +84,14 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     }
     page.add(&artwork_group);
 
-    let danger = adw::PreferencesGroup::builder().title(tr("Danger zone")).build();
+    let danger = adw::PreferencesGroup::builder()
+        .title(tr("Danger zone"))
+        .build();
     let reset_row = adw::ActionRow::builder()
         .title(tr("Reset to official Steam artwork"))
-        .subtitle(tr("Replaces the current artwork with Steam's official images."))
+        .subtitle(tr(
+            "Replaces the current artwork with Steam's official images.",
+        ))
         .build();
     let reset = gtk::Button::with_label(&tr("Reset"));
     reset.set_valign(gtk::Align::Center);
@@ -119,28 +120,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     danger.add(&remove_row);
     page.add(&danger);
 
-    let content = gtk::Overlay::new();
-    content.set_child(Some(&page));
-    let focus_sink = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    focus_sink.set_size_request(1, 1);
-    focus_sink.set_can_focus(true);
-    focus_sink.set_focusable(true);
-    focus_sink.set_focus_on_click(false);
-    focus_sink.set_halign(gtk::Align::Start);
-    focus_sink.set_valign(gtk::Align::Start);
-    focus_sink.set_opacity(0.0);
-    content.add_overlay(&focus_sink);
-    toolbar.set_content(Some(&content));
-    name_row.set_focusable(false);
-    store_row.set_focusable(false);
-    gtk::prelude::GtkWindowExt::set_focus(&dialog, Some(&focus_sink));
-    let name_row_for_idle = name_row.clone();
-    let store_row_for_idle = store_row.clone();
-    glib::idle_add_local_once(move || {
-        name_row_for_idle.set_focusable(true);
-        store_row_for_idle.set_focusable(true);
-    });
-    dialog.set_content(Some(&toolbar));
+    toolbar.set_content(Some(&page));
+    dialog.set_child(Some(&toolbar));
 
     let update_save = {
         let save = save.clone();
@@ -151,8 +132,14 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         Rc::new(move || {
             let current_name = name_row.text().trim().to_string();
             let current_id = store_row.text().trim().to_string();
-            let saved_text = saved_id.borrow().map(|value| value.to_string()).unwrap_or_default();
-            save.set_visible(!current_name.is_empty() && (current_name != original_name || current_id != saved_text));
+            let saved_text = saved_id
+                .borrow()
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            save.set_visible(
+                !current_name.is_empty()
+                    && (current_name != original_name || current_id != saved_text),
+            );
         })
     };
     name_row.connect_changed({
@@ -183,7 +170,10 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             match id_text.parse::<u64>() {
                 Ok(value) => Some(value),
                 Err(_) => {
-                    ui_common::toast(&refs_for_save.toast, &tr("The Steam app ID must be a number."));
+                    ui_common::toast(
+                        &refs_for_save.toast,
+                        &tr("The Steam app ID must be a number."),
+                    );
                     return;
                 }
             }
@@ -253,10 +243,10 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     }
 
-    dialog.present();
+    dialog.present(Some(&refs.window));
 }
 
-fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Window) {
+fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Dialog) {
     let alert = adw::AlertDialog::builder()
         .heading(tr_args("Remove {name}?", &[("name", &game.name)]))
         .body(tr("Deletes the non-Steam shortcut and its artwork. If Steam is open, restart it to see the change."))
@@ -292,12 +282,10 @@ fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Wi
 }
 
 fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
-    let dialog = adw::Window::builder()
+    let dialog = adw::Dialog::builder()
         .title(tr("Artwork"))
-        .transient_for(&refs.window)
-        .modal(true)
-        .default_width(680)
-        .default_height(720)
+        .content_width(680)
+        .content_height(640)
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -305,7 +293,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let page = adw::PreferencesPage::new();
     let intro = adw::PreferencesGroup::builder()
         .title(&game.name)
-        .description(tr("This is what Steam uses now. Click a card to change only that artwork."))
+        .description(tr(
+            "This is what Steam uses now. Click a card to change only that artwork.",
+        ))
         .build();
     page.add(&intro);
     let status = ui_common::status_label("");
@@ -329,7 +319,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let root = adw::NavigationPage::new(&toolbar, &tr("Artwork"));
     root.set_tag(Some("artwork-root"));
     let _ = &root;
-    dialog.set_content(Some(&toolbar));
+    dialog.set_child(Some(&toolbar));
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
@@ -375,40 +365,35 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     let parent_for_card = parent.clone();
                     let apply_for_card = apply.clone();
                     let status_for_card = status.clone();
-                    let card = artwork_ui::slot_card(
-                        &catalog_value,
-                        &choices.borrow(),
-                        &key,
-                        {
-                            let key = key.clone();
-                            let catalog = catalog_for_card.clone();
-                            let choices = choices_for_card.clone();
-                            let parent = parent_for_card.clone();
-                            let apply = apply_for_card.clone();
-                            let status = status_for_card.clone();
-                            move || {
-                                let current = choices.borrow().get(&key).cloned();
-                                let on_pick: Rc<dyn Fn(String)> = {
-                                    let choices = choices.clone();
-                                    let key = key.clone();
-                                    let apply = apply.clone();
-                                    let status = status.clone();
-                                    Rc::new(move |url| {
-                                        choices.borrow_mut().insert(key.clone(), url);
-                                        apply.set_sensitive(true);
-                                        status.set_text(&tr("Artwork is ready"));
-                                    })
-                                };
-                                artwork_ui::open_picker_window(
-                                    &parent,
-                                    &key,
-                                    &catalog,
-                                    current.as_deref(),
-                                    on_pick,
-                                );
-                            }
-                        },
-                    );
+                    let card = artwork_ui::slot_card(&catalog_value, &choices.borrow(), &key, {
+                        let key = key.clone();
+                        let catalog = catalog_for_card.clone();
+                        let choices = choices_for_card.clone();
+                        let parent = parent_for_card.clone();
+                        let apply = apply_for_card.clone();
+                        let status = status_for_card.clone();
+                        move || {
+                            let current = choices.borrow().get(&key).cloned();
+                            let on_pick: Rc<dyn Fn(String)> = {
+                                let choices = choices.clone();
+                                let key = key.clone();
+                                let apply = apply.clone();
+                                let status = status.clone();
+                                Rc::new(move |url| {
+                                    choices.borrow_mut().insert(key.clone(), url);
+                                    apply.set_sensitive(true);
+                                    status.set_text(&tr("Artwork is ready"));
+                                })
+                            };
+                            artwork_ui::open_picker_dialog(
+                                &parent,
+                                &key,
+                                &catalog,
+                                current.as_deref(),
+                                on_pick,
+                            );
+                        }
+                    });
                     slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
                 }
                 container.append(&slots_grid);
@@ -470,18 +455,16 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 let _ = steam::update_shortcut_icon(game.appid, &icon);
                 Ok(())
             },
-            move |result| {
-                match result {
-                    Ok(()) => {
-                        ui_common::toast(&refs_for_cb.toast, &tr("Artwork is ready"));
-                        dialog_for_cb.close();
-                        library::refresh(&refs_for_cb);
-                    }
-                    Err(error) => ui_common::toast(&refs_for_cb.toast, &error),
+            move |result| match result {
+                Ok(()) => {
+                    ui_common::toast(&refs_for_cb.toast, &tr("Artwork is ready"));
+                    dialog_for_cb.close();
+                    library::refresh(&refs_for_cb);
                 }
+                Err(error) => ui_common::toast(&refs_for_cb.toast, &error),
             },
         );
     });
 
-    dialog.present();
+    dialog.present(Some(&refs.window));
 }
