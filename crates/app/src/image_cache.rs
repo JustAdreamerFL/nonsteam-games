@@ -23,15 +23,17 @@ impl<T> ByteLru<T> {
         }
     }
 
+    #[cfg(test)]
     pub fn budget(&self) -> usize {
         self.budget
     }
 
+    #[cfg(test)]
     pub fn used(&self) -> usize {
         self.used
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }

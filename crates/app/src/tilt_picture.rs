@@ -1,6 +1,7 @@
 use gtk::gdk;
 use gtk::glib;
 use gtk::graphene;
+use gtk::gsk;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -26,14 +27,10 @@ mod imp {
     impl ObjectImpl for TiltPicture {}
 
     impl WidgetImpl for TiltPicture {
-        fn measure(
-            &self,
-            orientation: gtk::Orientation,
-            _for_size: i32,
-        ) -> (i32, i32, i32, i32) {
+        fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
             match orientation {
-                gtk::Orientation::Horizontal => (190, 190, -1, -1),
-                gtk::Orientation::Vertical => (285, 285, -1, -1),
+                gtk::Orientation::Horizontal => (220, 220, -1, -1),
+                gtk::Orientation::Vertical => (330, 330, -1, -1),
                 _ => (0, 0, -1, -1),
             }
         }
@@ -60,8 +57,25 @@ mod imp {
             snapshot.scale_3d(scale, scale, 1.0);
             snapshot.translate_3d(&graphene::Point3D::new(-width / 2.0, -height / 2.0, 0.0));
             let rect = graphene::Rect::new(0.0, 0.0, width, height);
-            snapshot.push_clip(&rect);
-            snapshot.append_texture(&texture, &rect);
+            let clip = gsk::RoundedRect::from_rect(rect, 12.0);
+            snapshot.push_rounded_clip(&clip);
+            let texture_width = texture.width() as f32;
+            let texture_height = texture.height() as f32;
+            if texture_width > 0.0 && texture_height > 0.0 {
+                let cover = (width / texture_width).max(height / texture_height);
+                let draw_width = texture_width * cover;
+                let draw_height = texture_height * cover;
+                let offset_x = (width - draw_width) / 2.0;
+                let offset_y = (height - draw_height) / 2.0;
+                snapshot.save();
+                snapshot.translate(&graphene::Point::new(offset_x, offset_y));
+                snapshot.scale(cover, cover);
+                snapshot.append_texture(
+                    &texture,
+                    &graphene::Rect::new(0.0, 0.0, texture_width, texture_height),
+                );
+                snapshot.restore();
+            }
             snapshot.pop();
             snapshot.restore();
         }
@@ -76,7 +90,9 @@ glib::wrapper! {
 
 impl TiltPicture {
     pub fn new() -> Self {
-        glib::Object::builder().build()
+        let widget: Self = glib::Object::builder().build();
+        widget.set_tilt_scale(1.0);
+        widget
     }
 
     pub fn set_texture(&self, texture: Option<&gdk::Texture>) {

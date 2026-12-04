@@ -6,77 +6,70 @@ use std::rc::Rc;
 
 use crate::i18n::tr;
 use crate::ui_common;
-use crate::{rebuild_menu, UiRefs};
+use crate::{UiRefs, rebuild_menu};
 
 pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
-    let dialog = adw::Window::builder()
+    let dialog = adw::Dialog::builder()
         .title(tr("SteamGridDB artwork"))
-        .transient_for(&refs.window)
-        .modal(true)
-        .default_width(560)
-        .default_height(680)
+        .content_width(520)
+        .content_height(400)
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new(&tr("SteamGridDB artwork"), "");
-    header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
-    let page = adw::StatusPage::builder()
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::builder()
         .title(tr("Welcome to nonsteam games"))
         .description(tr(
             "SteamGridDB provides better artwork. Paste your API key below, or skip and keep plain Steam artwork.",
         ))
-        .icon_name("image-x-generic-symbolic")
         .build();
-    let inner = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    inner.set_size_request(380, -1);
-    inner.set_halign(gtk::Align::Center);
-    inner.set_margin_top(12);
-    inner.set_margin_bottom(12);
-    inner.set_margin_start(12);
-    inner.set_margin_end(12);
 
-    let hint = gtk::Label::new(Some(&tr("Paste an existing API key")));
-    hint.add_css_class("dim-label");
-    hint.set_halign(gtk::Align::Center);
-    inner.append(&hint);
+    let link_row = adw::ActionRow::builder()
+        .title(tr("Get API key manually"))
+        .subtitle("steamgriddb.com/profile/preferences/api")
+        .build();
     let link = gtk::LinkButton::with_label(
         "https://www.steamgriddb.com/profile/preferences/api",
-        &tr("Get API key manually"),
+        &tr("Open"),
     );
-    link.set_halign(gtk::Align::Center);
-    inner.append(&link);
+    link.set_valign(gtk::Align::Center);
+    link_row.add_suffix(&link);
+    group.add(&link_row);
 
     let key_list = gtk::ListBox::new();
     key_list.set_selection_mode(gtk::SelectionMode::None);
     key_list.add_css_class("boxed-list");
     key_list.set_hexpand(true);
     let key_row = adw::PasswordEntryRow::builder()
-        .title(tr("SteamGridDB API key"))
+        .title(tr("API key"))
         .build();
     key_list.append(&key_row);
-    inner.append(&key_list);
+    group.add(&key_list);
 
     let status = ui_common::status_label("");
-    status.set_halign(gtk::Align::Center);
-    status.set_justify(gtk::Justification::Center);
-    inner.append(&status);
+    status.set_margin_top(12);
+    status.set_margin_bottom(12);
+    group.add(&status);
+    page.add(&group);
+    toolbar.set_content(Some(&page));
 
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    actions.set_halign(gtk::Align::Center);
-    actions.set_margin_top(8);
+    actions.set_halign(gtk::Align::End);
+    actions.set_margin_top(10);
+    actions.set_margin_bottom(10);
+    actions.set_margin_start(18);
+    actions.set_margin_end(18);
     let skip = gtk::Button::with_label(&tr("Skip for now"));
     let save = gtk::Button::with_label(&tr("Save key"));
     save.add_css_class("suggested-action");
     save.set_sensitive(false);
     actions.append(&skip);
     actions.append(&save);
-    inner.append(&actions);
+    toolbar.add_bottom_bar(&actions);
 
-    page.set_child(Some(&inner));
-    toolbar.set_content(Some(&page));
-    dialog.set_content(Some(&toolbar));
+    dialog.set_child(Some(&toolbar));
 
     key_row.connect_changed({
         let save = save.clone();
@@ -135,13 +128,12 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
         }
     });
 
-    dialog.connect_close_request({
+    dialog.connect_closed({
         let refs = refs.clone();
         move |_| {
             sgdb::mark_setup_dismissed();
             rebuild_menu(&refs);
-            gtk::glib::Propagation::Proceed
         }
     });
-    dialog.present();
+    dialog.present(Some(&refs.window));
 }

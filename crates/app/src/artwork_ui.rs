@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::artwork::{self, Artwork, AssetSpec, ASSET_SPECS};
+use nonsteam_core::artwork::{self, ASSET_SPECS, Artwork, AssetSpec};
 use nonsteam_core::sgdb::{self, SgdbAsset, SgdbGame};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -159,7 +159,11 @@ pub fn slot_label(key: &str) -> String {
     }
 }
 
-pub fn selected_url(catalog: &ArtworkCatalog, choices: &BTreeMap<String, String>, key: &str) -> Option<String> {
+pub fn selected_url(
+    catalog: &ArtworkCatalog,
+    choices: &BTreeMap<String, String>,
+    key: &str,
+) -> Option<String> {
     choices
         .get(key)
         .cloned()
@@ -223,31 +227,29 @@ where
     button
 }
 
-pub fn open_picker_window(
-    parent: &adw::Window,
+pub fn open_picker_dialog(
+    parent: &adw::Dialog,
     key: &str,
     catalog: &ArtworkCatalog,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
 ) {
     let spec = artwork::spec(key).expect("known artwork slot");
-    let window = adw::Window::builder()
+    let dialog = adw::Dialog::builder()
         .title(slot_label(spec.key))
-        .transient_for(parent)
-        .modal(true)
-        .default_width(620)
-        .default_height(700)
+        .content_width(620)
+        .content_height(700)
         .build();
-    let content = build_picker_content(key, catalog, current, window.clone(), {
-        let window = window.clone();
+    let content = build_picker_content(key, catalog, current, dialog.clone(), {
+        let dialog = dialog.clone();
         let on_pick = on_pick.clone();
         Rc::new(move |url| {
             on_pick(url);
-            window.close();
+            dialog.close();
         })
     });
-    window.set_content(Some(&content));
-    window.present();
+    dialog.set_child(Some(&content));
+    dialog.present(Some(parent));
 }
 
 #[derive(Clone)]
@@ -258,19 +260,17 @@ struct PreviewItem {
     dimensions: String,
 }
 
-fn open_preview_window(
-    parent: &adw::Window,
+fn open_preview_dialog(
+    parent: &adw::Dialog,
     key: &str,
     items: Vec<PreviewItem>,
     start_index: usize,
     on_use: Rc<dyn Fn(String)>,
 ) {
-    let window = adw::Window::builder()
+    let dialog = adw::Dialog::builder()
         .title(slot_label(key))
-        .transient_for(parent)
-        .modal(true)
-        .default_width(960)
-        .default_height(720)
+        .content_width(960)
+        .content_height(720)
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -289,8 +289,6 @@ fn open_preview_window(
     header.pack_end(&reset);
     header.pack_end(&zoom_in);
     header.pack_end(&zoom_out);
-    let title = adw::WindowTitle::new(&slot_label(key), "");
-    header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
     let picture = gtk::Picture::new();
@@ -320,7 +318,7 @@ fn open_preview_window(
     use_button.add_css_class("suggested-action");
     bottom.append(&use_button);
     toolbar.add_bottom_bar(&bottom);
-    window.set_content(Some(&toolbar));
+    dialog.set_child(Some(&toolbar));
 
     let base = Rc::new(Cell::new((960i32, 720i32)));
     let zoom = Rc::new(Cell::new(1.0f64));
@@ -351,7 +349,6 @@ fn open_preview_window(
         let current = current.clone();
         let current_url = current_url.clone();
         let generation = generation.clone();
-        let title = title.clone();
         let dimensions = dimensions.clone();
         Rc::new(move |requested: usize| {
             let len = items.len();
@@ -362,8 +359,13 @@ fn open_preview_window(
             current.set(index);
             let item = &items[index];
             *current_url.borrow_mut() = item.url.clone();
-            title.set_subtitle(&format!("{} · {} / {}", item.title, index + 1, len));
-            dimensions.set_text(&item.dimensions);
+            dimensions.set_text(&format!(
+                "{} · {} · {} / {}",
+                item.title,
+                item.dimensions,
+                index + 1,
+                len
+            ));
             let token = generation.get().wrapping_add(1);
             generation.set(token);
             zoom.set(1.0);
@@ -394,7 +396,11 @@ fn open_preview_window(
         let current = current.clone();
         let len = items.len();
         move |_| {
-            let index = if current.get() == 0 { len.saturating_sub(1) } else { current.get() - 1 };
+            let index = if current.get() == 0 {
+                len.saturating_sub(1)
+            } else {
+                current.get() - 1
+            };
             show(index);
         }
     });
@@ -411,7 +417,11 @@ fn open_preview_window(
         let len = items.len();
         move |_, key, _, _| match key {
             gtk::gdk::Key::Left => {
-                let index = if current.get() == 0 { len.saturating_sub(1) } else { current.get() - 1 };
+                let index = if current.get() == 0 {
+                    len.saturating_sub(1)
+                } else {
+                    current.get() - 1
+                };
                 show(index);
                 gtk::glib::Propagation::Stop
             }
@@ -422,7 +432,7 @@ fn open_preview_window(
             _ => gtk::glib::Propagation::Proceed,
         }
     });
-    window.add_controller(keys);
+    dialog.add_controller(keys);
     zoom_out.connect_clicked({
         let zoom = zoom.clone();
         let apply_zoom = apply_zoom.clone();
@@ -448,24 +458,24 @@ fn open_preview_window(
         }
     });
     use_button.connect_clicked({
-        let window = window.clone();
+        let dialog = dialog.clone();
         let current_url = current_url.clone();
         move |_| {
             let url = current_url.borrow().clone();
             if !url.is_empty() {
                 on_use(url);
-                window.close();
+                dialog.close();
             }
         }
     });
-    window.present();
+    dialog.present(Some(parent));
 }
 
 fn build_picker_content(
     key: &str,
     catalog: &ArtworkCatalog,
     current: Option<&str>,
-    parent: adw::Window,
+    parent: adw::Dialog,
     on_pick: Rc<dyn Fn(String)>,
 ) -> gtk::Widget {
     let key = key.to_string();
@@ -498,7 +508,11 @@ fn build_picker_content(
     for asset in catalog.assets.get(&key).cloned().unwrap_or_default() {
         items.push(PreviewItem {
             url: asset.url.clone(),
-            thumb: if asset.thumb.is_empty() { asset.url.clone() } else { asset.thumb.clone() },
+            thumb: if asset.thumb.is_empty() {
+                asset.url.clone()
+            } else {
+                asset.thumb.clone()
+            },
             title: tr(&artwork::style_label(&asset.style)),
             dimensions: format!("{}×{}", asset.width, asset.height),
         });
@@ -525,7 +539,7 @@ fn build_picker_content(
         let parent = parent.clone();
         let key = key.clone();
         button.connect_clicked(move |_| {
-            open_preview_window(
+            open_preview_dialog(
                 &parent,
                 &key,
                 items_for_click.clone(),

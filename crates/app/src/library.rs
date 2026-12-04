@@ -4,14 +4,13 @@ use nonsteam_core::{paths, steam};
 use std::rc::Rc;
 
 use crate::i18n::{tr, tr_args};
-use crate::{game_card, count_subtitle, UiRefs};
+use crate::{UiRefs, game_card};
 
 pub fn refresh(refs: &Rc<UiRefs>) {
     while let Some(child) = refs.grid.first_child() {
         refs.grid.remove(&child);
     }
     let Some(root) = paths::steam_root() else {
-        refs.title.set_subtitle("");
         let status = adw::StatusPage::builder()
             .title(tr("Steam installation not found"))
             .icon_name("dialog-warning-symbolic")
@@ -20,7 +19,6 @@ pub fn refresh(refs: &Rc<UiRefs>) {
         return;
     };
     let games = steam::list_games(&root, None).unwrap_or_default();
-    refs.title.set_subtitle(&count_subtitle(games.len()));
     if games.is_empty() {
         let status = adw::StatusPage::builder()
             .title(tr("No non-Steam games"))
