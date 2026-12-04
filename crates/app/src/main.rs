@@ -147,6 +147,13 @@ fn build_ui(app: &adw::Application) {
 
     window.present();
 
+    if !sgdb::has_key() && !sgdb::setup_dismissed() {
+        let refs = refs.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+            setup_dialog::open_setup_dialog(&refs);
+        });
+    }
+
     #[cfg(debug_assertions)]
     if let Ok(ms) = std::env::var("NONSTEAM_TEST_EXIT_MS") {
         if let Ok(ms) = ms.parse::<u64>() {
@@ -451,7 +458,11 @@ pub(crate) fn refresh_artwork(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
 pub(crate) fn count_subtitle(count: usize) -> String {
     if i18n::is_sk() {
-        let word = if count == 1 { "hra" } else { "hier" };
+        let word = match count {
+            1 => "hra",
+            2..=4 => "hry",
+            _ => "hier",
+        };
         return format!("{count} {word}");
     }
     if count == 1 {

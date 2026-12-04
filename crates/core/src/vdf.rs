@@ -79,7 +79,14 @@ fn write_cstring(out: &mut Vec<u8>, value: &str) {
 }
 
 fn write_map(out: &mut Vec<u8>, map: &VdfMap) {
-    for (key, value) in map {
+    let mut keys: Vec<&String> = map.keys().collect();
+    if !keys.is_empty() && keys.iter().all(|key| key.parse::<u64>().is_ok()) {
+        keys.sort_by_key(|key| key.parse::<u64>().unwrap_or(u64::MAX));
+    }
+    for key in keys {
+        let Some(value) = map.get(key) else {
+            continue;
+        };
         match value {
             VdfValue::Map(nested) => {
                 out.push(BIN_NONE);
@@ -143,7 +150,24 @@ impl VdfValue {
 
 pub fn write_file(path: &std::path::Path, map: &VdfMap) -> Result<()> {
     let bytes = serialize(map);
-    std::fs::write(path, bytes).with_context(|| format!("write {}", path.display()))
+    let tmp = path.with_extension("vdf.tmp");
+    {
+        let mut file = std::fs::File::create(&tmp)
+            .with_context(|| format!("create {}", tmp.display()))?;
+        file.write_all(&bytes)
+            .with_context(|| format!("write {}", tmp.display()))?;
+        file.sync_all().ok();
+    }
+    if let Err(first) = std::fs::rename(&tmp, path) {
+        // Windows cannot rename over an existing file.
+        if path.exists() {
+            std::fs::remove_file(path).ok();
+        }
+        std::fs::rename(&tmp, path).with_context(|| {
+            format!("replace {} ({first})", path.display())
+        })?;
+    }
+    Ok(())
 }
 
 pub fn read_file(path: &std::path::Path) -> Result<VdfMap> {

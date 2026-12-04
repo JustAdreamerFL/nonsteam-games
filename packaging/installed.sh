@@ -31,5 +31,11 @@ Terminal=false
 Categories=Game;Utility;
 StartupNotify=true
 DESKTOP
+cat > "$OUT/update.json" <<UPDATE
+{
+  "manifest_url": "https://justadreamerfl.github.io/nonsteam-games/updates/latest.json",
+  "public_key": "9c918c1354075dea92575e3d49c7a67dcfab252ce7220c6478d9c70d93a18a30"
+}
+UPDATE
 printf '%s\n' "$VERSION" > "$OUT/current.txt"
 echo "installed layout: $OUT"
