@@ -8,13 +8,15 @@ TARGET=${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-gnullvm/release
 APP=$TARGET/nonsteam-games.exe
 LAUNCHER=$TARGET/launcher.exe
 UPDATER=$TARGET/updater.exe
+PREFIX=${MINGW_PREFIX:-/ucrt64}
 rm -rf "$OUT/win-installed" "$OUT/win-portable"
 mkdir -p "$OUT/win-installed/versions/$VERSION" "$OUT/win-portable"
 
 copy_runtime() {
   local dir=$1 exe=$2
   mkdir -p "$dir/share" "$dir/lib/gdk-pixbuf-2.0/2.10.0"
-  cp "$exe" "$dir/"
+  local dest="$dir/$(basename "$exe")"
+  [ "$exe" = "$dest" ] || cp "$exe" "$dest"
   local -a queue=("$exe")
   local -A seen=()
   while [ ${#queue[@]} -gt 0 ]; do
@@ -22,7 +24,7 @@ copy_runtime() {
     queue=("${queue[@]:1}")
     while IFS= read -r line; do
       local dll
-      dll=$(printf '%s\n' "$line" | awk '{for(i=1;i<=NF;i++) if($i ~ /\/ucrt64\/bin\/.*\.dll$/) print $i}')
+      dll=$(printf '%s\n' "$line" | awk '{for(i=1;i<=NF;i++) if($i ~ /\/(ucrt64|clang64)\/bin\/.*\.dll$/) print $i}')
       [ -z "$dll" ] && continue
       local base
       base=$(basename "$dll")
@@ -32,17 +34,19 @@ copy_runtime() {
       queue+=("$dll")
     done < <(ldd "$item" 2>/dev/null || true)
   done
-  cp -a /ucrt64/share/glib-2.0 "$dir/share/" 2>/dev/null || true
-  cp -a /ucrt64/share/icons "$dir/share/" 2>/dev/null || true
-  cp -a /ucrt64/share/mime "$dir/share/" 2>/dev/null || true
-  cp -a /ucrt64/lib/gdk-pixbuf-2.0/2.10.0/loaders "$dir/lib/gdk-pixbuf-2.0/2.10.0/" 2>/dev/null || true
+  cp -a "$PREFIX/share/glib-2.0" "$dir/share/" 2>/dev/null || true
+  cp -a "$PREFIX/share/icons" "$dir/share/" 2>/dev/null || true
+  cp -a "$PREFIX/share/mime" "$dir/share/" 2>/dev/null || true
+  cp -a "$PREFIX/lib/gdk-pixbuf-2.0/2.10.0/loaders" "$dir/lib/gdk-pixbuf-2.0/2.10.0/" 2>/dev/null || true
   if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then
     gdk-pixbuf-query-loaders.exe "$dir/lib/gdk-pixbuf-2.0/2.10.0/loaders/"*.dll > "$dir/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" 2>/dev/null || true
   fi
 }
 
 INSTALLED="$OUT/win-installed"
-copy_runtime "$INSTALLED/versions/$VERSION" "$APP"
+mkdir -p "$INSTALLED/versions/$VERSION"
+cp "$APP" "$INSTALLED/versions/$VERSION/app.exe"
+copy_runtime "$INSTALLED/versions/$VERSION" "$INSTALLED/versions/$VERSION/app.exe"
 cp "$LAUNCHER" "$INSTALLED/launcher.exe"
 cp "$UPDATER" "$INSTALLED/updater.exe"
 echo "$VERSION" > "$INSTALLED/current.txt"
@@ -62,7 +66,7 @@ set VDIR=%ROOT%\versions\@@VERSION@@
 set PATH=%VDIR%;%ROOT%;%PATH%
 set XDG_DATA_DIRS=%VDIR%\share
 set GDK_PIXBUF_MODULE_FILE=%VDIR%\lib\gdk-pixbuf-2.0\2.10.0\loaders.cache
-start "" "%ROOT%\launcher.exe" --root "%ROOT%" --updater "%ROOT%\updater.exe" --app nonsteam-games.exe %*
+start "" "%ROOT%\launcher.exe" --root "%ROOT%" --updater "%ROOT%\updater.exe" --app app.exe %*
 CMD
 sed -i "s/@@VERSION@@/$VERSION/" "$INSTALLED/nonsteam-games.cmd"
 

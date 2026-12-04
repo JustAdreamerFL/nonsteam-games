@@ -10,6 +10,13 @@ pub fn replace_file(temp: &Path, target: &Path) -> Result<()> {
 
 pub fn after_extract(version_dir: &Path, app_rel: &str) -> Result<()> {
     let app = version_dir.join(app_rel);
+    if !app.exists() {
+        let portable = version_dir.join("nonsteam-games");
+        if portable.is_file() {
+            fs::rename(&portable, &app)
+                .with_context(|| format!("rename {} -> {}", portable.display(), app.display()))?;
+        }
+    }
     if app.exists() {
         let mut permissions = fs::metadata(&app)?.permissions();
         permissions.set_mode(0o755);
