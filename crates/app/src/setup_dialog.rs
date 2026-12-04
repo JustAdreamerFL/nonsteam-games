@@ -14,7 +14,7 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
         .transient_for(&refs.window)
         .modal(true)
         .default_width(560)
-        .default_height(560)
+        .default_height(680)
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();

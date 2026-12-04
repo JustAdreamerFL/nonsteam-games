@@ -46,6 +46,12 @@ copy_runtime "$INSTALLED/versions/$VERSION" "$APP"
 cp "$LAUNCHER" "$INSTALLED/launcher.exe"
 cp "$UPDATER" "$INSTALLED/updater.exe"
 echo "$VERSION" > "$INSTALLED/current.txt"
+cat > "$INSTALLED/update.json" <<'UPDATE'
+{
+  "manifest_url": "https://justadreamerfl.github.io/nonsteam-games/updates/latest.json",
+  "public_key": "9c918c1354075dea92575e3d49c7a67dcfab252ce7220c6478d9c70d93a18a30"
+}
+UPDATE
 # The launcher and updater need the same CRT DLLs as the app.
 cp "$INSTALLED/versions/$VERSION"/*.dll "$INSTALLED/" 2>/dev/null || true
 cat > "$INSTALLED/nonsteam-games.cmd" <<'CMD'
