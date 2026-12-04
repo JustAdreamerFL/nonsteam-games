@@ -27,7 +27,7 @@ jobs:
           VERSION="${VERSION#v}"
           export VERSION
           ./packaging/build-linux.sh "$VERSION"
-          (cd dist/installed-linux && zip -qr "../NonSteamGames-$VERSION-linux-installed.zip" .)
+          (cd dist/installable-linux && zip -qr "../NonSteamGames-$VERSION-linux-installable.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: linux-dist

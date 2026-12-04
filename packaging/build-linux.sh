@@ -10,13 +10,13 @@ cd "$HERE"
 cargo build --release -p nonsteam-games -p launcher -p updater
 
 rm -rf "$OUT"
-mkdir -p "$OUT/installed-app" "$OUT/portable-app"
-cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/installed-app/app"
+mkdir -p "$OUT/installable-app" "$OUT/portable-app"
+cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/installable-app/nonsteam-games"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
 
-"$HERE/packaging/installed.sh" "$OUT/installed-app" "$VERSION" "$OUT/installed-linux"
-cp "$HERE/packaging/install-user.sh" "$OUT/installed-linux/install.sh"
-chmod 755 "$OUT/installed-linux/install.sh"
+"$HERE/packaging/installed.sh" "$OUT/installable-app" "$VERSION" "$OUT/installable-linux"
+cp "$HERE/packaging/install-user.sh" "$OUT/installable-linux/install.sh"
+chmod 755 "$OUT/installable-linux/install.sh"
 
 # A zip is the portable artifact on Linux. It deliberately contains only the
 # executable: GTK/libadwaita are host libraries, and a portable AppImage would
@@ -24,5 +24,5 @@ chmod 755 "$OUT/installed-linux/install.sh"
 "$HERE/packaging/portable.sh" "$OUT/portable-app" "$OUT/NonSteamGames-$VERSION-linux-portable.zip"
 
 echo "version: $VERSION"
-echo "installed: $OUT/installed-linux"
+echo "installable: $OUT/installable-linux"
 echo "portable: $OUT/NonSteamGames-$VERSION-linux-portable.zip"

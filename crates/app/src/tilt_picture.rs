@@ -1,0 +1,97 @@
+use gtk::gdk;
+use gtk::glib;
+use gtk::graphene;
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+use std::cell::{Cell, RefCell};
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct TiltPicture {
+        pub texture: RefCell<Option<gdk::Texture>>,
+        pub tilt_x: Cell<f32>,
+        pub tilt_y: Cell<f32>,
+        pub scale: Cell<f32>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for TiltPicture {
+        const NAME: &'static str = "NsgTiltPicture";
+        type Type = super::TiltPicture;
+        type ParentType = gtk::Widget;
+    }
+
+    impl ObjectImpl for TiltPicture {}
+
+    impl WidgetImpl for TiltPicture {
+        fn measure(
+            &self,
+            orientation: gtk::Orientation,
+            _for_size: i32,
+        ) -> (i32, i32, i32, i32) {
+            match orientation {
+                gtk::Orientation::Horizontal => (190, 190, -1, -1),
+                gtk::Orientation::Vertical => (285, 285, -1, -1),
+                _ => (0, 0, -1, -1),
+            }
+        }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let Some(texture) = self.texture.borrow().clone() else {
+                return;
+            };
+            let width = self.obj().width().max(1) as f32;
+            let height = self.obj().height().max(1) as f32;
+            let tilt_x = self.tilt_x.get();
+            let tilt_y = self.tilt_y.get();
+            let scale = self.scale.get().max(0.1);
+
+            snapshot.save();
+            snapshot.translate_3d(&graphene::Point3D::new(width / 2.0, height / 2.0, 0.0));
+            snapshot.perspective(800.0);
+            if tilt_x.abs() > f32::EPSILON {
+                snapshot.rotate_3d(tilt_x, &graphene::Vec3::new(1.0, 0.0, 0.0));
+            }
+            if tilt_y.abs() > f32::EPSILON {
+                snapshot.rotate_3d(tilt_y, &graphene::Vec3::new(0.0, 1.0, 0.0));
+            }
+            snapshot.scale_3d(scale, scale, 1.0);
+            snapshot.translate_3d(&graphene::Point3D::new(-width / 2.0, -height / 2.0, 0.0));
+            let rect = graphene::Rect::new(0.0, 0.0, width, height);
+            snapshot.push_clip(&rect);
+            snapshot.append_texture(&texture, &rect);
+            snapshot.pop();
+            snapshot.restore();
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct TiltPicture(ObjectSubclass<imp::TiltPicture>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl TiltPicture {
+    pub fn new() -> Self {
+        glib::Object::builder().build()
+    }
+
+    pub fn set_texture(&self, texture: Option<&gdk::Texture>) {
+        self.imp().texture.replace(texture.cloned());
+        self.queue_draw();
+    }
+
+    pub fn set_tilt(&self, tilt_x: f32, tilt_y: f32) {
+        self.imp().tilt_x.set(tilt_x);
+        self.imp().tilt_y.set(tilt_y);
+        self.queue_draw();
+    }
+
+    pub fn set_tilt_scale(&self, scale: f32) {
+        self.imp().scale.set(scale);
+        self.queue_draw();
+    }
+}

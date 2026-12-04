@@ -6,15 +6,17 @@ use libadwaita::prelude::*;
 use nonsteam_core::{sgdb, steam};
 #[cfg(debug_assertions)]
 use nonsteam_core::paths;
-use std::path::Path;
+
 use std::rc::Rc;
 
 mod add_dialog;
 mod artwork_ui;
 mod edit_dialog;
 mod i18n;
+mod image_cache;
 mod library;
 mod setup_dialog;
+mod tilt_picture;
 mod ui_common;
 mod update;
 
@@ -362,19 +364,22 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
     let overlay = gtk::Overlay::new();
     overlay.set_overflow(gtk::Overflow::Hidden);
 
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(gtk::ContentFit::Cover);
-    picture.set_size_request(190, 285);
-    picture.set_vexpand(false);
-    picture.set_alternative_text(Some(&game.name));
-    picture.add_css_class("card-picture");
     let source = game
         .portrait
         .as_ref()
         .or(game.wide.as_ref())
         .filter(|path| path.is_file());
-    if source.is_some() {
-        ui_common::set_picture_from_path(&picture, source.map(Path::new));
+    let mut tilt_widget: Option<crate::tilt_picture::TiltPicture> = None;
+    if let Some(path) = source {
+        let tilt = crate::tilt_picture::TiltPicture::new();
+        tilt.set_size_request(190, 285);
+        tilt.set_hexpand(true);
+        tilt.set_vexpand(true);
+        if let Some(texture) = ui_common::load_local_texture(path) {
+            tilt.set_texture(Some(&texture));
+        }
+        overlay.set_child(Some(&tilt));
+        tilt_widget = Some(tilt);
     } else {
         let placeholder = gtk::Box::new(gtk::Orientation::Vertical, 8);
         placeholder.set_size_request(190, 285);
@@ -392,8 +397,21 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         overlay.set_child(Some(&placeholder));
     }
 
-    if overlay.child().is_none() {
-        overlay.set_child(Some(&picture));
+    if let Some(tilt) = tilt_widget {
+        let motion = gtk::EventControllerMotion::new();
+        let tilt_for_motion = tilt.clone();
+        motion.connect_motion(move |_, x, y| {
+            let nx = (x / 190.0 * 2.0 - 1.0).clamp(-1.0, 1.0) as f32;
+            let ny = (y / 285.0 * 2.0 - 1.0).clamp(-1.0, 1.0) as f32;
+            tilt_for_motion.set_tilt(-ny * 6.0, nx * 6.0);
+            tilt_for_motion.set_tilt_scale(1.04);
+        });
+        let tilt_for_leave = tilt.clone();
+        motion.connect_leave(move |_| {
+            tilt_for_leave.set_tilt(0.0, 0.0);
+            tilt_for_leave.set_tilt_scale(1.0);
+        });
+        card.add_controller(motion);
     }
 
     let caption = gtk::Box::new(gtk::Orientation::Vertical, 0);

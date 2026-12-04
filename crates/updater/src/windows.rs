@@ -16,20 +16,17 @@ pub fn replace_file(temp: &Path, target: &Path) -> Result<()> {
 }
 
 pub fn after_extract(version_dir: &Path, _app_rel: &str) -> Result<()> {
-    let app = version_dir.join("app.exe");
+    let app = version_dir.join("nonsteam-games.exe");
     if app.exists() {
         return Ok(());
     }
-    for candidate in ["nonsteam-games.exe", "app"] {
-        let source = version_dir.join(candidate);
-        if source.is_file() {
-            fs::rename(&source, &app)
-                .with_context(|| format!("rename {} -> app.exe", source.display()))?;
-            break;
-        }
+    let legacy = version_dir.join("app.exe");
+    if legacy.is_file() {
+        fs::rename(&legacy, &app)
+            .with_context(|| format!("rename {} -> nonsteam-games.exe", legacy.display()))?;
     }
     if !app.is_file() {
-        bail!("windows payload has no app.exe or nonsteam-games.exe");
+        bail!("windows payload has no nonsteam-games.exe");
     }
     Ok(())
 }

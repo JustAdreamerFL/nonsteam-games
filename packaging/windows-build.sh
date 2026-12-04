@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Windows installed and portable packages under MSYS2 UCRT64.
+# Build Windows installable and portable packages under MSYS2 CLANG64.
 # Requires: gtk4, libadwaita, pkgconf, clang, lld, rust gnullvm, ldd, zip.
 set -euo pipefail
 VERSION=${1:?version}
@@ -8,9 +8,9 @@ TARGET=${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-gnullvm/release
 APP=$TARGET/nonsteam-games.exe
 LAUNCHER=$TARGET/launcher.exe
 UPDATER=$TARGET/updater.exe
-PREFIX=${MINGW_PREFIX:-/ucrt64}
-rm -rf "$OUT/win-installed" "$OUT/win-portable"
-mkdir -p "$OUT/win-installed/versions/$VERSION" "$OUT/win-portable"
+PREFIX=${MINGW_PREFIX:-/clang64}
+rm -rf "$OUT/win-installable" "$OUT/win-portable"
+mkdir -p "$OUT/win-installable/versions/$VERSION" "$OUT/win-portable"
 
 copy_runtime() {
   local dir=$1 exe=$2
@@ -43,10 +43,10 @@ copy_runtime() {
   fi
 }
 
-INSTALLED="$OUT/win-installed"
+INSTALLED="$OUT/win-installable"
 mkdir -p "$INSTALLED/versions/$VERSION"
-cp "$APP" "$INSTALLED/versions/$VERSION/app.exe"
-copy_runtime "$INSTALLED/versions/$VERSION" "$INSTALLED/versions/$VERSION/app.exe"
+cp "$APP" "$INSTALLED/versions/$VERSION/nonsteam-games.exe"
+copy_runtime "$INSTALLED/versions/$VERSION" "$INSTALLED/versions/$VERSION/nonsteam-games.exe"
 cp "$LAUNCHER" "$INSTALLED/launcher.exe"
 cp "$UPDATER" "$INSTALLED/updater.exe"
 echo "$VERSION" > "$INSTALLED/current.txt"
@@ -66,7 +66,7 @@ set VDIR=%ROOT%\versions\@@VERSION@@
 set PATH=%VDIR%;%ROOT%;%PATH%
 set XDG_DATA_DIRS=%VDIR%\share
 set GDK_PIXBUF_MODULE_FILE=%VDIR%\lib\gdk-pixbuf-2.0\2.10.0\loaders.cache
-start "" "%ROOT%\launcher.exe" --root "%ROOT%" --updater "%ROOT%\updater.exe" --app app.exe %*
+start "" "%ROOT%\launcher.exe" --root "%ROOT%" --updater "%ROOT%\updater.exe" %*
 CMD
 sed -i "s/@@VERSION@@/$VERSION/" "$INSTALLED/nonsteam-games.cmd"
 
@@ -81,7 +81,9 @@ set GDK_PIXBUF_MODULE_FILE=%DIR%\lib\gdk-pixbuf-2.0\2.10.0\loaders.cache
 start "" "%DIR%nonsteam-games.exe" %*
 CMD
 
-(cd "$OUT/win-installed" && zip -qr "../NonSteamGames-$VERSION-win64-installed.zip" .)
+(cd "$OUT/win-installable" && zip -qr "../NonSteamGames-$VERSION-win64-installable.zip" .)
 (cd "$OUT/win-portable" && zip -qr "../NonSteamGames-$VERSION-win64-portable.zip" .)
-rm -rf "$OUT/win-installed" "$OUT/win-portable"
+if [ "${KEEP_WIN_STAGING:-0}" != "1" ]; then
+  rm -rf "$OUT/win-installable" "$OUT/win-portable"
+fi
 echo "Windows packages in $OUT"

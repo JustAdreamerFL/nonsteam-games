@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Build an installed layout. This is the only layout with auto update.
+# Build an installable layout. This is the only layout with auto update.
 # Usage: installed.sh APP_DIR VERSION OUT_DIR [LAUNCHER] [UPDATER]
 APP_DIR=${1:?app dir}
 VERSION=${2:?version}

@@ -75,7 +75,7 @@ fn setup_(version: &str, content: &str) -> Result<(TempDir, InstallLayout)> {
     let temp = TempDir::new()?;
     let root = temp.path().join("install");
     fs::create_dir_all(root.join("versions").join(version))?;
-    fs::write(root.join("versions").join(version).join("app"), content)?;
+    fs::write(root.join("versions").join(version).join("nonsteam-games"), content)?;
     fs::write(root.join("current.txt"), format!("{version}\n"))?;
     Ok((temp, InstallLayout::new(root)))
 }
@@ -84,7 +84,7 @@ fn setup_(version: &str, content: &str) -> Result<(TempDir, InstallLayout)> {
 fn full_update_applies_and_removes_old() -> Result<()> {
     let (temp, layout) = setup_("1.0.0", "old")?;
     let zip = temp.path().join("v2.zip");
-    make_zip(&zip, &[("app", "new")])?;
+    make_zip(&zip, &[("nonsteam-games", "new")])?;
     let manifest = Manifest {
         schema: 1,
         app: "test".into(),
@@ -106,7 +106,7 @@ fn full_update_applies_and_removes_old() -> Result<()> {
     assert_eq!(pending.kind, "full");
     layout.apply()?;
     assert_eq!(
-        fs::read_to_string(layout.versions_dir().join("2.0.0/app"))?,
+        fs::read_to_string(layout.versions_dir().join("2.0.0/nonsteam-games"))?,
         "new"
     );
     assert_eq!(layout.current_version()?, "2.0.0");
@@ -119,14 +119,14 @@ fn direct_delta_applies() -> Result<()> {
     let (temp, layout) = setup_("1.0.0", "old")?;
     fs::write(layout.versions_dir().join("1.0.0/keep"), "keep")?;
     let full = temp.path().join("v2-full.zip");
-    make_zip(&full, &[("app", "new"), ("keep", "keep")])?;
+    make_zip(&full, &[("nonsteam-games", "new"), ("keep", "keep")])?;
     let delta = temp.path().join("v2-delta.zip");
     let index =
-        r#"{"from":"1.0.0","to":"2.0.0","files":[{"path":"app","sha256":""}],"deleted":["keep"]}"#;
+        r#"{"from":"1.0.0","to":"2.0.0","files":[{"path":"nonsteam-games","sha256":""}],"deleted":["keep"]}"#;
     // Fill the hash after writing app; use a simple deterministic value below.
     let app_hash = sha256_bytes(b"new");
     let index = index.replace("\"\"", &format!("\"{app_hash}\""));
-    make_zip(&delta, &[("delta.json", &index), ("app", "new")])?;
+    make_zip(&delta, &[("delta.json", &index), ("nonsteam-games", "new")])?;
     let manifest = Manifest {
         schema: 1,
         app: "test".into(),
@@ -158,7 +158,7 @@ fn direct_delta_applies() -> Result<()> {
     assert_eq!(pending.kind, "delta");
     layout.apply()?;
     assert_eq!(
-        fs::read_to_string(layout.versions_dir().join("2.0.0/app"))?,
+        fs::read_to_string(layout.versions_dir().join("2.0.0/nonsteam-games"))?,
         "new"
     );
     assert!(!layout.versions_dir().join("2.0.0/keep").exists());
@@ -170,7 +170,7 @@ fn direct_delta_applies() -> Result<()> {
 fn old_version_falls_back_to_full() -> Result<()> {
     let (temp, layout) = setup_("0.9.0", "old")?;
     let full = temp.path().join("v2-full.zip");
-    make_zip(&full, &[("app", "new")])?;
+    make_zip(&full, &[("nonsteam-games", "new")])?;
     let delta = temp.path().join("v2-delta.zip");
     make_zip(&delta, &[("delta.json", "{}")])?;
     let manifest = Manifest {

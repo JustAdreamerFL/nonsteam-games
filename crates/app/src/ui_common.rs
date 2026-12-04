@@ -3,13 +3,23 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::image_cache::ByteLru;
+
+const TEXTURE_CACHE_BUDGET: usize = 64 * 1024 * 1024;
+
 thread_local! {
-    static TEXTURE_CACHE: RefCell<HashMap<String, gdk::Texture>> = RefCell::new(HashMap::new());
+    static TEXTURE_CACHE: RefCell<ByteLru<gdk::Texture>> =
+        RefCell::new(ByteLru::new(TEXTURE_CACHE_BUDGET));
+}
+
+fn texture_bytes(texture: &gdk::Texture) -> usize {
+    (texture.width().max(1) as usize)
+        .saturating_mul(texture.height().max(1) as usize)
+        .saturating_mul(4)
 }
 
 pub fn run_async<T, F, D>(work: F, done: D)
@@ -46,7 +56,7 @@ where
         done(None);
         return;
     }
-    if let Some(texture) = TEXTURE_CACHE.with(|cache| cache.borrow().get(&url).cloned()) {
+    if let Some(texture) = TEXTURE_CACHE.with(|cache| cache.borrow_mut().get(&url).cloned()) {
         done(Some(texture));
         return;
     }
@@ -59,8 +69,9 @@ where
         },
         move |texture| {
             if let Some(texture) = &texture {
+                let bytes = texture_bytes(texture);
                 TEXTURE_CACHE.with(|cache| {
-                    cache.borrow_mut().insert(cache_key, texture.clone());
+                    cache.borrow_mut().insert(cache_key, texture.clone(), bytes);
                 });
             }
             done(texture);
@@ -70,13 +81,14 @@ where
 
 pub fn load_local_texture(path: &Path) -> Option<gdk::Texture> {
     let key = format!("file:{}", path.to_string_lossy());
-    if let Some(texture) = TEXTURE_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+    if let Some(texture) = TEXTURE_CACHE.with(|cache| cache.borrow_mut().get(&key).cloned()) {
         return Some(texture);
     }
     let texture = gdk::Texture::from_file(&gtk::gio::File::for_path(path)).ok();
     if let Some(texture) = &texture {
+        let bytes = texture_bytes(texture);
         TEXTURE_CACHE.with(|cache| {
-            cache.borrow_mut().insert(key, texture.clone());
+            cache.borrow_mut().insert(key, texture.clone(), bytes);
         });
     }
     texture

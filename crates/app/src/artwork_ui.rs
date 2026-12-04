@@ -3,7 +3,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::artwork::{self, Artwork, AssetSpec, ASSET_SPECS};
 use nonsteam_core::sgdb::{self, SgdbAsset, SgdbGame};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -250,14 +250,23 @@ pub fn open_picker_window(
     window.present();
 }
 
+#[derive(Clone)]
+struct PreviewItem {
+    url: String,
+    thumb: String,
+    title: String,
+    dimensions: String,
+}
+
 fn open_preview_window(
     parent: &adw::Window,
-    title: &str,
-    url: &str,
+    key: &str,
+    items: Vec<PreviewItem>,
+    start_index: usize,
     on_use: Rc<dyn Fn(String)>,
 ) {
     let window = adw::Window::builder()
-        .title(title)
+        .title(slot_label(key))
         .transient_for(parent)
         .modal(true)
         .default_width(960)
@@ -265,16 +274,23 @@ fn open_preview_window(
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
+    let previous = gtk::Button::from_icon_name("go-previous-symbolic");
+    let next = gtk::Button::from_icon_name("go-next-symbolic");
     let zoom_out = gtk::Button::from_icon_name("zoom-out-symbolic");
     let zoom_in = gtk::Button::from_icon_name("zoom-in-symbolic");
     let reset = gtk::Button::with_label("1:1");
+    previous.set_tooltip_text(Some(&tr("Previous variant")));
+    next.set_tooltip_text(Some(&tr("Next variant")));
     zoom_out.set_tooltip_text(Some(&tr("Zoom out")));
     zoom_in.set_tooltip_text(Some(&tr("Zoom in")));
     reset.set_tooltip_text(Some(&tr("Reset zoom")));
-    header.pack_start(&zoom_out);
-    header.pack_start(&zoom_in);
-    header.pack_start(&reset);
-    header.set_title_widget(Some(&adw::WindowTitle::new(title, "")));
+    header.pack_start(&previous);
+    header.pack_start(&next);
+    header.pack_end(&reset);
+    header.pack_end(&zoom_in);
+    header.pack_end(&zoom_out);
+    let title = adw::WindowTitle::new(&slot_label(key), "");
+    header.set_title_widget(Some(&title));
     toolbar.add_top_bar(&header);
 
     let picture = gtk::Picture::new();
@@ -295,6 +311,11 @@ fn open_preview_window(
     bottom.set_margin_top(10);
     bottom.set_margin_bottom(10);
     bottom.set_margin_end(18);
+    let dimensions = gtk::Label::new(None);
+    dimensions.add_css_class("dim-label");
+    dimensions.set_hexpand(true);
+    dimensions.set_xalign(0.0);
+    bottom.append(&dimensions);
     let use_button = gtk::Button::with_label(&tr("Use this variant"));
     use_button.add_css_class("suggested-action");
     bottom.append(&use_button);
@@ -316,18 +337,92 @@ fn open_preview_window(
             );
         })
     };
-    {
+
+    let items = Rc::new(items);
+    let current = Rc::new(Cell::new(0usize));
+    let current_url = Rc::new(RefCell::new(String::new()));
+    let generation = Rc::new(Cell::new(0u64));
+    let show: Rc<dyn Fn(usize)> = {
+        let items = items.clone();
         let picture = picture.clone();
         let base = base.clone();
+        let zoom = zoom.clone();
         let apply_zoom = apply_zoom.clone();
-        ui_common::load_texture_async(url.to_string(), move |texture| {
-            if let Some(texture) = texture {
-                base.set((texture.width(), texture.height()));
-                picture.set_paintable(Some(&texture));
-                apply_zoom();
+        let current = current.clone();
+        let current_url = current_url.clone();
+        let generation = generation.clone();
+        let title = title.clone();
+        let dimensions = dimensions.clone();
+        Rc::new(move |requested: usize| {
+            let len = items.len();
+            if len == 0 {
+                return;
             }
-        });
+            let index = requested % len;
+            current.set(index);
+            let item = &items[index];
+            *current_url.borrow_mut() = item.url.clone();
+            title.set_subtitle(&format!("{} · {} / {}", item.title, index + 1, len));
+            dimensions.set_text(&item.dimensions);
+            let token = generation.get().wrapping_add(1);
+            generation.set(token);
+            zoom.set(1.0);
+            let picture = picture.clone();
+            let base = base.clone();
+            let apply_zoom = apply_zoom.clone();
+            let generation = generation.clone();
+            ui_common::load_texture_async(item.url.clone(), move |texture| {
+                if generation.get() != token {
+                    return;
+                }
+                if let Some(texture) = texture {
+                    base.set((texture.width(), texture.height()));
+                    picture.set_paintable(Some(&texture));
+                    apply_zoom();
+                }
+            });
+        })
+    };
+    if items.is_empty() {
+        use_button.set_sensitive(false);
     }
+    previous.set_sensitive(items.len() > 1);
+    next.set_sensitive(items.len() > 1);
+    show(start_index.min(items.len().saturating_sub(1)));
+    previous.connect_clicked({
+        let show = show.clone();
+        let current = current.clone();
+        let len = items.len();
+        move |_| {
+            let index = if current.get() == 0 { len.saturating_sub(1) } else { current.get() - 1 };
+            show(index);
+        }
+    });
+    next.connect_clicked({
+        let show = show.clone();
+        let current = current.clone();
+        let len = items.len();
+        move |_| show((current.get() + 1) % len.max(1))
+    });
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed({
+        let show = show.clone();
+        let current = current.clone();
+        let len = items.len();
+        move |_, key, _, _| match key {
+            gtk::gdk::Key::Left => {
+                let index = if current.get() == 0 { len.saturating_sub(1) } else { current.get() - 1 };
+                show(index);
+                gtk::glib::Propagation::Stop
+            }
+            gtk::gdk::Key::Right => {
+                show((current.get() + 1) % len.max(1));
+                gtk::glib::Propagation::Stop
+            }
+            _ => gtk::glib::Propagation::Proceed,
+        }
+    });
+    window.add_controller(keys);
     zoom_out.connect_clicked({
         let zoom = zoom.clone();
         let apply_zoom = apply_zoom.clone();
@@ -352,12 +447,15 @@ fn open_preview_window(
             apply_zoom();
         }
     });
-    let url = url.to_string();
     use_button.connect_clicked({
         let window = window.clone();
+        let current_url = current_url.clone();
         move |_| {
-            on_use(url.clone());
-            window.close();
+            let url = current_url.borrow().clone();
+            if !url.is_empty() {
+                on_use(url);
+                window.close();
+            }
         }
     });
     window.present();
@@ -370,6 +468,7 @@ fn build_picker_content(
     parent: adw::Window,
     on_pick: Rc<dyn Fn(String)>,
 ) -> gtk::Widget {
+    let key = key.to_string();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     toolbar.add_top_bar(&header);
@@ -387,52 +486,54 @@ fn build_picker_content(
         .min_children_per_line(2)
         .build();
 
-    let mut count = 0usize;
-    if let Some(official) = catalog.official.get(key) {
-        count += 1;
-        let button = picker_tile(
-            &official.thumb,
-            &tr("Steam official"),
-            &format!("{}×{}", official.width, official.height),
-            current == Some(official.url.as_str()),
-            key,
-        );
-        let url = official.url.clone();
-        let on_pick = on_pick.clone();
-        let parent = parent.clone();
-        let title = tr("Steam official");
-        button.connect_clicked(move |_| {
-            open_preview_window(&parent, &title, &url, on_pick.clone());
+    let mut items = Vec::<PreviewItem>::new();
+    if let Some(official) = catalog.official.get(&key) {
+        items.push(PreviewItem {
+            url: official.url.clone(),
+            thumb: official.thumb.clone(),
+            title: tr("Steam official"),
+            dimensions: format!("{}×{}", official.width, official.height),
         });
-        flow.append(&button);
     }
-    for asset in catalog.assets.get(key).cloned().unwrap_or_default() {
-        count += 1;
-        let label = tr(&artwork::style_label(&asset.style));
-        let dimensions = format!("{}×{}", asset.width, asset.height);
-        let button = picker_tile(
-            if asset.thumb.is_empty() { &asset.url } else { &asset.thumb },
-            &label,
-            &dimensions,
-            current == Some(asset.url.as_str()),
-            key,
-        );
-        let url = asset.url.clone();
-        let on_pick = on_pick.clone();
-        let parent = parent.clone();
-        let title = label.clone();
-        button.connect_clicked(move |_| {
-            open_preview_window(&parent, &title, &url, on_pick.clone());
+    for asset in catalog.assets.get(&key).cloned().unwrap_or_default() {
+        items.push(PreviewItem {
+            url: asset.url.clone(),
+            thumb: if asset.thumb.is_empty() { asset.url.clone() } else { asset.thumb.clone() },
+            title: tr(&artwork::style_label(&asset.style)),
+            dimensions: format!("{}×{}", asset.width, asset.height),
         });
-        flow.append(&button);
     }
 
-    if count == 0 {
+    if items.is_empty() {
         let status = gtk::Label::new(Some(&tr("No variants available")));
         status.add_css_class("dim-label");
         status.set_margin_top(36);
         toolbar.set_content(Some(&status));
         return toolbar.upcast();
+    }
+
+    for (index, item) in items.iter().enumerate() {
+        let button = picker_tile(
+            &item.thumb,
+            &item.title,
+            &item.dimensions,
+            current == Some(item.url.as_str()),
+            &key,
+        );
+        let items_for_click = items.clone();
+        let on_pick = on_pick.clone();
+        let parent = parent.clone();
+        let key = key.clone();
+        button.connect_clicked(move |_| {
+            open_preview_window(
+                &parent,
+                &key,
+                items_for_click.clone(),
+                index,
+                on_pick.clone(),
+            );
+        });
+        flow.append(&button);
     }
 
     let scrolled = gtk::ScrolledWindow::builder()
