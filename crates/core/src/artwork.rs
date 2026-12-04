@@ -173,12 +173,16 @@ static SEARCH_TITLE: LazyLock<Regex> =
 static SEARCH_IMG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?s)<img[^>]+src="([^"]+)""#).unwrap());
 
-fn client() -> Result<reqwest::blocking::Client> {
+static CLIENT: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent(UA)
         .build()
-        .context("build HTTP client")
+        .expect("build HTTP client")
+});
+
+fn client() -> Result<reqwest::blocking::Client> {
+    Ok(CLIENT.clone())
 }
 
 fn get_json_query(url: &str, params: &[(&str, String)]) -> Result<Value> {
