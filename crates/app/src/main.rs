@@ -114,19 +114,6 @@ fn build_ui(app: &adw::Application) {
     });
     window.add_action(&refresh_action);
 
-    let sgdb_action = gio::SimpleAction::new("sgdb-setup", None);
-    sgdb_action.connect_activate({
-        let refs = refs.clone();
-        move |_, _| {
-            if sgdb::has_key() {
-                ui_common::toast(&refs.toast, &tr("SteamGridDB API key is already set."));
-            } else {
-                setup_dialog::open_setup_dialog(&refs);
-            }
-        }
-    });
-    window.add_action(&sgdb_action);
-
     let add_action = gio::SimpleAction::new("add-game", None);
     add_action.connect_activate({
         let refs = refs.clone();
