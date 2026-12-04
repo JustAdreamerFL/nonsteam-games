@@ -30,7 +30,7 @@ fn name_noise() -> HashSet<&'static str> {
     set(&[
         "setup", "unins", "launcher", "redist", "common", "steam", "epic", "umu", "wine",
         "bin", "x64", "x86", "pc", "game", "data", "build", "release", "windows", "win64",
-        "portable", "apps", "proton", "home", "users", "user", "justadreamer", "server",
+        "portable", "apps", "proton", "home", "users", "user",
         "games", "hry", "steamapps", "documents", "downloads", "desktop",
     ])
 }

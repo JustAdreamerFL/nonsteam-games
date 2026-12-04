@@ -562,18 +562,15 @@ fn choose_icon_source(art: &Artwork, store_appid: Option<u64>, choice: Option<&s
     if !art.icon.is_empty() {
         if art.icon.starts_with("http") {
             sources.push(art.icon.clone());
-        } else {
+        } else if let Some(store_appid) = store_appid {
             sources.push(format!(
-                "https://cdn.cloudflare.steamstatic.com/steam/apps/{}/capsule_231x87.jpg",
+                "https://media.steampowered.com/steamcommunity/public/images/apps/{store_appid}/{}.jpg",
                 art.icon
             ));
         }
     }
     if let Some(store_appid) = store_appid {
         sources.push(format!("{CDN_BASE}/{store_appid}/capsule_231x87.jpg"));
-    }
-    if !art.icon.is_empty() {
-        sources.push(art.icon.clone());
     }
     sources
 }
