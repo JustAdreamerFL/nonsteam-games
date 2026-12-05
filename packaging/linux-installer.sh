@@ -48,6 +48,15 @@ ui_error() {
     fi
 }
 
+ui_info() {
+    if [ "$UI_MODE" = "gui" ]; then
+        zenity --info --title="$APP_NAME installer" --text="$*" \
+            --ok-label="Close" --width=460 || true
+    else
+        say "$*"
+    fi
+}
+
 die() {
     abort_progress
     printf 'error: %s\n' "$*" >&2
@@ -387,6 +396,13 @@ UNINSTALL
     say ""
     say "Open it from the application menu or run: $bin_home/$APP_SLUG"
     finish_progress
+    if [ "$UI_MODE" = "gui" ]; then
+        ui_info "Installed $APP_NAME $version.
+
+Application: $dest
+Launcher: $bin_home/$APP_SLUG
+Uninstall: $bin_home/nonsteam-games-uninstall"
+    fi
 }
 
 main "$@"
