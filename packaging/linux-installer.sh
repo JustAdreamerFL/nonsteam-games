@@ -169,9 +169,7 @@ main() {
     local tmp
     INSTALL_TMP=$(mktemp -d "${TMPDIR:-/tmp}/nonsteam-games-install.XXXXXX")
     tmp=$INSTALL_TMP
-    trap 'rm -rf "${INSTALL_TMP:-}"' EXIT HUP INT TERM
-    start_progress
-    progress 5 "Extracting installer payload..."
+    trap 'abort_progress; rm -rf "${INSTALL_TMP:-}"' EXIT HUP INT TERM
 
     mkdir -p "$tmp/payload"
     if ! tail -n +"$payload_line" "$0" | tar -xzf - -C "$tmp/payload"; then
@@ -214,6 +212,7 @@ main() {
     if pgrep -f "$dest/launcher" >/dev/null 2>&1; then
         die "nonsteam games is running; close it and run the installer again"
     fi
+    start_progress
     progress 35 "Preparing files..."
 
     local backup=""
