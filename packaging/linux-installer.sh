@@ -405,7 +405,7 @@ Uninstall: $bin_home/nonsteam-games-uninstall
 
 Launch it now?" \
             --ok-label="Launch" --cancel-label="Close" --width=460; then
-            setsid "$dest/launcher" >/dev/null 2>&1 &
+            setsid "$bin_home/$APP_SLUG" >/dev/null 2>&1 &
         fi
     fi
 }
