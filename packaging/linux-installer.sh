@@ -5,6 +5,10 @@ APP_NAME="nonsteam games"
 APP_ID="io.github.justadreamerfl.NonSteamGamesRs"
 APP_SLUG="nonsteam-games"
 INSTALL_TMP=""
+UI_MODE="text"
+UI_PROGRESS_FILE=""
+UI_PROGRESS_PID=""
+UI_STARTED=0
 
 usage() {
     cat <<EOF
@@ -19,13 +23,89 @@ Steam library. Files are installed below XDG_DATA_HOME and XDG_BIN_HOME.
 EOF
 }
 
+say() {
+    printf '%s\n' "$*"
+}
+
+detect_ui() {
+    if [ "${NONSTEAM_INSTALLER_GUI:-1}" = 0 ]; then
+        return
+    fi
+    if [ -t 0 ] && [ -t 1 ]; then
+        return
+    fi
+    if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        return
+    fi
+    if command -v zenity >/dev/null 2>&1; then
+        UI_MODE="gui"
+    fi
+}
+
+ui_error() {
+    if [ "$UI_MODE" = "gui" ]; then
+        zenity --error --title="$APP_NAME installer" --text="$*" --width=420 || true
+    fi
+}
+
 die() {
+    abort_progress
     printf 'error: %s\n' "$*" >&2
+    ui_error "$*"
     exit 1
 }
 
-say() {
-    printf '%s\n' "$*"
+start_progress() {
+    if [ "$UI_MODE" != "gui" ]; then
+        return
+    fi
+    UI_PROGRESS_FILE=$(mktemp "${TMPDIR:-/tmp}/nonsteam-games-progress.XXXXXX")
+    : > "$UI_PROGRESS_FILE"
+    (
+        tail -n +1 -f "$UI_PROGRESS_FILE" |
+            zenity --progress --title="$APP_NAME installer" --text="Starting..." \
+                --percentage=0 --auto-close --no-cancel --width=420
+    ) &
+    UI_PROGRESS_PID=$!
+    UI_STARTED=1
+    progress 0 "Starting..."
+}
+
+progress() {
+    local percent=$1
+    shift
+    if [ "$UI_MODE" = "gui" ] && [ "$UI_STARTED" = 1 ]; then
+        printf '%s\n# %s\n' "$percent" "$*" >> "$UI_PROGRESS_FILE"
+    else
+        say "$*"
+    fi
+}
+
+finish_progress() {
+    if [ "$UI_MODE" != "gui" ] || [ "$UI_STARTED" != 1 ]; then
+        return
+    fi
+    printf '100\n# Installation complete.\n' >> "$UI_PROGRESS_FILE" || true
+    sleep 0.4
+    kill "$UI_PROGRESS_PID" 2>/dev/null || true
+    wait "$UI_PROGRESS_PID" 2>/dev/null || true
+    rm -f "$UI_PROGRESS_FILE"
+    UI_PROGRESS_FILE=""
+    UI_PROGRESS_PID=""
+    UI_STARTED=0
+}
+
+abort_progress() {
+    if [ -n "${UI_PROGRESS_PID:-}" ]; then
+        kill "$UI_PROGRESS_PID" 2>/dev/null || true
+        wait "$UI_PROGRESS_PID" 2>/dev/null || true
+    fi
+    if [ -n "${UI_PROGRESS_FILE:-}" ]; then
+        rm -f "$UI_PROGRESS_FILE"
+    fi
+    UI_PROGRESS_FILE=""
+    UI_PROGRESS_PID=""
+    UI_STARTED=0
 }
 
 confirm() {
@@ -33,6 +113,11 @@ confirm() {
     local answer
     if [ "${ASSUME_YES:-0}" = 1 ]; then
         return 0
+    fi
+    if [ "$UI_MODE" = "gui" ]; then
+        zenity --question --title="$APP_NAME installer" --text="$prompt" \
+            --ok-label="Install" --cancel-label="Cancel" --width=420
+        return $?
     fi
     printf '%s [Y/n] ' "$prompt"
     IFS= read -r answer || answer=""
@@ -59,6 +144,7 @@ main() {
     done
 
     ASSUME_YES=$assume_yes
+    detect_ui
     local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
     local bin_home="${XDG_BIN_HOME:-$HOME/.local/bin}"
     local dest="$data_home/$APP_SLUG"
@@ -84,6 +170,8 @@ main() {
     INSTALL_TMP=$(mktemp -d "${TMPDIR:-/tmp}/nonsteam-games-install.XXXXXX")
     tmp=$INSTALL_TMP
     trap 'rm -rf "${INSTALL_TMP:-}"' EXIT HUP INT TERM
+    start_progress
+    progress 5 "Extracting installer payload..."
 
     mkdir -p "$tmp/payload"
     if ! tail -n +"$payload_line" "$0" | tar -xzf - -C "$tmp/payload"; then
@@ -97,6 +185,7 @@ main() {
     [ -x "$tmp/payload/updater" ] || die "installer payload has no updater"
     [ -x "$tmp/payload/versions/$version/nonsteam-games" ] ||
         die "installer payload has no application binary"
+    progress 25 "Checking installation..."
 
     local existing_kind="none"
     if [ -d "$dest" ]; then
@@ -125,6 +214,7 @@ main() {
     if pgrep -f "$dest/launcher" >/dev/null 2>&1; then
         die "nonsteam games is running; close it and run the installer again"
     fi
+    progress 35 "Preparing files..."
 
     local backup=""
     local old_state=""
@@ -138,6 +228,7 @@ main() {
     fi
 
     mkdir -p "$dest" "$bin_home" "$data_home/applications"
+    progress 50 "Installing application..."
 
     local legacy_launcher=""
     if [ -e "$bin_home/$APP_SLUG" ] && [ ! -L "$bin_home/$APP_SLUG" ]; then
@@ -150,6 +241,7 @@ main() {
     fi
 
     cp -a "$tmp/payload/." "$dest/"
+    chmod 755 "$dest/install.sh" 2>/dev/null || true
     if [ -n "$old_state" ] && [ -d "$old_state" ]; then
         mkdir -p "$dest/state"
         cp -a "$old_state/." "$dest/state/"
@@ -167,6 +259,7 @@ main() {
 
     ln -sfn "$dest/nonsteam-games" "$bin_home/$APP_SLUG"
     ln -sfn "$dest/uninstall" "$bin_home/nonsteam-games-uninstall"
+    progress 75 "Adding desktop integration..."
 
     cat > "$data_home/applications/$APP_ID.desktop" <<DESKTOP
 [Desktop Entry]
@@ -285,6 +378,7 @@ UNINSTALL
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$data_home/applications" >/dev/null 2>&1 || true
     fi
+    progress 90 "Finishing..."
 
     say ""
     say "Installed $APP_NAME $version"
@@ -293,6 +387,7 @@ UNINSTALL
     say "  Uninstall:   $bin_home/nonsteam-games-uninstall"
     say ""
     say "Open it from the application menu or run: $bin_home/$APP_SLUG"
+    finish_progress
 }
 
 main "$@"

@@ -1,0 +1,17 @@
+pkgbase = nonsteam-games
+	pkgdesc = Add non-Steam games to your Steam library with artwork
+	pkgver = 0.2.1
+	pkgrel = 1
+	url = https://github.com/JustAdreamerFL/nonsteam-games
+	arch = x86_64
+	license = GPL-2.0-only
+	makedepends = cargo
+	makedepends = rust
+	makedepends = pkgconf
+options = !lto
+	depends = gtk4
+	depends = libadwaita
+	source = nonsteam-games-0.2.1.tar.gz::https://github.com/JustAdreamerFL/nonsteam-games/archive/refs/tags/v0.2.1.tar.gz
+	sha256sums = e6843cf5ca413d82c668a55a495a676c768d56a3ad67ff4db56a1d639f9cd08f
+
+pkgname = nonsteam-games
