@@ -397,11 +397,16 @@ UNINSTALL
     say "Open it from the application menu or run: $bin_home/$APP_SLUG"
     finish_progress
     if [ "$UI_MODE" = "gui" ]; then
-        ui_info "Installed $APP_NAME $version.
+        if zenity --question --title="$APP_NAME installer" \
+            --text="Installed $APP_NAME $version.
 
-Application: $dest
 Launcher: $bin_home/$APP_SLUG
-Uninstall: $bin_home/nonsteam-games-uninstall"
+Uninstall: $bin_home/nonsteam-games-uninstall
+
+Launch it now?" \
+            --ok-label="Launch" --cancel-label="Close" --width=460; then
+            setsid "$dest/launcher" >/dev/null 2>&1 &
+        fi
     fi
 }
 
