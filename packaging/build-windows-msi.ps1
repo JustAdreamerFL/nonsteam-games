@@ -124,6 +124,7 @@ if ($LASTEXITCODE -ne 0) { throw 'licence RTF generation failed' }
 $candle = Join-Path $wix 'candle.exe'
 $light = Join-Path $wix 'light.exe'
 
+# -arch x64 matches the Win64 components and the 64-bit payload.
 & $candle -nologo -arch x64 -ext WixUtilExtension `
   "-dProductVersion=$Version" "-dLicenseRtf=$license" `
   -out "$WorkDir\" `
