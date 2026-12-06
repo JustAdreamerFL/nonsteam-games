@@ -131,14 +131,8 @@ $light = Join-Path $wix 'light.exe'
 if ($LASTEXITCODE -ne 0) { throw "candle failed with $LASTEXITCODE" }
 
 $msi = Join-Path (Resolve-Path $OutDir) "NonSteamGames-$Version-win64.msi"
-# ICE30 false positives: WiX de-shortens the MSI short-name table for the GTK
-# runtime (thousands of files under deep share/icons paths) and then reports
-# files from different directories as clashing. gen-fragment.py emits exactly
-# one component per install path, and the install is verified file by file on
-# Windows after packaging.
 & $light -nologo -ext WixUIExtension -ext WixUtilExtension `
   -cultures:en-us -loc $locFile `
-  -sice:ICE30 `
   -b $StagingDir `
   -out $msi `
   (Join-Path $WorkDir 'product.wixobj') (Join-Path $WorkDir 'payload.wixobj')

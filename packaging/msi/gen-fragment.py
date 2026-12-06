@@ -73,28 +73,26 @@ def emit(tree, staging, version):
     add("  <Fragment>")
     add('    <DirectoryRef Id="INSTALLFOLDER">')
 
-    order = sorted(tree, key=lambda path: (path.count(SEP), path))
-    open_dirs = []
     components = []
-    indent = "      "
 
-    for rel_dir in order:
-        depth = 0 if rel_dir == "" else rel_dir.count(SEP) + 1
-        while open_dirs and len(open_dirs) >= depth:
-            open_dirs.pop()
-            add("      " + "  " * len(open_dirs) + "</Directory>")
-        if rel_dir:
-            parts = rel_dir.split(SEP)
-            indent = "      " + "  " * len(open_dirs)
-            add(indent + '<Directory Id="' + ident(rel_dir, version, "dir") + '" Name=' + quoteattr(parts[-1]) + ">")
-            open_dirs.append(rel_dir)
-            indent = "      " + "  " * len(open_dirs)
+    # Children by parent, so the XML nesting follows the real tree instead of
+    # being reconstructed from path depth.
+    children_map = {}
+    for path in tree:
+        if not path:
+            continue
+        parent = path.rsplit(SEP, 1)[0] if SEP in path else ""
+        children_map.setdefault(parent, []).append(path)
+    for parent in children_map:
+        children_map[parent].sort()
+
+    def emit_files(rel_dir, indent):
         # Every directory below the install root is created by the package, so
         # it needs a RemoveFolder entry (ICE64 for per-user installs).
         dir_id = ident(rel_dir, version, "dir") if rel_dir else "INSTALLFOLDER"
         remove_folder = 'RemoveFolder Id="' + ident(rel_dir or ".", version, "rm") + '" Directory="' + dir_id + '" On="uninstall"'
         folder_pending = True
-        for name in tree[rel_dir]:
+        for name in tree.get(rel_dir, []):
             rel_file = (rel_dir + SEP + name) if rel_dir else name
             comp_id = ident(rel_file, version, "cmp")
             source = os.path.join(staging, rel_file.replace(SEP, os.sep))
@@ -109,7 +107,7 @@ def emit(tree, staging, version):
             add(indent + "</Component>")
             components.append(comp_id)
         if rel_dir and folder_pending:
-            # Directory without files still has to be removed on uninstall.
+            # A directory without files still has to be removed on uninstall.
             comp_id = ident(rel_dir, version, "dircmp")
             add(indent + '<Component Id="' + comp_id + '" Guid="' + guid(rel_dir, version) + '" Win64="yes">')
             add(indent + "  <" + remove_folder + " />")
@@ -118,9 +116,15 @@ def emit(tree, staging, version):
             add(indent + "</Component>")
             components.append(comp_id)
 
-    while open_dirs:
-        open_dirs.pop()
-        add("      " + "  " * len(open_dirs) + "</Directory>")
+    def walk(rel_dir, indent):
+        emit_files(rel_dir, indent)
+        for child in children_map.get(rel_dir, []):
+            name = child.rsplit(SEP, 1)[-1]
+            add(indent + '<Directory Id="' + ident(child, version, "dir") + '" Name=' + quoteattr(name) + ">")
+            walk(child, indent + "  ")
+            add(indent + "</Directory>")
+
+    walk("", "      ")
 
     add("    </DirectoryRef>")
     add("  </Fragment>")
