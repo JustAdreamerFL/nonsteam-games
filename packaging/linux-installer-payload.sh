@@ -6,6 +6,7 @@ APP_ID="io.github.justadreamerfl.NonSteamGamesRs"
 APP_SLUG="nonsteam-games"
 INSTALL_TMP=""
 UI_MODE="text"
+UI_BIN=""
 UI_PROGRESS_FILE=""
 UI_PROGRESS_PID=""
 UI_STARTED=0
@@ -38,19 +39,23 @@ detect_ui() {
         return
     fi
     if command -v zenity >/dev/null 2>&1; then
+        UI_BIN="zenity"
+        UI_MODE="gui"
+    elif command -v xenity >/dev/null 2>&1; then
+        UI_BIN="xenity"
         UI_MODE="gui"
     fi
 }
 
 ui_error() {
     if [ "$UI_MODE" = "gui" ]; then
-        zenity --error --title="$APP_NAME installer" --text="$*" --width=420 || true
+        "$UI_BIN" --error --title="$APP_NAME installer" --text="$*" --width=420 || true
     fi
 }
 
 ui_info() {
     if [ "$UI_MODE" = "gui" ]; then
-        zenity --info --title="$APP_NAME installer" --text="$*" \
+        "$UI_BIN" --info --title="$APP_NAME installer" --text="$*" \
             --ok-label="Close" --width=460 || true
     else
         say "$*"
@@ -72,7 +77,7 @@ start_progress() {
     : > "$UI_PROGRESS_FILE"
     (
         tail -n +1 -f "$UI_PROGRESS_FILE" |
-            zenity --progress --title="$APP_NAME installer" --text="Starting..." \
+            "$UI_BIN" --progress --title="$APP_NAME installer" --text="Starting..." \
                 --percentage=0 --auto-close --no-cancel --width=420
     ) &
     UI_PROGRESS_PID=$!
@@ -124,7 +129,7 @@ confirm() {
         return 0
     fi
     if [ "$UI_MODE" = "gui" ]; then
-        zenity --question --title="$APP_NAME installer" --text="$prompt" \
+        "$UI_BIN" --question --title="$APP_NAME installer" --text="$prompt" \
             --ok-label="Install" --cancel-label="Cancel" --width=420
         return $?
     fi
@@ -136,10 +141,71 @@ confirm() {
     esac
 }
 
+fail_without_ui() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+# A double-clicked .run has no terminal and no visible stdout. If no GUI dialog
+# helper is installed, reopen the installer inside a terminal so the text UI is
+# actually usable.
+relaunch_in_terminal() {
+    [ "${NONSTEAM_INSTALLER_TERMINAL:-0}" = "1" ] && return 1
+    [ "${NONSTEAM_INSTALLER_GUI:-1}" = "0" ] && return 1
+    if [ -t 0 ] && [ -t 1 ]; then
+        return 1
+    fi
+    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || return 1
+    if command -v zenity >/dev/null 2>&1 || command -v xenity >/dev/null 2>&1; then
+        return 1
+    fi
+
+    local self wrapper
+    self=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
+    wrapper=$(mktemp "${TMPDIR:-/tmp}/nonsteam-games-terminal.XXXXXX") || return 1
+    {
+        printf '#!/bin/bash\n'
+        printf '%q ' "$self" "$@"
+        printf '\nstatus=$?\n'
+        printf 'printf "\\nPress Enter to close this window..."\n'
+        printf 'read -r _\n'
+        printf 'exit "$status"\n'
+    } > "$wrapper"
+    chmod 700 "$wrapper"
+
+    local -a cmd
+    if command -v x-terminal-emulator >/dev/null 2>&1; then
+        cmd=(x-terminal-emulator -e bash "$wrapper")
+    elif command -v gnome-terminal >/dev/null 2>&1; then
+        cmd=(gnome-terminal -- bash "$wrapper")
+    elif command -v konsole >/dev/null 2>&1; then
+        cmd=(konsole -e bash "$wrapper")
+    elif command -v xfce4-terminal >/dev/null 2>&1; then
+        cmd=(xfce4-terminal -e "bash $wrapper")
+    elif command -v mate-terminal >/dev/null 2>&1; then
+        cmd=(mate-terminal -e "bash $wrapper")
+    elif command -v kitty >/dev/null 2>&1; then
+        cmd=(kitty bash "$wrapper")
+    elif command -v foot >/dev/null 2>&1; then
+        cmd=(foot bash "$wrapper")
+    elif command -v alacritty >/dev/null 2>&1; then
+        cmd=(alacritty -e bash "$wrapper")
+    elif command -v xterm >/dev/null 2>&1; then
+        cmd=(xterm -e bash "$wrapper")
+    else
+        rm -f "$wrapper"
+        fail_without_ui "No GUI dialog helper and no terminal emulator found. Run this installer from a terminal with --yes."
+    fi
+
+    NONSTEAM_INSTALLER_TERMINAL=1 nohup "${cmd[@]}" >/dev/null 2>&1 &
+    return 0
+}
+
 main() {
     local assume_yes=0
     local uninstall=0
     local purge=0
+    local -a original_args=("$@")
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -151,6 +217,10 @@ main() {
         esac
         shift
     done
+
+    if relaunch_in_terminal "${original_args[@]}"; then
+        exit 0
+    fi
 
     ASSUME_YES=$assume_yes
     detect_ui
@@ -397,7 +467,7 @@ UNINSTALL
     say "Open it from the application menu or run: $bin_home/$APP_SLUG"
     finish_progress
     if [ "$UI_MODE" = "gui" ]; then
-        if zenity --question --title="$APP_NAME installer" \
+        if "$UI_BIN" --question --title="$APP_NAME installer" \
             --text="Installed $APP_NAME $version.
 
 Launcher: $bin_home/$APP_SLUG
