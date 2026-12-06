@@ -50,7 +50,9 @@ fn stop_names() -> HashSet<&'static str> {
 }
 
 fn toplevel_names() -> HashSet<&'static str> {
-    set(&["tmp", "home", "root", "var", "mnt", "media", "opt"])
+    set(&[
+        "tmp", "home", "root", "var", "mnt", "media", "opt", "usr", "local",
+    ])
 }
 
 fn name_noise() -> HashSet<&'static str> {
@@ -86,6 +88,11 @@ fn name_noise() -> HashSet<&'static str> {
         "documents",
         "downloads",
         "desktop",
+        "usr",
+        "local",
+        "lib",
+        "lib64",
+        "opt",
     ])
 }
 
@@ -492,6 +499,15 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("portal2.exe"), b"").unwrap();
         assert_eq!(detect_name(&root.join("portal2.exe")), "Portal 2");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn system_binary_uses_file_stem() {
+        let path = std::path::Path::new("/usr/bin/true");
+        if path.is_file() {
+            assert_eq!(detect_name(path), "true");
+        }
     }
 
     #[test]
