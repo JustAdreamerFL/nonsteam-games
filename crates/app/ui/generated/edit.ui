@@ -8,15 +8,44 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <requires lib="gtk" version="4.0"/>
   <object class="AdwDialog" id="edit_dialog">
     <property name="title">Edit Game</property>
-    <property name="content-width">640</property>
-    <property name="content-height">560</property>
+    <property name="content-width">700</property>
+    <property name="content-height">540</property>
     <child>
       <object class="AdwToolbarView">
         <child type="top">
-          <object class="AdwHeaderBar"></object>
+          <object class="AdwHeaderBar">
+            <property name="title-widget">
+              <object class="AdwWindowTitle" id="edit_title">
+                <property name="title">Edit Game</property>
+              </object>
+            </property>
+            <child type="end">
+              <object class="GtkButton" id="save_button">
+                <property name="label">Save changes</property>
+                <property name="visible">false</property>
+                <style>
+                  <class name="suggested-action"/>
+                </style>
+              </object>
+            </child>
+          </object>
         </child>
         <property name="content">
           <object class="AdwPreferencesPage">
+            <child>
+              <object class="AdwPreferencesGroup" id="preview_group">
+                <child>
+                  <object class="GtkPicture" id="edit_preview">
+                    <property name="height-request">170</property>
+                    <property name="content-fit">2</property>
+                    <property name="can-shrink">true</property>
+                    <style>
+                      <class name="edit-preview"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
             <child>
               <object class="AdwPreferencesGroup" id="details_group">
                 <property name="title">Game details</property>
@@ -28,19 +57,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <child>
                   <object class="AdwEntryRow" id="store_row">
                     <property name="title">Steam app ID</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkButton" id="save_button">
-                    <property name="label">Save changes</property>
-                    <property name="halign">2</property>
-                    <property name="valign">3</property>
-                    <property name="margin-top">4</property>
-                    <property name="margin-bottom">4</property>
-                    <property name="visible">false</property>
-                    <style>
-                      <class name="suggested-action"/>
-                    </style>
                   </object>
                 </child>
               </object>

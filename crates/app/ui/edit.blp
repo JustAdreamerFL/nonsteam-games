@@ -3,14 +3,34 @@ using Adw 1;
 
 Adw.Dialog edit_dialog {
   title: "Edit Game";
-  content-width: 640;
-  content-height: 560;
+  content-width: 700;
+  content-height: 540;
 
   Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {}
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle edit_title {
+        title: "Edit Game";
+      };
+
+      [end]
+      Gtk.Button save_button {
+        label: "Save changes";
+        visible: false;
+        styles ["suggested-action"]
+      }
+    }
 
     content: Adw.PreferencesPage {
+      Adw.PreferencesGroup preview_group {
+        Gtk.Picture edit_preview {
+          height-request: 170;
+          content-fit: cover;
+          can-shrink: true;
+          styles ["edit-preview"]
+        }
+      }
+
       Adw.PreferencesGroup details_group {
         title: "Game details";
 
@@ -20,16 +40,6 @@ Adw.Dialog edit_dialog {
 
         Adw.EntryRow store_row {
           title: "Steam app ID";
-        }
-
-        Gtk.Button save_button {
-          label: "Save changes";
-          halign: end;
-          valign: center;
-          margin-top: 4;
-          margin-bottom: 4;
-          visible: false;
-          styles ["suggested-action"]
         }
       }
 

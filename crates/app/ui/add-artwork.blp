@@ -7,7 +7,11 @@ Adw.NavigationPage artwork_page {
 
   Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {}
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: "Artwork";
+      };
+    }
 
     content: Adw.PreferencesPage {
       Adw.PreferencesGroup artwork_group {

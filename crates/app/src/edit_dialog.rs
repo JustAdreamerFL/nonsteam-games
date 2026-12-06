@@ -14,6 +14,10 @@ use crate::{UiRefs, library, ui_builder};
 pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let builder = ui_builder("edit");
     let dialog: adw::Dialog = builder.object("edit_dialog").expect("edit dialog");
+    let edit_title: adw::WindowTitle = builder.object("edit_title").expect("edit title");
+    let preview_group: adw::PreferencesGroup =
+        builder.object("preview_group").expect("preview group");
+    let edit_preview: gtk::Picture = builder.object("edit_preview").expect("edit preview");
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
     let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
@@ -29,7 +33,23 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let remove_row: adw::ActionRow = builder.object("remove_row").expect("remove row");
     let remove: gtk::Button = builder.object("remove_button").expect("remove button");
 
-    dialog.set_title(&tr_args("Edit {name}", &[("name", &game.name)]));
+    let title = tr_args("Edit {name}", &[("name", &game.name)]);
+    dialog.set_title(&title);
+    edit_title.set_title(&title);
+    if let Some(path) = game
+        .hero
+        .as_ref()
+        .or(game.wide.as_ref())
+        .filter(|path| path.is_file())
+    {
+        if let Some(texture) = ui_common::load_local_texture(path) {
+            edit_preview.set_paintable(Some(&texture));
+        } else {
+            preview_group.set_visible(false);
+        }
+    } else {
+        preview_group.set_visible(false);
+    }
     details_group.set_title(&tr("Game details"));
     name_row.set_title(&tr("Game name"));
     name_row.set_text(&game.name);

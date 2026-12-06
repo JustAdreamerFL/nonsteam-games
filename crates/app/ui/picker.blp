@@ -8,7 +8,11 @@ Adw.Dialog picker_dialog {
 
   Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {}
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: "Artwork";
+      };
+    }
 
     content: Gtk.Box {
       orientation: vertical;
