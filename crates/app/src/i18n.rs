@@ -66,6 +66,10 @@ fn locale_dir() -> PathBuf {
             candidates.push(dir.join("share/locale"));
             if let Some(parent) = dir.parent() {
                 candidates.push(parent.join("share/locale"));
+                // Installed layout: <root>/versions/<v>/nonsteam-games
+                if let Some(grand) = parent.parent() {
+                    candidates.push(grand.join("share/locale"));
+                }
             }
         }
     }
