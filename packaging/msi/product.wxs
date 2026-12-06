@@ -131,7 +131,17 @@
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
-    <CustomAction Id="LaunchApplication"
+    <!-- Purges the folders the app creates itself. The command runs with the
+         install folder as working directory, so it needs no property expansion,
+         which a deferred custom action would not get. -->
+    <CustomAction Id="PurgeAppState"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="cmd.exe /c rd /s /q versions &amp; rd /s /q staging &amp; rd /s /q state"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+
+    <CustomAction Id="LaunchApplication" 
                   Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[INSTALLFOLDER]launcher.exe&quot; --root &quot;[INSTALLFOLDER]&quot; --updater &quot;[INSTALLFOLDER]updater.exe&quot;"
                   Execute="immediate"
@@ -142,6 +152,10 @@
       <UIRef Id="WixUI_FeatureTree" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
     </UI>
+
+    <InstallExecuteSequence>
+      <Custom Action="PurgeAppState" Before="InstallFinalize">REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
 
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
 
