@@ -16,6 +16,10 @@
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <!-- Per-user install: all writes are HKCU plus the user profile. A standard
+       user install cannot be exercised on the Server test VM (msiexec returns
+       1625 even for a minimal reference package because that account has no
+       loaded profile), so it is verified with an elevated account there. -->
   <Product Id="*"
            Name="nonsteam games"
            Language="1033"
@@ -46,19 +50,13 @@
     <Property Id="ARPHELPLINK" Value="https://github.com/JustAdreamerFL/nonsteam-games" />
     <Property Id="ARPCONTACT" Value="nonsteam games" />
 
-    <!-- RemoveFolderEx needs the paths back at uninstall time. -->
-    <Property Id="VERSIONSFOLDER">
-      <RegistrySearch Id="VersionsFolderSearch" Root="HKCU"
-                      Key="Software\nonsteam games" Name="VersionsFolder" Type="raw" />
-    </Property>
-    <Property Id="STAGINGFOLDER">
-      <RegistrySearch Id="StagingFolderSearch" Root="HKCU"
-                      Key="Software\nonsteam games" Name="StagingFolder" Type="raw" />
-    </Property>
-    <Property Id="STATEFOLDER">
-      <RegistrySearch Id="StateFolderSearch" Root="HKCU"
-                      Key="Software\nonsteam games" Name="StateFolder" Type="raw" />
-    </Property>
+    <!-- Paths for the uninstall purge. SetProperty is formatted by the engine in
+         both sequences, so the value exists during uninstall too; a HKCU
+         registry search does not, because the elevated uninstall runs as SYSTEM
+         and reads SYSTEM's hive. -->
+    <SetProperty Id="VERSIONSFOLDER" Value="[INSTALLFOLDER]versions" After="CostFinalize" Sequence="both" />
+    <SetProperty Id="STAGINGFOLDER" Value="[INSTALLFOLDER]staging" After="CostFinalize" Sequence="both" />
+    <SetProperty Id="STATEFOLDER" Value="[INSTALLFOLDER]state" After="CostFinalize" Sequence="both" />
 
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch nonsteam games" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
