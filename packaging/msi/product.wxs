@@ -136,7 +136,7 @@
          which a deferred custom action would not get. -->
     <CustomAction Id="PurgeAppState"
                   Directory="INSTALLFOLDER"
-                  ExeCommand="cmd.exe /c rd /s /q versions &amp; rd /s /q staging &amp; rd /s /q state"
+                  ExeCommand="cmd.exe /c rd /s /q versions &amp; rd /s /q staging &amp; rd /s /q state &amp; cd /d .. &amp; rd /s /q &quot;nonsteam games&quot;"
                   Execute="deferred"
                   Impersonate="yes"
                   Return="ignore" />
