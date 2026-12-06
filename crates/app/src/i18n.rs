@@ -1,8 +1,27 @@
+use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, setlocale, textdomain, LocaleCategory};
 use nonsteam_core::config;
-use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::path::PathBuf;
 
-static LANGUAGE: LazyLock<String> = LazyLock::new(resolve_language);
+pub const DOMAIN: &str = "nonsteam-games";
+
+/// Resolve the language before gettext looks at the environment.
+///
+/// `LANGUAGE` has priority over `LANG` and `LC_ALL` for message lookup, so the
+/// app-specific setting can override the desktop locale without changing the
+/// user's session.
+pub fn init() {
+    let language = resolve_language();
+    // SAFETY: called once at startup before GTK or any worker thread starts.
+    unsafe {
+        std::env::set_var("LANGUAGE", &language);
+        let _ = setlocale(LocaleCategory::LcAll, "");
+    }
+
+    let dir = locale_dir();
+    let _ = bindtextdomain(DOMAIN, &dir);
+    let _ = bind_textdomain_codeset(DOMAIN, "UTF-8");
+    let _ = textdomain(DOMAIN);
+}
 
 fn resolve_language() -> String {
     for var in ["NONSTEAM_LANG", "SAC_LANG"] {
@@ -36,27 +55,34 @@ fn normalize(raw: &str) -> Option<String> {
         .then_some(code)
 }
 
-pub fn language() -> &'static str {
-    LANGUAGE.as_str()
-}
-
-pub fn is_sk() -> bool {
-    language() == "sk"
-}
-
-/// English is the source language. The Slovak dictionary covers the complete
-/// user-visible surface; unknown strings fall through unchanged.
-static SK: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../locales/sk.json")).unwrap_or_default()
-});
-
-/// English is the source language. The Slovak dictionary covers the complete
-/// user-visible surface; unknown strings fall through unchanged.
-pub fn tr(key: &str) -> String {
-    if !is_sk() {
-        return key.to_string();
+fn locale_dir() -> PathBuf {
+    if let Ok(value) = std::env::var("NONSTEAM_LOCALE_DIR") {
+        return PathBuf::from(value);
     }
-    SK.get(key).cloned().unwrap_or_else(|| key.to_string())
+
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("share/locale"));
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.join("share/locale"));
+            }
+        }
+    }
+    candidates.push(PathBuf::from("/usr/share/locale"));
+    candidates.push(PathBuf::from("/usr/local/share/locale"));
+
+    candidates
+        .iter()
+        .find(|path| path.is_dir())
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("/usr/share/locale"))
+}
+
+/// English is the source language and every key is the English text.
+/// Unknown or missing catalogs fall through to that text unchanged.
+pub fn tr(key: &str) -> String {
+    gettext(key)
 }
 
 pub fn tr_args(key: &str, args: &[(&str, &str)]) -> String {

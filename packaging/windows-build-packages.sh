@@ -43,10 +43,20 @@ copy_runtime() {
   fi
 }
 
+copy_locales() {
+  local dir=$1
+  local src="$TARGET/share/locale"
+  if [ -d "$src" ]; then
+    mkdir -p "$dir/share/locale"
+    cp -a "$src/." "$dir/share/locale/"
+  fi
+}
+
 INSTALLED="$OUT/win-installable"
 mkdir -p "$INSTALLED/versions/$VERSION"
 cp "$APP" "$INSTALLED/versions/$VERSION/nonsteam-games.exe"
 copy_runtime "$INSTALLED/versions/$VERSION" "$INSTALLED/versions/$VERSION/nonsteam-games.exe"
+copy_locales "$INSTALLED"
 cp "$LAUNCHER" "$INSTALLED/launcher.exe"
 cp "$UPDATER" "$INSTALLED/updater.exe"
 echo "$VERSION" > "$INSTALLED/current.txt"
@@ -72,6 +82,7 @@ sed -i "s/@@VERSION@@/$VERSION/" "$INSTALLED/nonsteam-games.cmd"
 
 PORTABLE="$OUT/win-portable"
 copy_runtime "$PORTABLE" "$APP"
+copy_locales "$PORTABLE"
 cat > "$PORTABLE/nonsteam-games.cmd" <<'CMD'
 @echo off
 set DIR=%~dp0

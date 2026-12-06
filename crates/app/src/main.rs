@@ -49,6 +49,7 @@ fn register_resources() {
 }
 
 fn main() -> glib::ExitCode {
+    i18n::init();
     register_resources();
     update::check_for_updates();
     let app_id = if std::env::var_os("NONSTEAM_DEV").is_some() {

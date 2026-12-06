@@ -18,6 +18,14 @@ cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
 cp "$HERE/packaging/linux-install-user.sh" "$OUT/installable-linux/install.sh"
 chmod 755 "$OUT/installable-linux/install.sh"
 
+# gettext catalogs: the installed app looks at <root>/share/locale and the
+# portable app looks next to its own binary.
+LOCALE_SRC="$CARGO_TARGET_DIR/release/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
+if [ -f "$LOCALE_SRC" ]; then
+    install -Dm644 "$LOCALE_SRC" "$OUT/installable-linux/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
+    install -Dm644 "$LOCALE_SRC" "$OUT/portable-app/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
+fi
+
 # The installable artifact is a self-extracting installer with a bundled
 # uninstaller. The portable artifact remains a ZIP because it has no updater,
 # launcher or state and is meant to be run from any directory.
