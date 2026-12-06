@@ -111,3 +111,27 @@ pub fn set_picture_from_texture(picture: &gtk::Picture, texture: Option<&gdk::Te
 pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
     overlay.add_toast(adw::Toast::new(text));
 }
+
+/// Content height for a dialog that would otherwise stay at one fixed size:
+/// it grows with the parent window so a large window does not get a small
+/// card, but never drops below `base` or exceeds `cap`.
+pub fn dialog_height_for_window(window_height: i32, base: i32, cap: i32) -> i32 {
+    if window_height <= 0 {
+        return base;
+    }
+    (window_height * 3 / 4).clamp(base, cap)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dialog_height_for_window;
+
+    #[test]
+    fn dialog_height_grows_with_the_window() {
+        assert_eq!(dialog_height_for_window(0, 540, 860), 540);
+        assert_eq!(dialog_height_for_window(600, 540, 860), 540);
+        assert_eq!(dialog_height_for_window(800, 540, 860), 600);
+        assert_eq!(dialog_height_for_window(1000, 540, 860), 750);
+        assert_eq!(dialog_height_for_window(1400, 540, 860), 860);
+    }
+}
