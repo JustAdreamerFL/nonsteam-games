@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  nonsteam games MSI authoring (WiX Toolset 3.14).
+
+  Build with packaging/build-windows-msi.ps1, which generates payload.wxs from
+  the staged install tree and passes -dProductVersion=<version>.
+
+  Layout notes:
+  - per-user install into %LOCALAPPDATA%\Programs\nonsteam-games, matching the
+    Inno Setup and portable layouts so both can share a user's existing data.
+  - payload components are version-scoped GUIDs (generated fragment), while the
+    shortcut and cleanup components keep fixed GUIDs so a major upgrade does
+    not delete and recreate them.
+  - the app self-updates by adding versions\<version> below the install root,
+    so uninstall purges versions, staging and state through RemoveFolderEx.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <Product Id="*"
+           Name="nonsteam games"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="nonsteam games"
+           UpgradeCode="5B3C6D8E-2F41-4A97-8C15-7E9D0B4A6F31">
+
+    <Package Id="*"
+             Keywords="Steam,shortcuts,artwork"
+             Description="Manager for non-Steam game shortcuts and artwork in Steam"
+             Manufacturer="nonsteam games"
+             InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             InstallPrivileges="limited"
+             Platform="x64" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of nonsteam games is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="both" />
+    <Property Id="ARPCOMMENTS" Value="Manager for non-Steam game shortcuts and artwork in Steam" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/JustAdreamerFL/nonsteam-games" />
+    <Property Id="ARPCONTACT" Value="nonsteam games" />
+
+    <!-- RemoveFolderEx needs the paths back at uninstall time. -->
+    <Property Id="VERSIONSFOLDER">
+      <RegistrySearch Id="VersionsFolderSearch" Root="HKCU"
+                      Key="Software\nonsteam games" Name="VersionsFolder" Type="raw" />
+    </Property>
+    <Property Id="STAGINGFOLDER">
+      <RegistrySearch Id="StagingFolderSearch" Root="HKCU"
+                      Key="Software\nonsteam games" Name="StagingFolder" Type="raw" />
+    </Property>
+    <Property Id="STATEFOLDER">
+      <RegistrySearch Id="StateFolderSearch" Root="HKCU"
+                      Key="Software\nonsteam games" Name="StateFolder" Type="raw" />
+    </Property>
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch nonsteam games" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDirectory" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="nonsteam games" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <!-- Start menu shortcut, fixed GUID so upgrades keep it in place. -->
+    <Component Id="StartMenuShortcut" Directory="INSTALLFOLDER" Guid="0F6A2C41-8B7D-4E35-9A0C-3D5E1F7B9C28" Win64="yes">
+      <Shortcut Id="StartMenuLink"
+                Directory="ProgramMenuFolder"
+                Name="nonsteam games"
+                Description="Manage non-Steam game shortcuts and artwork"
+                Target="[INSTALLFOLDER]launcher.exe"
+                Arguments="--root &quot;[INSTALLFOLDER]&quot; --updater &quot;[INSTALLFOLDER]updater.exe&quot;"
+                WorkingDirectory="INSTALLFOLDER"
+                Advertise="no" />
+      <RegistryValue Root="HKCU" Key="Software\nonsteam games" Name="StartMenuShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- Optional desktop shortcut. -->
+    <Component Id="DesktopShortcut" Directory="INSTALLFOLDER" Guid="4A1E9D73-6C2B-4F80-B5D6-2E8C0A9F3B47" Win64="yes">
+      <Shortcut Id="DesktopLink"
+                Directory="DesktopFolder"
+                Name="nonsteam games"
+                Description="Manage non-Steam game shortcuts and artwork"
+                Target="[INSTALLFOLDER]launcher.exe"
+                Arguments="--root &quot;[INSTALLFOLDER]&quot; --updater &quot;[INSTALLFOLDER]updater.exe&quot;"
+                WorkingDirectory="INSTALLFOLDER"
+                Advertise="no" />
+      <RegistryValue Root="HKCU" Key="Software\nonsteam games" Name="DesktopShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!--
+      Purges the versioned payload and runtime state the app writes itself.
+      MajorUpgrade runs beforeInstall, so the old product is removed before the
+      new files land and this purge cannot delete a fresh versions tree.
+    -->
+    <Component Id="MutableState" Directory="INSTALLFOLDER" Guid="8C2D4E60-A7B9-4C31-84F2-95B3E1D7A0C6" Win64="yes">
+      <RegistryValue Root="HKCU" Key="Software\nonsteam games" Name="VersionsFolder"
+                     Type="string" Value="[INSTALLFOLDER]versions" />
+      <RegistryValue Root="HKCU" Key="Software\nonsteam games" Name="StagingFolder"
+                     Type="string" Value="[INSTALLFOLDER]staging" />
+      <RegistryValue Root="HKCU" Key="Software\nonsteam games" Name="StateFolder"
+                     Type="string" Value="[INSTALLFOLDER]state" />
+      <RegistryValue Root="HKCU" Key="Software\nonsteam games" Name="Installed"
+                     Type="integer" Value="1" KeyPath="yes" />
+      <util:RemoveFolderEx On="uninstall" Property="VERSIONSFOLDER" />
+      <util:RemoveFolderEx On="uninstall" Property="STAGINGFOLDER" />
+      <util:RemoveFolderEx On="uninstall" Property="STATEFOLDER" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveProgramsDirectory" Directory="ProgramsDirectory" On="uninstall" />
+    </Component>
+
+    <Feature Id="AppFiles" Title="nonsteam games" Level="1" Absent="disallow">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="MutableState" />
+    </Feature>
+
+    <Feature Id="DesktopShortcutFeature" Title="Desktop shortcut" Level="2"
+             Description="Add a nonsteam games shortcut to the desktop.">
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <CustomAction Id="LaunchApplication"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]launcher.exe&quot; --root &quot;[INSTALLFOLDER]&quot; --updater &quot;[INSTALLFOLDER]updater.exe&quot;"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="asyncNoWait" />
+
+    <UI>
+      <UIRef Id="WixUI_FeatureTree" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+    </UI>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+
+    <!-- VersionNT can report a compatibility value (603 here), so gate loosely. -->
+    <Condition Message="nonsteam games requires Windows 10 or newer.">VersionNT &gt;= 603</Condition>
+  </Product>
+</Wix>
