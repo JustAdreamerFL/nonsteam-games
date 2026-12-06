@@ -1,0 +1,71 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.ApplicationWindow window {
+  title: "Non-Steam games";
+  default-width: 1000;
+  default-height: 760;
+  width-request: 680;
+  height-request: 520;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      [start]
+      Gtk.Button add_button {
+        icon-name: "list-add-symbolic";
+        tooltip-text: "Add a non-Steam game";
+        styles ["flat"]
+      }
+      [end]
+      Gtk.MenuButton menu_button {
+        icon-name: "open-menu-symbolic";
+        tooltip-text: "Main menu";
+      }
+      title-widget: Adw.WindowTitle window_title {
+        title: "Non-Steam games";
+      };
+    }
+    content: Adw.ToastOverlay toast {
+      Gtk.Box content_box {
+        orientation: vertical;
+
+        Gtk.ScrolledWindow scroller {
+          vexpand: true;
+          hscrollbar-policy: never;
+          vscrollbar-policy: automatic;
+
+          Gtk.FlowBox flow {
+            selection-mode: none;
+            homogeneous: true;
+            column-spacing: 12;
+            row-spacing: 12;
+            margin-top: 18;
+            margin-bottom: 18;
+            margin-start: 18;
+            margin-end: 18;
+            min-children-per-line: 2;
+            max-children-per-line: 6;
+            valign: start;
+            halign: fill;
+          }
+        }
+
+        Adw.StatusPage empty_page {
+          title: "No non-Steam games";
+          description: "Use the + button to add a game to your Steam library.";
+          icon-name: "applications-games-symbolic";
+          vexpand: true;
+          hexpand: true;
+          visible: false;
+
+          Gtk.Button empty_add_button {
+            label: "Add Game…";
+            halign: center;
+            styles ["suggested-action", "pill"]
+          }
+        }
+      }
+    };
+  }
+}

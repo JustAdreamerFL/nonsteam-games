@@ -111,17 +111,3 @@ pub fn set_picture_from_texture(picture: &gtk::Picture, texture: Option<&gdk::Te
 pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
     overlay.add_toast(adw::Toast::new(text));
 }
-
-pub fn dim_label(text: &str) -> gtk::Label {
-    let label = gtk::Label::new(Some(text));
-    label.add_css_class("dim-label");
-    label.set_xalign(0.0);
-    label.set_wrap(true);
-    label
-}
-
-pub fn status_label(text: &str) -> gtk::Label {
-    let label = dim_label(text);
-    label.set_visible(!text.is_empty());
-    label
-}

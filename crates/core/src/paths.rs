@@ -147,7 +147,11 @@ pub fn steam_running() -> bool {
         std::process::Command::new("tasklist")
             .args(["/FI", "IMAGENAME eq steam.exe", "/NH"])
             .output()
-            .map(|out| String::from_utf8_lossy(&out.stdout).to_lowercase().contains("steam.exe"))
+            .map(|out| {
+                String::from_utf8_lossy(&out.stdout)
+                    .to_lowercase()
+                    .contains("steam.exe")
+            })
             .unwrap_or(false)
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]

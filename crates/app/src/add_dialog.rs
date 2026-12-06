@@ -12,7 +12,7 @@ use std::rc::Rc;
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::tr;
 use crate::ui_common;
-use crate::{UiRefs, library};
+use crate::{UiRefs, library, ui_builder};
 
 #[derive(Default, Clone)]
 struct AddState {
@@ -27,99 +27,56 @@ pub fn open_add_dialog(refs: &Rc<UiRefs>) {
 }
 
 pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
-    let dialog = adw::Dialog::builder()
-        .title(tr("Add Game"))
-        .content_width(760)
-        .content_height(600)
-        .build();
+    let dialog_builder = ui_builder("add-dialog");
+    let dialog: adw::Dialog = dialog_builder.object("add_dialog").expect("add dialog");
+    let navigation: adw::NavigationView = dialog_builder.object("navigation").expect("navigation");
 
-    let navigation = adw::NavigationView::new();
-    dialog.set_child(Some(&navigation));
+    let builder = ui_builder("add-select");
+    let select_page: adw::NavigationPage = builder.object("select_page").expect("select page");
+    let executable_row: adw::ActionRow = builder.object("executable_row").expect("executable row");
+    let choose_button: gtk::Button = builder.object("choose_button").expect("choose button");
+    let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
+    let match_group: adw::PreferencesGroup = builder.object("match_group").expect("match group");
+    let match_combo: adw::ComboRow = builder.object("match_combo").expect("match combo");
+    let search_button: gtk::Button = builder.object("search_button").expect("search button");
+    let appid_row: adw::EntryRow = builder.object("appid_row").expect("appid row");
+    let use_appid: gtk::Button = builder.object("use_appid").expect("use appid");
+    let continue_button: gtk::Button = builder.object("continue_button").expect("continue button");
 
-    let select_toolbar = adw::ToolbarView::new();
-    let select_header = adw::HeaderBar::new();
-    select_toolbar.add_top_bar(&select_header);
+    dialog.set_title(&tr("Add Game"));
+    select_page.set_title(&tr("Add Game"));
+    executable_row.set_title(&tr("Game executable"));
+    executable_row.set_subtitle(&tr("Choose the game executable first."));
+    choose_button.set_label(&tr("Choose…"));
+    name_row.set_title(&tr("Game name"));
+    match_group.set_title(&tr("Steam match"));
+    match_combo.set_title(&tr("Matching game"));
+    search_button.set_label(&tr("Search Steam"));
+    appid_row.set_title(&tr("Steam app ID"));
+    use_appid.set_label(&tr("Use"));
+    continue_button.set_label(&tr("Continue"));
 
-    let page = adw::PreferencesPage::new();
-    let choose_group = adw::PreferencesGroup::builder()
-        .title(tr("Game executable"))
-        .build();
-    let executable_row = adw::ActionRow::builder()
-        .title(tr("Game executable"))
-        .subtitle(tr("Choose the game executable first."))
-        .build();
-    let choose = gtk::Button::with_label(&tr("Choose…"));
-    choose.set_valign(gtk::Align::Center);
-    executable_row.add_suffix(&choose);
-    choose_group.add(&executable_row);
-    let name_list = gtk::ListBox::new();
-    name_list.set_selection_mode(gtk::SelectionMode::None);
-    name_list.add_css_class("boxed-list");
-    let name_row = adw::EntryRow::builder().title(tr("Game name")).build();
-    name_list.append(&name_row);
-    choose_group.add(&name_list);
-    page.add(&choose_group);
-
-    let match_group = adw::PreferencesGroup::builder()
-        .title(tr("Steam match"))
-        .build();
-    let match_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    match_row.set_margin_top(6);
-    match_row.set_margin_bottom(6);
     let placeholder = tr("Search to find a match");
-    let dropdown = gtk::DropDown::from_strings(&[placeholder.as_str()]);
-    dropdown.set_hexpand(true);
-    dropdown.set_sensitive(false);
-    match_row.append(&dropdown);
-    let search = gtk::Button::with_label(&tr("Search Steam"));
-    match_row.append(&search);
-    match_group.add(&match_row);
-    let manual_list = gtk::ListBox::new();
-    manual_list.set_selection_mode(gtk::SelectionMode::None);
-    manual_list.add_css_class("boxed-list");
-    manual_list.set_visible(false);
-    let appid_row = adw::EntryRow::builder().title(tr("Steam app ID")).build();
-    appid_row.set_input_purpose(gtk::InputPurpose::Digits);
-    let use_appid = gtk::Button::with_label(&tr("Use"));
-    use_appid.set_valign(gtk::Align::Center);
-    appid_row.add_suffix(&use_appid);
-    manual_list.append(&appid_row);
-    match_group.add(&manual_list);
-    let status = ui_common::status_label(&tr("Choose the game executable first."));
-    match_group.add(&status);
-    page.add(&match_group);
-    select_toolbar.set_content(Some(&page));
+    match_combo.set_model(Some(&gtk::StringList::new(&[placeholder.as_str()])));
+    match_combo.set_selected(0);
+    match_combo.set_sensitive(false);
 
-    let select_bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    select_bottom.set_halign(gtk::Align::End);
-    select_bottom.set_margin_top(12);
-    select_bottom.set_margin_bottom(12);
-    select_bottom.set_margin_end(18);
-    let continue_button = gtk::Button::with_label(&tr("Continue"));
-    continue_button.add_css_class("suggested-action");
-    continue_button.set_sensitive(false);
-    select_bottom.append(&continue_button);
-    select_toolbar.add_bottom_bar(&select_bottom);
-    let select_page = adw::NavigationPage::new(&select_toolbar, &tr("Add Game"));
-    select_page.set_tag(Some("add-select"));
     navigation.push(&select_page);
     navigation.connect_popped({
         let dialog = dialog.clone();
-        move |_, page| {
-            if page.tag().as_deref() == Some("add-select") {
-                dialog.set_title(&tr("Add Game"));
-            }
+        move |_, _| {
+            dialog.set_title(&tr("Add Game"));
         }
     });
 
     let state = Rc::new(RefCell::new(AddState::default()));
 
-    choose.connect_clicked({
+    choose_button.connect_clicked({
         let parent_window = refs.window.clone();
         let state = state.clone();
         let executable_row = executable_row.clone();
         let name_row = name_row.clone();
-        let search = search.clone();
+        let search_button = search_button.clone();
         move |_| {
             let chooser = gtk::FileDialog::builder()
                 .title(tr("Select the game executable"))
@@ -127,7 +84,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let state = state.clone();
             let executable_row = executable_row.clone();
             let name_row = name_row.clone();
-            let search = search.clone();
+            let search_button = search_button.clone();
             chooser.open(
                 Some(&parent_window),
                 None::<&gio::Cancellable>,
@@ -145,29 +102,29 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                     state_value.path = Some(path);
                     state_value.name = detected;
                     drop(state_value);
-                    search.emit_clicked();
+                    search_button.emit_clicked();
                 },
             );
         }
     });
 
-    search.connect_clicked({
+    search_button.connect_clicked({
         let state = state.clone();
-        let status = status.clone();
-        let dropdown = dropdown.clone();
+        let match_group = match_group.clone();
+        let match_combo = match_combo.clone();
         let name_row = name_row.clone();
-        let manual_list = manual_list.clone();
+        let appid_row = appid_row.clone();
         move |_| {
-            manual_list.set_visible(true);
+            appid_row.set_visible(true);
             let term = name_row.text().trim().to_string();
             if term.is_empty() {
-                status.set_text(&tr("Enter a game name first."));
+                match_group.set_description(Some(&tr("Enter a game name first.")));
                 return;
             }
-            status.set_text(&tr("Searching Steam..."));
+            match_group.set_description(Some(&tr("Searching Steam...")));
             let state = state.clone();
-            let status = status.clone();
-            let dropdown = dropdown.clone();
+            let match_group = match_group.clone();
+            let match_combo = match_combo.clone();
             ui_common::run_async(
                 move || artwork::steam_search(&term, 8, true),
                 move |result| match result {
@@ -175,33 +132,38 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                         let names: Vec<String> =
                             results.iter().map(|item| item.name.clone()).collect();
                         let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                        dropdown.set_model(Some(&gtk::StringList::new(&name_refs)));
-                        dropdown.set_sensitive(!results.is_empty());
+                        match_combo.set_model(Some(&gtk::StringList::new(&name_refs)));
+                        match_combo.set_sensitive(!results.is_empty());
                         if results.is_empty() {
                             state.borrow_mut().results.clear();
                             state.borrow_mut().selected = None;
-                            status.set_text(&tr("No Steam match. Generated artwork will be used."));
+                            match_group.set_description(Some(&tr(
+                                "No Steam match. Generated artwork will be used.",
+                            )));
                         } else {
-                            dropdown.set_selected(0);
+                            match_combo.set_selected(0);
                             state.borrow_mut().selected = Some(results[0].clone());
                             state.borrow_mut().results = results;
-                            status.set_text(&tr("Select the matching game, then continue."));
+                            match_group.set_description(Some(&tr(
+                                "Select the matching game, then continue.",
+                            )));
                         }
                     }
                     Err(error) => {
                         state.borrow_mut().selected = None;
-                        status.set_text(&format!("{}: {error}", tr("Search failed")));
+                        match_group
+                            .set_description(Some(&format!("{}: {error}", tr("Search failed"))));
                     }
                 },
             );
         }
     });
 
-    dropdown.connect_selected_notify({
+    match_combo.connect_selected_notify({
         let state = state.clone();
-        move |dropdown| {
+        move |combo| {
             let mut value = state.borrow_mut();
-            if let Some(result) = value.results.get(dropdown.selected() as usize).cloned() {
+            if let Some(result) = value.results.get(combo.selected() as usize).cloned() {
                 value.selected = Some(result);
             }
         }
@@ -211,15 +173,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let state = state.clone();
         let appid_row = appid_row.clone();
         let name_row = name_row.clone();
-        let status = status.clone();
+        let match_group = match_group.clone();
         move |_| {
             let raw = appid_row.text().trim().to_string();
             let Ok(id) = raw.parse::<u64>() else {
-                status.set_text(&tr("Enter a numeric Steam app ID."));
+                match_group.set_description(Some(&tr("Enter a numeric Steam app ID.")));
                 return;
             };
             if id == 0 {
-                status.set_text(&tr("Enter a numeric Steam app ID."));
+                match_group.set_description(Some(&tr("Enter a numeric Steam app ID.")));
                 return;
             }
             let name = name_row.text().trim().to_string();
@@ -234,7 +196,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 tiny_image: String::new(),
                 kind: "game".to_string(),
             });
-            status.set_text(&format!("{}: {id}", tr("Steam app ID")));
+            match_group.set_description(Some(&format!("{}: {id}", tr("Steam app ID"))));
         }
     });
 
@@ -275,9 +237,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         state.borrow_mut().path = Some(path);
         state.borrow_mut().name = detected;
         continue_button.set_sensitive(true);
-        let search = search.clone();
+        let search_button = search_button.clone();
         glib::timeout_add_seconds_local_once(1, move || {
-            search.emit_clicked();
+            search_button.emit_clicked();
         });
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_CONTINUE").is_some() {
@@ -299,28 +261,26 @@ fn build_review_page(
     selected: Option<artwork::SearchResult>,
     exe_path: Option<PathBuf>,
 ) -> adw::NavigationPage {
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    toolbar.add_top_bar(&header);
+    let builder = ui_builder("add-artwork");
+    let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
+    let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
+    let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
+    let status: gtk::Label = builder.object("status_label").expect("status label");
+    let install: gtk::Button = builder.object("install_button").expect("install button");
+    let add_another: gtk::Switch = builder.object("add_another").expect("add another");
+    let add_another_label: gtk::Label = builder
+        .object("add_another_label")
+        .expect("add another label");
 
-    let page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::builder()
-        .title(name)
-        .description(tr(
-            "These images will be used for the game in your Steam library. Click an artwork to change its variant.",
-        ))
-        .build();
-    let slots_grid = gtk::Grid::builder()
-        .column_homogeneous(true)
-        .column_spacing(10)
-        .row_spacing(10)
-        .build();
-    group.add(&slots_grid);
-    page.add(&group);
-    toolbar.set_content(Some(&page));
-    toolbar.set_visible(true);
-    toolbar.set_vexpand(true);
-    toolbar.set_hexpand(true);
+    page.set_title(&tr("Artwork"));
+    group.set_title(name);
+    group.set_description(Some(&tr(
+        "These images will be used for the game in your Steam library. Click an artwork to change its variant.",
+    )));
+    install.set_label(&tr("Create Shortcut"));
+    add_another_label.set_label(&tr("Add another"));
+    status.set_label(&tr("Loading artwork…"));
+    install.set_sensitive(false);
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
@@ -372,36 +332,11 @@ fn build_review_page(
                         );
                     }
                 });
-                let placement = match key.as_str() {
-                    "wide" => (0, 0, 2, 1),
-                    "portrait" => (2, 0, 1, 2),
-                    "hero" => (0, 1, 2, 1),
-                    "icon" => (0, 2, 2, 1),
-                    "logo" => (2, 2, 1, 1),
-                    _ => (0, index as i32, 1, 1),
-                };
-                slots_grid.attach(&card, placement.0, placement.1, placement.2, placement.3);
+                slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
             }
         })
     };
     *holder.borrow_mut() = Some(rebuild.clone());
-
-    let status = ui_common::status_label(&tr("Loading artwork…"));
-    let install = gtk::Button::with_label(&tr("Create Shortcut"));
-    install.add_css_class("suggested-action");
-    install.set_sensitive(false);
-    let add_another = gtk::Switch::new();
-    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    bottom.set_margin_top(10);
-    bottom.set_margin_bottom(10);
-    bottom.set_margin_start(18);
-    bottom.set_margin_end(18);
-    bottom.append(&gtk::Label::new(Some(&tr("Add another"))));
-    bottom.append(&add_another);
-    bottom.append(&status);
-    status.set_hexpand(true);
-    bottom.append(&install);
-    toolbar.add_bottom_bar(&bottom);
 
     let load_name = name.to_string();
     let load_selected = selected.clone();
@@ -420,14 +355,14 @@ fn build_review_page(
             let catalog_value = match result {
                 Ok(value) => value,
                 Err(error) => {
-                    status_for_load.set_text(&format!("{}: {error}", tr("Loading artwork…")));
+                    status_for_load.set_label(&format!("{}: {error}", tr("Loading artwork…")));
                     ArtworkCatalog::default()
                 }
             };
             if catalog_value.store_id.is_some() {
-                status_for_load.set_text(&tr("Artwork is ready"));
+                status_for_load.set_label(&tr("Artwork is ready"));
             } else {
-                status_for_load.set_text(&tr("No Steam match. Generated artwork will be used."));
+                status_for_load.set_label(&tr("No Steam match. Generated artwork will be used."));
             }
             *catalog_for_load.borrow_mut() = Some(catalog_value);
             rebuild_for_load();
@@ -529,12 +464,12 @@ fn build_review_page(
                     }
                 }
                 Err(error) => {
-                    status_for_cb.set_text(&format!("{}: {error}", tr("Install failed")));
+                    status_for_cb.set_label(&format!("{}: {error}", tr("Install failed")));
                     install_for_cb.set_sensitive(true);
                 }
             },
         );
     });
 
-    adw::NavigationPage::new(&toolbar, &tr("Artwork"))
+    page
 }

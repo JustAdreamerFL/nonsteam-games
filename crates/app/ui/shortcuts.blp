@@ -1,0 +1,16 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesDialog shortcuts_dialog {
+  title: "Keyboard Shortcuts";
+
+  Adw.PreferencesPage {
+    Adw.PreferencesGroup general_group {
+      title: "General";
+    }
+
+    Adw.PreferencesGroup artwork_group {
+      title: "Artwork";
+    }
+  }
+}

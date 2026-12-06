@@ -1,0 +1,74 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.NavigationPage select_page {
+  title: "Add Game";
+  tag: "add-select";
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup {
+        title: "Game executable";
+
+        Adw.ActionRow executable_row {
+          title: "Game executable";
+          subtitle: "Choose the game executable first.";
+
+          [suffix]
+          Gtk.Button choose_button {
+            label: "Choose…";
+            valign: center;
+          }
+        }
+
+        Adw.EntryRow name_row {
+          title: "Game name";
+        }
+      }
+
+      Adw.PreferencesGroup match_group {
+        title: "Steam match";
+
+        Adw.ComboRow match_combo {
+          title: "Matching game";
+
+          [suffix]
+          Gtk.Button search_button {
+            label: "Search Steam";
+            valign: center;
+          }
+        }
+
+        Adw.EntryRow appid_row {
+          title: "Steam app ID";
+          input-purpose: digits;
+          visible: false;
+
+          [suffix]
+          Gtk.Button use_appid {
+            label: "Use";
+            valign: center;
+          }
+        }
+      }
+    };
+
+    [bottom]
+    Gtk.Box bottom_bar {
+      halign: end;
+      spacing: 6;
+      margin-top: 12;
+      margin-bottom: 12;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.Button continue_button {
+        label: "Continue";
+        styles ["suggested-action"]
+      }
+    }
+  }
+}

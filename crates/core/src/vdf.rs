@@ -152,8 +152,8 @@ pub fn write_file(path: &std::path::Path, map: &VdfMap) -> Result<()> {
     let bytes = serialize(map);
     let tmp = path.with_extension("vdf.tmp");
     {
-        let mut file = std::fs::File::create(&tmp)
-            .with_context(|| format!("create {}", tmp.display()))?;
+        let mut file =
+            std::fs::File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
         file.write_all(&bytes)
             .with_context(|| format!("write {}", tmp.display()))?;
         file.sync_all().ok();
@@ -164,20 +164,16 @@ pub fn write_file(path: &std::path::Path, map: &VdfMap) -> Result<()> {
         if path.exists() {
             let aside = path.with_extension("vdf.replace-backup");
             let _ = std::fs::remove_file(&aside);
-            std::fs::rename(path, &aside).with_context(|| {
-                format!("move original {} aside", path.display())
-            })?;
+            std::fs::rename(path, &aside)
+                .with_context(|| format!("move original {} aside", path.display()))?;
             if let Err(error) = std::fs::rename(&tmp, path) {
                 let _ = std::fs::rename(&aside, path);
-                return Err(error).with_context(|| {
-                    format!("replace {} after {first}", path.display())
-                });
+                return Err(error)
+                    .with_context(|| format!("replace {} after {first}", path.display()));
             }
             let _ = std::fs::remove_file(&aside);
         } else {
-            return Err(first).with_context(|| {
-                format!("replace {}", path.display())
-            });
+            return Err(first).with_context(|| format!("replace {}", path.display()));
         }
     }
     Ok(())

@@ -1,0 +1,44 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Button card {
+  styles ["flat", "art-slot"]
+  width-request: 190;
+  height-request: 210;
+  tooltip-text: "Change artwork";
+
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 6;
+    margin-top: 8;
+    margin-bottom: 8;
+    margin-start: 8;
+    margin-end: 8;
+    valign: fill;
+
+    Gtk.Box well {
+      width-request: 174;
+      height-request: 130;
+      valign: fill;
+      vexpand: true;
+      overflow: hidden;
+      styles ["art-well"]
+
+      Gtk.Picture picture {
+        hexpand: true;
+        vexpand: true;
+        can-shrink: true;
+        content-fit: cover;
+      }
+    }
+
+    Gtk.Label caption_label {
+      xalign: 0;
+      ellipsize: end;
+      single-line-mode: true;
+      height-request: 34;
+      valign: start;
+      styles ["caption"]
+    }
+  }
+}

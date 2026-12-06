@@ -211,8 +211,7 @@ pub fn apply_game_with_check(
     if check_running && paths::steam_running() {
         bail!("Steam is running - close it first");
     }
-    let config = paths::config_dir(root, prefer_user)
-        .context("No Steam user config found")?;
+    let config = paths::config_dir(root, prefer_user).context("No Steam user config found")?;
     let shortcuts_path = config.join("shortcuts.vdf");
     let grid = paths::grid_dir(&config);
     paths::ensure_dir(&grid)?;
@@ -325,11 +324,7 @@ pub fn update_shortcut_icon(shortcut_appid: u32, icon_path: &Path) -> Result<boo
 }
 
 /// Rename a shortcut and move all of its grid art to the new crc32 appid.
-pub fn rename_game(
-    game: &LibraryGame,
-    new_name: &str,
-    store_appid: Option<u64>,
-) -> RenameResult {
+pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>) -> RenameResult {
     let new_name = new_name.trim();
     if new_name.is_empty() {
         return RenameResult {
@@ -435,9 +430,13 @@ pub fn rename_game(
         }
     }
 
-    entries[index].1.insert("AppName".into(), VdfValue::String(new_name.to_string()));
+    entries[index]
+        .1
+        .insert("AppName".into(), VdfValue::String(new_name.to_string()));
     if new_unsigned != game.appid {
-        entries[index].1.insert("appid".into(), VdfValue::Int(new_signed));
+        entries[index]
+            .1
+            .insert("appid".into(), VdfValue::Int(new_signed));
         if let Some(old_icon) = entries[index]
             .1
             .get("icon")
@@ -447,7 +446,9 @@ pub fn rename_game(
             if old_icon.contains(&game.appid.to_string()) {
                 entries[index].1.insert(
                     "icon".into(),
-                    VdfValue::String(old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string())),
+                    VdfValue::String(
+                        old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string()),
+                    ),
                 );
             }
         }
@@ -481,7 +482,9 @@ pub fn rename_game(
         new_appid: new_unsigned,
         name: new_name.to_string(),
         backup,
-        message: format!("Renamed to {new_name:?} (appid {new_unsigned}); restart Steam to see it."),
+        message: format!(
+            "Renamed to {new_name:?} (appid {new_unsigned}); restart Steam to see it."
+        ),
     }
 }
 
@@ -643,18 +646,17 @@ mod tests {
     #[test]
     fn delete_removes_entry_and_art() {
         let (_temp, root) = root_with_user();
-        let result = apply_game_with_check(
-            &root,
-            Some("123456"),
-            "/games/Test.exe",
-            "Test",
-            "",
-            false,
-        )
-        .unwrap();
+        let result =
+            apply_game_with_check(&root, Some("123456"), "/games/Test.exe", "Test", "", false)
+                .unwrap();
         fs::write(result.grid_dir.join(format!("{}p.png", result.appid)), b"x").unwrap();
         delete_game(&root, Some("123456"), result.appid).unwrap();
         assert!(list_games(&root, Some("123456")).unwrap().is_empty());
-        assert!(!result.grid_dir.join(format!("{}p.png", result.appid)).exists());
+        assert!(
+            !result
+                .grid_dir
+                .join(format!("{}p.png", result.appid))
+                .exists()
+        );
     }
 }

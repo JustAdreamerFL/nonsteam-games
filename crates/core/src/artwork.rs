@@ -1,6 +1,6 @@
 use crate::sgdb;
-use anyhow::{Context, Result, bail};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+use anyhow::{Context, Result, bail};
 use image::imageops::FilterType;
 use image::{DynamicImage, Rgba, RgbaImage};
 use regex::Regex;
@@ -106,7 +106,12 @@ pub fn asset_delete_prefixes(appid: u32) -> Vec<String> {
     prefixes.into_iter().collect()
 }
 
-pub fn find_asset(out_dir: &Path, spec: &AssetSpec, appid: u32, extensions: &[&str]) -> Option<PathBuf> {
+pub fn find_asset(
+    out_dir: &Path,
+    spec: &AssetSpec,
+    appid: u32,
+    extensions: &[&str],
+) -> Option<PathBuf> {
     for extension in extensions {
         let candidate = out_dir.join(format!("{}.{}", spec.stem(appid), extension));
         if candidate.is_file() {
@@ -165,9 +170,8 @@ struct StoreSearch {
     items: Vec<SearchResult>,
 }
 
-static SEARCH_ITEM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?s)<a[^>]*data-ds-appid="(\d+)"[^>]*>(.*?)</a>"#).unwrap()
-});
+static SEARCH_ITEM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)<a[^>]*data-ds-appid="(\d+)"[^>]*>(.*?)</a>"#).unwrap());
 static SEARCH_TITLE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?s)<span class="title">(.*?)</span>"#).unwrap());
 static SEARCH_IMG: LazyLock<Regex> =
@@ -363,7 +367,10 @@ pub fn steam_library_art(appid: u64) -> BTreeMap<String, String> {
         }
     }
     let candidates = [
-        ("portrait", ["library_600x900_2x.jpg", "library_600x900.jpg"].as_slice()),
+        (
+            "portrait",
+            ["library_600x900_2x.jpg", "library_600x900.jpg"].as_slice(),
+        ),
         ("wide", ["header.jpg", "capsule_616x353.jpg"].as_slice()),
         ("hero", ["library_hero.jpg", "page_bg_raw.jpg"].as_slice()),
         ("logo", ["logo.png"].as_slice()),
@@ -433,11 +440,19 @@ pub fn steam_appdetails(appid: u64) -> Artwork {
         header: get("header_image"),
         background: {
             let raw = get("background_raw");
-            if raw.is_empty() { get("background") } else { raw }
+            if raw.is_empty() {
+                get("background")
+            } else {
+                raw
+            }
         },
         portrait: {
             let capsule = get("capsule_imagev5");
-            if capsule.is_empty() { get("capsule_image") } else { capsule }
+            if capsule.is_empty() {
+                get("capsule_image")
+            } else {
+                capsule
+            }
         },
         hero: get("background_raw"),
         logo: String::new(),
@@ -558,7 +573,11 @@ fn remove_alternate_formats(target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn choose_icon_source(art: &Artwork, store_appid: Option<u64>, choice: Option<&str>) -> Vec<String> {
+fn choose_icon_source(
+    art: &Artwork,
+    store_appid: Option<u64>,
+    choice: Option<&str>,
+) -> Vec<String> {
     let mut sources = Vec::new();
     if let Some(choice) = choice.filter(|value| !value.is_empty()) {
         sources.push(choice.to_string());
@@ -836,7 +855,12 @@ fn draw_initials(image: &mut RgbaImage, text: &str, color: Rgba<u8>) {
                 image.put_pixel(
                     px as u32,
                     py as u32,
-                    Rgba([blend(color[0], existing[0]), blend(color[1], existing[1]), blend(color[2], existing[2]), 255]),
+                    Rgba([
+                        blend(color[0], existing[0]),
+                        blend(color[1], existing[1]),
+                        blend(color[2], existing[2]),
+                        255,
+                    ]),
                 );
             });
         }
@@ -879,14 +903,30 @@ pub fn generate_placeholder_art(name: &str, appid: u32, grid: &Path) -> Vec<Stri
         if target.is_file() {
             continue;
         }
-        let mut image = RgbaImage::from_pixel(width, height, Rgba([background.0, background.1, background.2, 255]));
-        draw_initials(&mut image, &initials, Rgba([foreground.0, foreground.1, foreground.2, 255]));
-        if let Err(error) = DynamicImage::ImageRgba8(image).save_with_format(&target, image::ImageFormat::Png) {
-            made.push(format!("{}: FAIL {error}", target.file_name().unwrap_or_default().to_string_lossy()));
+        let mut image = RgbaImage::from_pixel(
+            width,
+            height,
+            Rgba([background.0, background.1, background.2, 255]),
+        );
+        draw_initials(
+            &mut image,
+            &initials,
+            Rgba([foreground.0, foreground.1, foreground.2, 255]),
+        );
+        if let Err(error) =
+            DynamicImage::ImageRgba8(image).save_with_format(&target, image::ImageFormat::Png)
+        {
+            made.push(format!(
+                "{}: FAIL {error}",
+                target.file_name().unwrap_or_default().to_string_lossy()
+            ));
             continue;
         }
         let _ = remove_alternate_formats(&target);
-        made.push(format!("{}: generated", target.file_name().unwrap_or_default().to_string_lossy()));
+        made.push(format!(
+            "{}: generated",
+            target.file_name().unwrap_or_default().to_string_lossy()
+        ));
     }
     if made.is_empty() {
         made.push("Artwork already complete".to_string());
@@ -925,7 +965,11 @@ pub fn install_artwork(
         .unwrap_or_else(|| steam_library_art(store_appid));
     let art = steam_appdetails(store_appid);
     let mut only = missing;
-    if !force && !grid.join(spec("logo").expect("logo spec").filename(game.appid)).is_file() {
+    if !force
+        && !grid
+            .join(spec("logo").expect("logo spec").filename(game.appid))
+            .is_file()
+    {
         only.insert("logo".to_string());
     }
     let results = build_assets(
@@ -1037,7 +1081,9 @@ pub fn exists_any(grid: &Path, appid: u32) -> bool {
 }
 
 pub fn image_dimensions(url: &str) -> Option<(u32, u32)> {
-    fetch_image(url).ok().map(|image| (image.width(), image.height()))
+    fetch_image(url)
+        .ok()
+        .map(|image| (image.width(), image.height()))
 }
 
 pub fn style_label(style: &str) -> String {

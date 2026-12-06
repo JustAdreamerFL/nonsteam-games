@@ -1,0 +1,30 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Button card {
+  styles ["flat", "library-card"]
+  width-request: 220;
+  height-request: 330;
+  valign: start;
+  has-frame: false;
+
+  Gtk.Overlay {
+    Gtk.Box art_slot {
+      halign: fill;
+      valign: fill;
+    }
+
+    [overlay]
+    Gtk.Box caption {
+      valign: end;
+      can-target: false;
+      styles ["card-caption"]
+
+      Gtk.Label caption_label {
+        xalign: 0;
+        ellipsize: end;
+        single-line-mode: true;
+      }
+    }
+  }
+}

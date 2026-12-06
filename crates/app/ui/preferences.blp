@@ -1,0 +1,24 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesDialog preferences_dialog {
+  title: "Preferences";
+
+  Adw.PreferencesPage {
+    Adw.PreferencesGroup sgdb_group {
+      title: "SteamGridDB";
+      description: "SteamGridDB provides better artwork for non-Steam shortcuts.";
+
+      Adw.ActionRow key_row {
+        title: "SteamGridDB API key";
+        subtitle: "Not configured";
+
+        [suffix]
+        Gtk.Button setup_button {
+          label: "Set up";
+          valign: center;
+        }
+      }
+    }
+  }
+}

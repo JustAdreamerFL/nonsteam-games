@@ -75,7 +75,10 @@ fn setup_(version: &str, content: &str) -> Result<(TempDir, InstallLayout)> {
     let temp = TempDir::new()?;
     let root = temp.path().join("install");
     fs::create_dir_all(root.join("versions").join(version))?;
-    fs::write(root.join("versions").join(version).join("nonsteam-games"), content)?;
+    fs::write(
+        root.join("versions").join(version).join("nonsteam-games"),
+        content,
+    )?;
     fs::write(root.join("current.txt"), format!("{version}\n"))?;
     Ok((temp, InstallLayout::new(root)))
 }
@@ -121,8 +124,7 @@ fn direct_delta_applies() -> Result<()> {
     let full = temp.path().join("v2-full.zip");
     make_zip(&full, &[("nonsteam-games", "new"), ("keep", "keep")])?;
     let delta = temp.path().join("v2-delta.zip");
-    let index =
-        r#"{"from":"1.0.0","to":"2.0.0","files":[{"path":"nonsteam-games","sha256":""}],"deleted":["keep"]}"#;
+    let index = r#"{"from":"1.0.0","to":"2.0.0","files":[{"path":"nonsteam-games","sha256":""}],"deleted":["keep"]}"#;
     // Fill the hash after writing app; use a simple deterministic value below.
     let app_hash = sha256_bytes(b"new");
     let index = index.replace("\"\"", &format!("\"{app_hash}\""));
