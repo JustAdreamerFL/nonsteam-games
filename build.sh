@@ -15,6 +15,7 @@ Commands:
   dev              Run the app from source (cargo run)
   test             Run the i18n check and the Rust test suite
   i18n             Check the Slovak catalogue against Rust UI strings
+  po               Extract new strings and merge them into po/sk.po
   ui               Regenerate crates/app/ui/generated/*.ui from the .blp files
   linux [version]  Build the Linux portable ZIP and installer (default $DEFAULT_VERSION)
   help             Show this help
@@ -31,11 +32,16 @@ case "$command" in
         ;;
     test)
         "$ROOT/scripts/check-i18n.py"
+        msgfmt --check --check-format -o /dev/null "$ROOT/po/sk.po"
         cd "$ROOT"
         exec cargo test --workspace
         ;;
     i18n)
-        exec "$ROOT/scripts/check-i18n.py"
+        "$ROOT/scripts/check-i18n.py"
+        exec msgfmt --check --check-format -o /dev/null "$ROOT/po/sk.po"
+        ;;
+    po)
+        exec "$ROOT/scripts/update-po.sh"
         ;;
     ui)
         exec "$ROOT/scripts/regen-ui.sh"

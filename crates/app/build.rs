@@ -39,6 +39,38 @@ fn main() {
         .status()
         .expect("glib-compile-resources is required to build the UI");
     assert!(status.success(), "glib-compile-resources failed");
+
+    compile_locales(&manifest_dir, &out_dir);
+}
+
+fn compile_locales(manifest_dir: &Path, out_dir: &Path) {
+    let po = manifest_dir.join("../../po/sk.po");
+    println!("cargo:rerun-if-changed={}", po.display());
+    if !po.is_file() {
+        return;
+    }
+
+    // Install the compiled catalog next to the dev/release binary so the same
+    // runtime lookup works from `cargo run` and from a packaged build.
+    let target_dir = out_dir
+        .ancestors()
+        .find(|path| matches!(path.file_name().and_then(|name| name.to_str()), Some("debug" | "release")))
+        .unwrap_or_else(|| Path::new("."));
+    let locale_dir = target_dir.join("share/locale/sk/LC_MESSAGES");
+    if let Err(error) = fs::create_dir_all(&locale_dir) {
+        panic!("cannot create {}: {error}", locale_dir.display());
+    }
+    let mo = locale_dir.join("nonsteam-games.mo");
+    let status = Command::new("msgfmt")
+        .args(["--check", "--check-format", "-o"])
+        .arg(&mo)
+        .arg(&po)
+        .status();
+    match status {
+        Ok(status) if status.success() => {}
+        Ok(status) => panic!("msgfmt failed with {status}"),
+        Err(error) => panic!("msgfmt is required to build translations: {error}"),
+    }
 }
 
 fn file_name(path: &Path) -> String {
