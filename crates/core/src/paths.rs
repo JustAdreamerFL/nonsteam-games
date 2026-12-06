@@ -17,6 +17,8 @@ pub fn steam_root() -> Option<PathBuf> {
             home.join(".steam/steam"),
             home.join(".local/share/Steam"),
             home.join(".steam/root"),
+            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+            home.join("snap/steam/common/.local/share/Steam"),
         ] {
             if path.is_dir() {
                 return Some(path);
