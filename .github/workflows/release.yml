@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Resolve version
         id: version
-        shell: msys2 {0}
+        shell: bash
         run: |
           set -euo pipefail
           value="${{ inputs.version }}"
