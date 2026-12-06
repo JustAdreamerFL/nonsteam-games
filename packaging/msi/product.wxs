@@ -2,7 +2,7 @@
 <!--
   nonsteam games MSI authoring (WiX Toolset 3.14).
 
-  Build with packaging/build-windows-msi.ps1, which generates payload.wxs from
+  Build with packaging/windows-build-msi.ps1, which generates payload.wxs from
   the staged install tree and passes -dProductVersion=<version>.
 
   Layout notes:

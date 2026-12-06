@@ -15,7 +15,7 @@ $files = @(
   (Join-Path (Split-Path $StagingDir -Parent) 'win-portable\nonsteam-games.exe')
 ) | Where-Object { Test-Path $_ }
 
-& (Join-Path $WorkDir 'sign-windows.ps1') -Files $files
+& (Join-Path $WorkDir 'windows-sign.ps1') -Files $files
 
 & $Iscc "/DMyAppVersion=$Version" `
   "/DStagingDir=$StagingDir" `
@@ -24,5 +24,5 @@ $files = @(
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 
 $installer = Join-Path $OutDir "NonSteamGames-$Version-win64-installable.exe"
-& (Join-Path $WorkDir 'sign-windows.ps1') -Files @($installer)
+& (Join-Path $WorkDir 'windows-sign.ps1') -Files @($installer)
 Write-Output $installer
