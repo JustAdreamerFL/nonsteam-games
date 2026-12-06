@@ -12,7 +12,13 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwToolbarView">
         <child type="top">
-          <object class="AdwHeaderBar"></object>
+          <object class="AdwHeaderBar">
+            <property name="title-widget">
+              <object class="AdwWindowTitle">
+                <property name="title">Add Game</property>
+              </object>
+            </property>
+          </object>
         </child>
         <property name="content">
           <object class="AdwPreferencesPage">

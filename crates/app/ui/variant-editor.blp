@@ -8,7 +8,11 @@ Adw.Dialog variant_dialog {
 
   Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {}
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: "Artwork";
+      };
+    }
 
     content: Adw.PreferencesPage {
       Adw.PreferencesGroup intro_group {

@@ -14,6 +14,11 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwToolbarView">
         <child type="top">
           <object class="AdwHeaderBar">
+            <property name="title-widget">
+              <object class="AdwWindowTitle">
+                <property name="title">Artwork</property>
+              </object>
+            </property>
             <child type="start">
               <object class="GtkButton" id="previous_button">
                 <property name="icon-name">go-previous-symbolic</property>

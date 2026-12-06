@@ -165,6 +165,31 @@ fn build_ui(app: &adw::Application) {
 
     window.present();
 
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_EDIT").is_some() {
+        let refs = refs.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            let game = steam::LibraryGame {
+                appid: 999_999,
+                name: "Half-Life 2".to_string(),
+                exe: String::new(),
+                icon: std::path::PathBuf::new(),
+                portrait: None,
+                wide: None,
+                hero: None,
+            };
+            edit_dialog::open_edit_dialog(&refs, &game);
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_ADD").is_some() {
+        let refs = refs.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            add_dialog::open_add_dialog(&refs);
+        });
+    }
+
     if !sgdb::has_key() && !sgdb::setup_dismissed() {
         let refs = refs.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
@@ -380,6 +405,10 @@ pub(crate) fn install_css() {
         .art-preview {
             background: alpha(currentColor, 0.06);
             border-radius: 10px;
+        }
+        .edit-preview {
+            border-radius: 12px;
+            background: alpha(currentColor, 0.06);
         }
         .logo-art {
             background: alpha(black, 0.65);

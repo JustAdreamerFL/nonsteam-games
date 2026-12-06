@@ -8,7 +8,11 @@ Adw.Dialog setup_dialog {
 
   Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {}
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: "SteamGridDB artwork";
+      };
+    }
 
     content: Adw.PreferencesPage {
       Adw.PreferencesGroup welcome_group {

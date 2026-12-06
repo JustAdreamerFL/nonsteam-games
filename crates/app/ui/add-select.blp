@@ -7,7 +7,11 @@ Adw.NavigationPage select_page {
 
   Adw.ToolbarView {
     [top]
-    Adw.HeaderBar {}
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: "Add Game";
+      };
+    }
 
     content: Adw.PreferencesPage {
       Adw.PreferencesGroup {
