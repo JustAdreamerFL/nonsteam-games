@@ -32,13 +32,34 @@ def guid(rel, version):
 
 def collect(staging):
     tree = {}
+    # Windows filesystems are case-insensitive and the MSYS2 runtime drags in
+    # directories that differ only by case (share/mime/X-EPOC vs x-epoc). Both
+    # paths resolve to the same target, which makes light.exe fail ICE30 with
+    # duplicate components. Merge such directories onto the first spelling and
+    # drop files whose destination differs only by case.
+    dir_names = {}
+    seen_files = set()
+
+    def canonical_dir(rel_dir):
+        parts = []
+        for part in rel_dir.split(SEP) if rel_dir else []:
+            key = (tuple(parts), part.casefold())
+            parts.append(dir_names.setdefault(key, part))
+        return SEP.join(parts)
+
     for root, dirs, files in os.walk(staging):
         dirs.sort()
         rel_root = os.path.relpath(root, staging).replace(os.sep, SEP)
         if rel_root == ".":
             rel_root = ""
+        rel_root = canonical_dir(rel_root)
         tree.setdefault(rel_root, [])
         for name in sorted(files):
+            rel_file = (rel_root + SEP + name) if rel_root else name
+            file_key = rel_file.casefold()
+            if file_key in seen_files:
+                continue
+            seen_files.add(file_key)
             tree[rel_root].append(name)
     return tree
 
