@@ -138,6 +138,10 @@ $msi = Join-Path (Resolve-Path $OutDir) "NonSteamGames-$Version-win64.msi"
   (Join-Path $WorkDir 'product.wixobj') (Join-Path $WorkDir 'payload.wixobj')
 if ($LASTEXITCODE -ne 0) { throw "light failed with $LASTEXITCODE" }
 
+# light always writes debug symbols next to the package; keep them out of dist.
+$wixpdb = [IO.Path]::ChangeExtension($msi, '.wixpdb')
+if (Test-Path $wixpdb) { Remove-Item -Force $wixpdb }
+
 if ($Sign) {
   $signScript = Join-Path $scriptRoot 'sign-windows.ps1'
   if (Test-Path $signScript) { & $signScript -Files @($msi) }
