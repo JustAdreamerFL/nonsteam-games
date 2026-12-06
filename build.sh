@@ -13,7 +13,8 @@ Usage: ./build.sh <command> [version]
 
 Commands:
   dev              Run the app from source (cargo run)
-  test             Run the Rust test suite
+  test             Run the i18n check and the Rust test suite
+  i18n             Check the Slovak catalogue against Rust UI strings
   ui               Regenerate crates/app/ui/generated/*.ui from the .blp files
   linux [version]  Build the Linux portable ZIP and installer (default $DEFAULT_VERSION)
   help             Show this help
@@ -29,8 +30,12 @@ case "$command" in
         exec cargo run -p nonsteam-games
         ;;
     test)
+        "$ROOT/scripts/check-i18n.py"
         cd "$ROOT"
         exec cargo test --workspace
+        ;;
+    i18n)
+        exec "$ROOT/scripts/check-i18n.py"
         ;;
     ui)
         exec "$ROOT/scripts/regen-ui.sh"
