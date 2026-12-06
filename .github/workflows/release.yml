@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, for example 0.3.0 (tag builds use their own version)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -15,6 +20,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          value="${{ inputs.version }}"
+          if [ -z "$value" ]; then value="${{ github.ref_name }}"; fi
+          echo "value=${value#v}" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
       - name: Install GTK development packages
         run: |
@@ -22,11 +35,8 @@ jobs:
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev zip
       - name: Build Linux packages
         env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          VERSION="${VERSION#v}"
-          export VERSION
-          ./packaging/build-linux.sh "$VERSION"
+          VERSION: ${{ steps.version.outputs.value }}
+        run: ./packaging/build-linux.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-dist
@@ -39,6 +49,14 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve version
+        id: version
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          value="${{ inputs.version }}"
+          if [ -z "$value" ]; then value="${{ github.ref_name }}"; fi
+          echo "value=${value#v}" >> "$GITHUB_OUTPUT"
       - uses: msys2/setup-msys2@v2
         with:
           msystem: CLANG64
@@ -58,9 +76,9 @@ jobs:
           & "$env:USERPROFILE\.cargo\bin\rustup.exe" target add x86_64-pc-windows-gnullvm
       - name: Build Windows packages
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          VERSION="${VERSION#v}"
+          set -euo pipefail
           export MINGW_PREFIX=/clang64
           export PATH="/c/Users/runneradmin/.cargo/bin:/clang64/bin:$PATH"
           export PKG_CONFIG_PATH=/clang64/lib/pkgconfig
@@ -72,7 +90,12 @@ jobs:
           export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=clang
           export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           cargo build --release --target x86_64-pc-windows-gnullvm -p nonsteam-games -p launcher -p updater
-          ./packaging/windows-build.sh "$VERSION" dist
+          KEEP_WIN_STAGING=1 ./packaging/windows-build.sh "$VERSION" dist
+      - name: Build MSI installer (WiX)
+        shell: pwsh
+        run: |
+          ./packaging/build-windows-msi.ps1 -Version "${{ steps.version.outputs.value }}" `
+            -StagingDir 'dist/win-installable' -OutDir 'dist'
       - uses: actions/upload-artifact@v4
         with:
           name: windows-dist
@@ -80,6 +103,7 @@ jobs:
 
   publish:
     needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
