@@ -24,82 +24,88 @@ mod update;
 use i18n::{tr, tr_args};
 
 const APP_ID: &str = "io.github.justadreamerfl.NonSteamGamesRs";
+const UI_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/ui";
 
 #[derive(Clone)]
 pub(crate) struct UiRefs {
     pub window: adw::ApplicationWindow,
-    pub grid: gtk::Grid,
+    pub flow: gtk::FlowBox,
     pub toast: adw::ToastOverlay,
     pub menu_button: gtk::MenuButton,
+    pub scroller: gtk::ScrolledWindow,
+    pub empty_page: adw::StatusPage,
+    pub empty_button: gtk::Button,
+}
+
+pub(crate) fn ui_builder(name: &str) -> gtk::Builder {
+    gtk::Builder::from_resource(&format!("{UI_PREFIX}/{name}.ui"))
+}
+
+fn register_resources() {
+    static DATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/resources.gresource"));
+    let resource = gio::Resource::from_data(&glib::Bytes::from_static(DATA))
+        .expect("embedded UI resources are valid");
+    gio::resources_register(&resource);
 }
 
 fn main() -> glib::ExitCode {
+    register_resources();
     update::check_for_updates();
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    let app_id = if std::env::var_os("NONSTEAM_DEV").is_some() {
+        format!("{APP_ID}.Devel")
+    } else {
+        APP_ID.to_string()
+    };
+    let app = adw::Application::builder().application_id(app_id).build();
     app.connect_activate(build_ui);
     app.run()
 }
 
 fn build_ui(app: &adw::Application) {
     install_css();
-    let window = adw::ApplicationWindow::builder()
-        .application(app)
-        .title(tr("Non-Steam games"))
-        .default_width(1000)
-        .default_height(760)
-        .build();
-    window.set_size_request(680, 520);
+    let builder = ui_builder("window");
+    let window: adw::ApplicationWindow = builder.object("window").expect("window");
+    window.set_application(Some(app));
+    let add: gtk::Button = builder.object("add_button").expect("add button");
+    let menu_button: gtk::MenuButton = builder.object("menu_button").expect("menu button");
+    let toast: adw::ToastOverlay = builder.object("toast").expect("toast overlay");
+    let flow: gtk::FlowBox = builder.object("flow").expect("library flow");
+    let scroller: gtk::ScrolledWindow = builder.object("scroller").expect("library scroller");
+    let empty_page: adw::StatusPage = builder.object("empty_page").expect("empty state");
+    let empty_button: gtk::Button = builder
+        .object("empty_add_button")
+        .expect("empty state add button");
+    let window_title: adw::WindowTitle = builder.object("window_title").expect("window title");
 
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    let window_title = adw::WindowTitle::new(&tr("Non-Steam games"), "");
-
-    let add = gtk::Button::from_icon_name("list-add-symbolic");
+    window.set_title(Some(&tr("Non-Steam games")));
+    window_title.set_title(&tr("Non-Steam games"));
     add.set_tooltip_text(Some(&tr("Add a non-Steam game")));
-    add.set_accessible_role(gtk::AccessibleRole::Button);
-    header.pack_start(&add);
-
-    let menu_button = gtk::MenuButton::new();
-    menu_button.set_icon_name("open-menu-symbolic");
     menu_button.set_tooltip_text(Some(&tr("Main menu")));
+    empty_page.set_title(&tr("No non-Steam games"));
+    empty_page.set_description(Some(&tr(
+        "Use the + button to add a game to your Steam library.",
+    )));
+    empty_button.set_label(&tr("Add Game…"));
+
     menu_button.set_menu_model(Some(&build_menu()));
-    header.pack_end(&menu_button);
-    header.set_title_widget(Some(&window_title));
-    toolbar.add_top_bar(&header);
-
-    let grid = gtk::Grid::builder()
-        .column_homogeneous(false)
-        .halign(gtk::Align::Center)
-        .column_spacing(12)
-        .row_spacing(12)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
-        .valign(gtk::Align::Start)
-        .build();
-
-    let scrolled = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&grid)
-        .build();
-
-    let toast = adw::ToastOverlay::new();
-    toast.set_child(Some(&scrolled));
-    toolbar.set_content(Some(&toast));
-    window.set_content(Some(&toolbar));
 
     let refs = Rc::new(UiRefs {
         window: window.clone(),
-        grid: grid.clone(),
-        toast: toast.clone(),
-        menu_button: menu_button.clone(),
+        flow,
+        toast,
+        menu_button,
+        scroller,
+        empty_page,
+        empty_button: empty_button.clone(),
     });
 
     library::refresh(&refs);
 
     add.connect_clicked({
+        let refs = refs.clone();
+        move |_| add_dialog::open_add_dialog(&refs)
+    });
+    empty_button.connect_clicked({
         let refs = refs.clone();
         move |_| add_dialog::open_add_dialog(&refs)
     });
@@ -216,7 +222,6 @@ fn build_ui(app: &adw::Application) {
         label.set_vexpand(true);
         simple.set_child(Some(&label));
         simple.present(Some(&window));
-        eprintln!("simple dialog presented");
     }
 
     #[cfg(debug_assertions)]
@@ -237,13 +242,10 @@ fn build_ui(app: &adw::Application) {
 
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_ADD").is_some() {
-        eprintln!("test hook: scheduling add dialog");
         let refs = refs.clone();
         glib::timeout_add_seconds_local_once(1, move || {
-            eprintln!("test hook: opening add dialog");
             let initial = std::env::var_os("NONSTEAM_TEST_ADD_EXE").map(std::path::PathBuf::from);
             add_dialog::open_add_dialog_with(&refs, initial);
-            eprintln!("test hook: add dialog opened");
         });
     }
 }
@@ -282,18 +284,19 @@ fn show_about(refs: &UiRefs) {
 }
 
 fn show_shortcuts(refs: &UiRefs) {
-    let dialog = adw::Dialog::builder()
-        .title(tr("Keyboard Shortcuts"))
-        .content_width(520)
-        .content_height(480)
-        .build();
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    toolbar.add_top_bar(&header);
-    let page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::builder()
-        .title(tr("General"))
-        .build();
+    let builder = ui_builder("shortcuts");
+    let dialog: adw::PreferencesDialog = builder
+        .object("shortcuts_dialog")
+        .expect("shortcuts dialog");
+    let general: adw::PreferencesGroup = builder.object("general_group").expect("general group");
+    let artwork: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
+
+    dialog.set_title(&tr("Keyboard Shortcuts"));
+    dialog.set_content_width(560);
+    dialog.set_content_height(820);
+    general.set_title(&tr("General"));
+    artwork.set_title(&tr("Artwork"));
+
     for (title, accel) in [
         (tr("Add Game…"), "Ctrl+N"),
         (tr("Refresh library"), "Ctrl+R"),
@@ -301,34 +304,24 @@ fn show_shortcuts(refs: &UiRefs) {
         (tr("Preferences"), "Ctrl+,"),
         (tr("Quit"), "Ctrl+Q"),
     ] {
-        let row = adw::ActionRow::builder().title(title).build();
-        let label = gtk::Label::new(Some(accel));
-        label.add_css_class("dim-label");
-        row.add_suffix(&label);
-        group.add(&row);
+        shortcut_row(&general, &title, accel);
     }
-    page.add(&group);
-    let artwork = adw::PreferencesGroup::builder()
-        .title(tr("Artwork"))
-        .build();
     for (title, accel) in [
-        (tr("Previous variant"), "←"),
-        (tr("Next variant"), "→"),
-        (tr("Zoom in"), "Ctrl++"),
-        (tr("Zoom out"), "Ctrl+-"),
-        (tr("Reset zoom"), "Ctrl+0"),
+        (tr("Previous / next variant"), "← / →"),
+        (tr("Zoom in / out / reset"), "Ctrl++ / Ctrl+- / Ctrl+0"),
         (tr("Close dialog"), "Esc"),
     ] {
-        let row = adw::ActionRow::builder().title(title).build();
-        let label = gtk::Label::new(Some(accel));
-        label.add_css_class("dim-label");
-        row.add_suffix(&label);
-        artwork.add(&row);
+        shortcut_row(&artwork, &title, accel);
     }
-    page.add(&artwork);
-    toolbar.set_content(Some(&page));
-    dialog.set_child(Some(&toolbar));
     dialog.present(Some(&refs.window));
+}
+
+fn shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
+    let row = adw::ActionRow::builder().title(title).build();
+    let label = gtk::Label::new(Some(accel));
+    label.add_css_class("dim-label");
+    row.add_suffix(&label);
+    group.add(&row);
 }
 
 pub(crate) fn install_css() {
@@ -344,6 +337,9 @@ pub(crate) fn install_css() {
             background: none;
             border: none;
             box-shadow: none;
+        }
+        flowboxchild {
+            padding: 0;
         }
         .library-card:focus {
             outline: 2px solid @accent_color;
@@ -366,8 +362,12 @@ pub(crate) fn install_css() {
             background: alpha(currentColor, 0.08);
             border-radius: 12px;
         }
+        .art-well {
+            background: alpha(currentColor, 0.06);
+            border-radius: 10px;
+        }
         .art-slot {
-            padding: 8px;
+            padding: 0;
             border-radius: 12px;
             background: alpha(currentColor, 0.05);
         }
@@ -397,16 +397,12 @@ pub(crate) fn install_css() {
 }
 
 pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Widget {
-    let card = gtk::Button::new();
-    card.add_css_class("flat");
-    card.add_css_class("library-card");
-    card.set_size_request(220, 330);
-    card.set_valign(gtk::Align::Start);
-    card.set_has_frame(false);
+    let builder = ui_builder("card");
+    let card: gtk::Button = builder.object("card").expect("library card");
+    let art_slot: gtk::Box = builder.object("art_slot").expect("card art slot");
+    let caption: gtk::Label = builder.object("caption_label").expect("card caption");
     card.set_tooltip_text(Some(&game.name));
-
-    let overlay = gtk::Overlay::new();
-    overlay.set_overflow(gtk::Overflow::Hidden);
+    caption.set_label(&game.name);
 
     let source = game
         .portrait
@@ -422,13 +418,14 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         if let Some(texture) = ui_common::load_local_texture(path) {
             tilt.set_texture(Some(&texture));
         }
-        overlay.set_child(Some(&tilt));
+        art_slot.append(&tilt);
         tilt_widget = Some(tilt);
     } else {
         let placeholder = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        placeholder.set_size_request(220, 330);
         placeholder.set_valign(gtk::Align::Center);
         placeholder.set_halign(gtk::Align::Center);
+        placeholder.set_hexpand(true);
+        placeholder.set_vexpand(true);
         placeholder.add_css_class("card-placeholder");
         let icon = gtk::Image::from_icon_name("image-missing-symbolic");
         icon.set_pixel_size(48);
@@ -438,7 +435,7 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         initials.add_css_class("title-2");
         initials.add_css_class("dim-label");
         placeholder.append(&initials);
-        overlay.set_child(Some(&placeholder));
+        art_slot.append(&placeholder);
     }
 
     if let Some(tilt) = tilt_widget {
@@ -460,18 +457,6 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         card.add_controller(motion);
     }
 
-    let caption = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    caption.set_valign(gtk::Align::End);
-    caption.set_can_target(false);
-    caption.add_css_class("card-caption");
-    let label = gtk::Label::new(Some(&game.name));
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    label.set_xalign(0.0);
-    label.set_single_line_mode(true);
-    caption.append(&label);
-    overlay.add_overlay(&caption);
-
-    card.set_child(Some(&overlay));
     let game_for_click = game.clone();
     let refs_for_click = refs.clone();
     card.connect_clicked(move |_| {

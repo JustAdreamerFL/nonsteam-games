@@ -26,9 +26,11 @@ pub fn check_for_updates() {
     let file_config = std::fs::read(root.join("update.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<UpdateConfig>(&bytes).ok());
-    let manifest_url = env::var("NONSTEAM_UPDATE_URL")
-        .ok()
-        .or_else(|| file_config.as_ref().map(|config| config.manifest_url.clone()));
+    let manifest_url = env::var("NONSTEAM_UPDATE_URL").ok().or_else(|| {
+        file_config
+            .as_ref()
+            .map(|config| config.manifest_url.clone())
+    });
     let public_key = env::var("NONSTEAM_UPDATE_PUBKEY")
         .ok()
         .or_else(|| env::var("NONSTEAM_UPDATE_KEY").ok())
@@ -53,9 +55,9 @@ pub fn check_for_updates() {
             default_os(),
             default_arch(),
         ) {
-            let _ = layout.log().map(|log| {
-                log.write("WARN", &format!("update check skipped: {error:#}"))
-            });
+            let _ = layout
+                .log()
+                .map(|log| log.write("WARN", &format!("update check skipped: {error:#}")));
         }
     });
 }

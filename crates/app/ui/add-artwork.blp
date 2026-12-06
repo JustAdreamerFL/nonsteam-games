@@ -1,0 +1,55 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.NavigationPage artwork_page {
+  title: "Artwork";
+  tag: "add-artwork";
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup artwork_group {
+        title: "Artwork";
+        description: "These images will be used for the game in your Steam library. Click an artwork to change its variant.";
+
+        Gtk.Grid slots_grid {
+          column-homogeneous: true;
+          column-spacing: 10;
+          row-spacing: 10;
+          halign: center;
+          margin-top: 6;
+        }
+      }
+    };
+
+    [bottom]
+    Gtk.Box {
+      spacing: 12;
+      margin-top: 10;
+      margin-bottom: 10;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.Label add_another_label {
+        label: "Add another";
+      }
+
+      Gtk.Switch add_another {}
+
+      Gtk.Label status_label {
+        hexpand: true;
+        xalign: 0;
+        ellipsize: end;
+        single-line-mode: true;
+        styles ["dim-label"]
+      }
+
+      Gtk.Button install_button {
+        label: "Create Shortcut";
+        styles ["suggested-action"]
+      }
+    }
+  }
+}

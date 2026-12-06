@@ -8,17 +8,44 @@ fn set(items: &[&'static str]) -> HashSet<&'static str> {
 
 fn inner_names() -> HashSet<&'static str> {
     set(&[
-        "pc", "bin", "bin64", "x64", "x86", "engine", "game", "data", "content", "sds",
-        "shaders", "installers", "redist", "_redist", "crashreporter", "dlcs", "mods",
-        "runtime", "support", "tools", "binaries/win64", "engine/binaries/win64",
+        "pc",
+        "bin",
+        "bin64",
+        "x64",
+        "x86",
+        "engine",
+        "game",
+        "data",
+        "content",
+        "sds",
+        "shaders",
+        "installers",
+        "redist",
+        "_redist",
+        "crashreporter",
+        "dlcs",
+        "mods",
+        "runtime",
+        "support",
+        "tools",
+        "binaries/win64",
+        "engine/binaries/win64",
         "engine/binaries",
     ])
 }
 
 fn stop_names() -> HashSet<&'static str> {
     set(&[
-        "games", "hry", "gog games", "library", "libraries", "steamapps", "common",
-        "documents", "downloads", "desktop",
+        "games",
+        "hry",
+        "gog games",
+        "library",
+        "libraries",
+        "steamapps",
+        "common",
+        "documents",
+        "downloads",
+        "desktop",
     ])
 }
 
@@ -28,10 +55,37 @@ fn toplevel_names() -> HashSet<&'static str> {
 
 fn name_noise() -> HashSet<&'static str> {
     set(&[
-        "setup", "unins", "launcher", "redist", "common", "steam", "epic", "umu", "wine",
-        "bin", "x64", "x86", "pc", "game", "data", "build", "release", "windows", "win64",
-        "portable", "apps", "proton", "home", "users", "user",
-        "games", "hry", "steamapps", "documents", "downloads", "desktop",
+        "setup",
+        "unins",
+        "launcher",
+        "redist",
+        "common",
+        "steam",
+        "epic",
+        "umu",
+        "wine",
+        "bin",
+        "x64",
+        "x86",
+        "pc",
+        "game",
+        "data",
+        "build",
+        "release",
+        "windows",
+        "win64",
+        "portable",
+        "apps",
+        "proton",
+        "home",
+        "users",
+        "user",
+        "games",
+        "hry",
+        "steamapps",
+        "documents",
+        "downloads",
+        "desktop",
     ])
 }
 
@@ -104,16 +158,72 @@ fn root_file_hints() -> HashMap<&'static str, f64> {
 fn root_dir_hints() -> HashMap<&'static str, f64> {
     let mut hints = HashMap::new();
     for name in [
-        "bin", "bin64", "binaries", "x64", "x86", "engine", "game", "pc", "d3d12",
-        "monobleedingedge", "sdk_content", "installers", "pioneergame", "platform", "data",
-        "content", "gamedata", "repo_data", "kingdom_data", "wednesdays_data", "portal2",
-        "r6", "archive", "packs", "anims", "audio", "worlds", "res", "images", "icons",
-        "fontdata", "bones", "sprites", "mapart", "map", "languages", "_commonredist",
-        "_redist", "redist", "redistributables", "steam", "steam_input", "errorreporting",
-        "logs", "update", "cache", "manual", "artwork", "movies", "screenshots", "artbook",
-        "soundtrack", "bonus pinups", "wallpapers", "12on7", "dlc-tombstones",
-        "blood and wine extras", "hearts of stone extras", "localdownloaddatapc",
-        "adobe air", "meta-inf", "blizzardbrowser", "synergy", "discovery", "edit", "eu",
+        "bin",
+        "bin64",
+        "binaries",
+        "x64",
+        "x86",
+        "engine",
+        "game",
+        "pc",
+        "d3d12",
+        "monobleedingedge",
+        "sdk_content",
+        "installers",
+        "pioneergame",
+        "platform",
+        "data",
+        "content",
+        "gamedata",
+        "repo_data",
+        "kingdom_data",
+        "wednesdays_data",
+        "portal2",
+        "r6",
+        "archive",
+        "packs",
+        "anims",
+        "audio",
+        "worlds",
+        "res",
+        "images",
+        "icons",
+        "fontdata",
+        "bones",
+        "sprites",
+        "mapart",
+        "map",
+        "languages",
+        "_commonredist",
+        "_redist",
+        "redist",
+        "redistributables",
+        "steam",
+        "steam_input",
+        "errorreporting",
+        "logs",
+        "update",
+        "cache",
+        "manual",
+        "artwork",
+        "movies",
+        "screenshots",
+        "artbook",
+        "soundtrack",
+        "bonus pinups",
+        "wallpapers",
+        "12on7",
+        "dlc-tombstones",
+        "blood and wine extras",
+        "hearts of stone extras",
+        "localdownloaddatapc",
+        "adobe air",
+        "meta-inf",
+        "blizzardbrowser",
+        "synergy",
+        "discovery",
+        "edit",
+        "eu",
     ] {
         let weight = match name {
             "logs" | "update" | "cache" | "discovery" | "edit" | "eu" => 2.0,
@@ -231,7 +341,10 @@ pub fn root_score(path: &Path) -> f64 {
 fn steam_common_root(folder: &Path) -> Option<PathBuf> {
     let components: Vec<Component> = folder.components().collect();
     for index in 0..components.len().saturating_sub(1) {
-        if components[index].as_os_str().to_string_lossy().eq_ignore_ascii_case("steamapps")
+        if components[index]
+            .as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("steamapps")
             && components[index + 1]
                 .as_os_str()
                 .to_string_lossy()

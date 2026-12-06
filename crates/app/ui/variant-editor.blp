@@ -1,0 +1,52 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog variant_dialog {
+  title: "Artwork";
+  content-width: 680;
+  content-height: 640;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup intro_group {
+        title: "Artwork";
+        description: "This is what Steam uses now. Click a card to change only that artwork.";
+      }
+
+      Adw.PreferencesGroup {
+        Gtk.Grid slots_grid {
+          column-homogeneous: true;
+          column-spacing: 10;
+          row-spacing: 10;
+          halign: center;
+          margin-top: 6;
+        }
+      }
+    };
+
+    [bottom]
+    Gtk.Box {
+      spacing: 12;
+      margin-top: 10;
+      margin-bottom: 10;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.Label status_label {
+        hexpand: true;
+        xalign: 0;
+        ellipsize: end;
+        single-line-mode: true;
+        styles ["dim-label"]
+      }
+
+      Gtk.Button apply_button {
+        label: "Save changes";
+        styles ["suggested-action"]
+      }
+    }
+  }
+}

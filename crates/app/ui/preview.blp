@@ -1,0 +1,81 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog preview_dialog {
+  title: "Artwork";
+  content-width: 960;
+  content-height: 720;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      [start]
+      Gtk.Button previous_button {
+        icon-name: "go-previous-symbolic";
+        tooltip-text: "Previous variant";
+        styles ["flat"]
+      }
+
+      Gtk.Button next_button {
+        icon-name: "go-next-symbolic";
+        tooltip-text: "Next variant";
+        styles ["flat"]
+      }
+
+      [end]
+      Gtk.Button reset_zoom_button {
+        label: "1:1";
+        tooltip-text: "Reset zoom";
+        styles ["flat"]
+      }
+
+      Gtk.Button zoom_in_button {
+        icon-name: "zoom-in-symbolic";
+        tooltip-text: "Zoom in";
+        styles ["flat"]
+      }
+
+      Gtk.Button zoom_out_button {
+        icon-name: "zoom-out-symbolic";
+        tooltip-text: "Zoom out";
+        styles ["flat"]
+      }
+    }
+
+    content: Gtk.ScrolledWindow {
+      hexpand: true;
+      vexpand: true;
+      hscrollbar-policy: automatic;
+      vscrollbar-policy: automatic;
+
+      Gtk.Picture preview_picture {
+        content-fit: contain;
+        can-shrink: false;
+        hexpand: true;
+        vexpand: true;
+      }
+    };
+
+    [bottom]
+    Gtk.Box {
+      spacing: 12;
+      margin-top: 10;
+      margin-bottom: 10;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.Label dimensions_label {
+        hexpand: true;
+        xalign: 0;
+        ellipsize: end;
+        single-line-mode: true;
+        styles ["dim-label"]
+      }
+
+      Gtk.Button use_button {
+        label: "Use this variant";
+        styles ["suggested-action"]
+      }
+    }
+  }
+}

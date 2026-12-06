@@ -15,19 +15,25 @@ fn main() -> Result<()> {
     let appid = arg(&args, "--appid").unwrap_or_else(|| "620".to_string());
     let root = paths::steam_root().context("Steam root not found")?;
     let user = paths::active_user(&root, None);
-    if steam::list_games(&root, user.as_deref())?.iter().any(|game| game.name == name) {
+    if steam::list_games(&root, user.as_deref())?
+        .iter()
+        .any(|game| game.name == name)
+    {
         bail!("shortcut {name:?} already exists");
     }
     let applied = steam::apply_game(&root, user.as_deref(), &exe, &name, "")?;
     let artwork = artwork::install(&applied.grid_dir, applied.appid, Some(appid.parse()?))?;
-    println!("{}", serde_json::json!({
-        "root": root,
-        "user": user,
-        "appid": applied.appid,
-        "shortcut": applied.shortcuts_path,
-        "backup": applied.backup,
-        "artwork": artwork.files,
-        "missing": artwork.missing,
-    }));
+    println!(
+        "{}",
+        serde_json::json!({
+            "root": root,
+            "user": user,
+            "appid": applied.appid,
+            "shortcut": applied.shortcuts_path,
+            "backup": applied.backup,
+            "artwork": artwork.files,
+            "missing": artwork.missing,
+        })
+    );
     Ok(())
 }

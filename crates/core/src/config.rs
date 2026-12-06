@@ -93,7 +93,9 @@ pub fn read_text(file: &str) -> Option<String> {
 }
 
 pub fn exists_in_config(file: &str) -> bool {
-    config_read_candidates(file).iter().any(|path| path.is_file())
+    config_read_candidates(file)
+        .iter()
+        .any(|path| path.is_file())
 }
 
 pub fn write_private(file: &str, text: &str) -> std::io::Result<PathBuf> {

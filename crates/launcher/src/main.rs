@@ -47,12 +47,10 @@ fn main() -> Result<()> {
         if let Ok(joined) = env::join_paths(paths) {
             command.env("PATH", joined);
         }
-        command
-            .env("XDG_DATA_DIRS", version_dir.join("share"))
-            .env(
-                "GDK_PIXBUF_MODULE_FILE",
-                version_dir.join("lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
-            );
+        command.env("XDG_DATA_DIRS", version_dir.join("share")).env(
+            "GDK_PIXBUF_MODULE_FILE",
+            version_dir.join("lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
+        );
     }
     let status = command
         .status()

@@ -1,0 +1,60 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog setup_dialog {
+  title: "SteamGridDB artwork";
+  content-width: 520;
+  content-height: 360;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup welcome_group {
+        title: "Welcome to nonsteam games";
+        description: "SteamGridDB provides better artwork. Paste your API key below, or skip and keep plain Steam artwork.";
+
+        Adw.ActionRow link_row {
+          title: "Get API key manually";
+          subtitle: "steamgriddb.com/profile/preferences/api";
+
+          [suffix]
+          Gtk.LinkButton link_button {
+            label: "Open";
+            uri: "https://www.steamgriddb.com/profile/preferences/api";
+            valign: center;
+          }
+        }
+
+        Adw.PasswordEntryRow key_row {
+          title: "API key";
+        }
+
+        Adw.ActionRow status_row {
+          title: "";
+          visible: false;
+        }
+      }
+    };
+
+    [bottom]
+    Gtk.Box {
+      halign: end;
+      spacing: 8;
+      margin-top: 10;
+      margin-bottom: 10;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.Button skip_button {
+        label: "Skip for now";
+      }
+
+      Gtk.Button save_button {
+        label: "Save key";
+        styles ["suggested-action"]
+      }
+    }
+  }
+}

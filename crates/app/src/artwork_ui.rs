@@ -170,17 +170,6 @@ pub fn selected_url(
         .or_else(|| catalog.official.get(key).map(|option| option.url.clone()))
 }
 
-fn slot_dimensions(key: &str) -> (i32, i32) {
-    match key {
-        "wide" => (360, 168),
-        "portrait" => (180, 270),
-        "hero" => (360, 116),
-        "logo" => (180, 90),
-        "icon" => (96, 96),
-        _ => (180, 120),
-    }
-}
-
 pub fn slot_card<F>(
     catalog: &ArtworkCatalog,
     choices: &BTreeMap<String, String>,
@@ -191,40 +180,42 @@ where
     F: Fn() + 'static,
 {
     let spec = artwork::spec(key).expect("known artwork slot");
-    let (width, height) = slot_dimensions(key);
-    let button = gtk::Button::new();
-    button.add_css_class("flat");
-    button.add_css_class("art-slot");
+    let builder = crate::ui_builder("slot");
+    let button: gtk::Button = builder.object("card").expect("artwork slot");
+    let well: gtk::Box = builder.object("well").expect("slot well");
+    let picture: gtk::Picture = builder.object("picture").expect("slot picture");
+    let label: gtk::Label = builder.object("caption_label").expect("slot caption");
+
+    well.set_size_request(174, 154);
+    picture.set_size_request(174, 154);
+    picture.set_hexpand(true);
+    picture.set_vexpand(true);
+
     button.set_tooltip_text(Some(&tr("Change artwork")));
-    button.set_size_request(width, height + 28);
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(if key == "logo" || key == "icon" {
+    label.set_label(&slot_label(spec.key));
+    picture.set_content_fit(if matches!(key, "portrait" | "logo" | "icon") {
         gtk::ContentFit::Contain
     } else {
         gtk::ContentFit::Cover
     });
-    picture.set_size_request(width - 16, height);
-    picture.add_css_class("art-preview");
+
     if let Some(url) = selected_url(catalog, choices, key) {
-        if url.starts_with("http") {
-            let picture = picture.clone();
-            ui_common::load_texture_async(url, move |texture| {
-                ui_common::set_picture_from_texture(&picture, texture.as_ref());
-            });
-        } else {
-            ui_common::set_picture_from_path(&picture, Some(std::path::Path::new(&url)));
-        }
+        load_picture(&picture, &url);
     }
-    content.append(&picture);
-    let label = gtk::Label::new(Some(&slot_label(spec.key)));
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    label.set_xalign(0.0);
-    label.add_css_class("caption");
-    content.append(&label);
-    button.set_child(Some(&content));
+
     button.connect_clicked(move |_| on_click());
     button
+}
+
+fn load_picture(picture: &gtk::Picture, url: &str) {
+    if url.starts_with("http") {
+        let picture = picture.clone();
+        ui_common::load_texture_async(url.to_string(), move |texture| {
+            ui_common::set_picture_from_texture(&picture, texture.as_ref());
+        });
+    } else {
+        ui_common::set_picture_from_path(picture, Some(std::path::Path::new(url)));
+    }
 }
 
 pub fn open_picker_dialog(
@@ -235,20 +226,47 @@ pub fn open_picker_dialog(
     on_pick: Rc<dyn Fn(String)>,
 ) {
     let spec = artwork::spec(key).expect("known artwork slot");
-    let dialog = adw::Dialog::builder()
-        .title(slot_label(spec.key))
-        .content_width(620)
-        .content_height(700)
-        .build();
-    let content = build_picker_content(key, catalog, current, dialog.clone(), {
-        let dialog = dialog.clone();
-        let on_pick = on_pick.clone();
-        Rc::new(move |url| {
-            on_pick(url);
-            dialog.close();
-        })
-    });
-    dialog.set_child(Some(&content));
+    let builder = crate::ui_builder("picker");
+    let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
+    let flow: gtk::FlowBox = builder.object("picker_flow").expect("picker flow");
+    let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
+    let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
+
+    dialog.set_title(&slot_label(spec.key));
+    let items = picker_items(key, catalog);
+    if items.is_empty() {
+        empty.set_title(&tr("No variants available"));
+        empty.set_visible(true);
+        scroller.set_visible(false);
+    } else {
+        for (index, item) in items.iter().enumerate() {
+            let button = picker_tile(item, current == Some(item.url.as_str()), key);
+            let items_for_click = items.clone();
+            let on_pick = on_pick.clone();
+            let parent = parent.clone();
+            let key = key.to_string();
+            button.connect_clicked(move |_| {
+                open_preview_dialog(
+                    &parent,
+                    &key,
+                    items_for_click.clone(),
+                    index,
+                    on_pick.clone(),
+                );
+            });
+            flow.append(&button);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
+            let parent = parent.clone();
+            let key = key.to_string();
+            let items = items.clone();
+            let on_pick = on_pick.clone();
+            gtk::glib::timeout_add_seconds_local_once(1, move || {
+                open_preview_dialog(&parent, &key, items, 0, on_pick);
+            });
+        }
+    }
     dialog.present(Some(parent));
 }
 
@@ -260,6 +278,31 @@ struct PreviewItem {
     dimensions: String,
 }
 
+fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
+    let mut items = Vec::<PreviewItem>::new();
+    if let Some(official) = catalog.official.get(key) {
+        items.push(PreviewItem {
+            url: official.url.clone(),
+            thumb: official.thumb.clone(),
+            title: tr("Steam official"),
+            dimensions: format!("{}×{}", official.width, official.height),
+        });
+    }
+    for asset in catalog.assets.get(key).cloned().unwrap_or_default() {
+        items.push(PreviewItem {
+            url: asset.url.clone(),
+            thumb: if asset.thumb.is_empty() {
+                asset.url.clone()
+            } else {
+                asset.thumb.clone()
+            },
+            title: tr(&artwork::style_label(&asset.style)),
+            dimensions: format!("{}×{}", asset.width, asset.height),
+        });
+    }
+    items
+}
+
 fn open_preview_dialog(
     parent: &adw::Dialog,
     key: &str,
@@ -267,58 +310,24 @@ fn open_preview_dialog(
     start_index: usize,
     on_use: Rc<dyn Fn(String)>,
 ) {
-    let dialog = adw::Dialog::builder()
-        .title(slot_label(key))
-        .content_width(960)
-        .content_height(720)
-        .build();
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    let previous = gtk::Button::from_icon_name("go-previous-symbolic");
-    let next = gtk::Button::from_icon_name("go-next-symbolic");
-    let zoom_out = gtk::Button::from_icon_name("zoom-out-symbolic");
-    let zoom_in = gtk::Button::from_icon_name("zoom-in-symbolic");
-    let reset = gtk::Button::with_label("1:1");
+    let builder = crate::ui_builder("preview");
+    let dialog: adw::Dialog = builder.object("preview_dialog").expect("preview dialog");
+    let previous: gtk::Button = builder.object("previous_button").expect("previous");
+    let next: gtk::Button = builder.object("next_button").expect("next");
+    let zoom_out: gtk::Button = builder.object("zoom_out_button").expect("zoom out");
+    let zoom_in: gtk::Button = builder.object("zoom_in_button").expect("zoom in");
+    let reset: gtk::Button = builder.object("reset_zoom_button").expect("reset zoom");
+    let picture: gtk::Picture = builder.object("preview_picture").expect("preview picture");
+    let dimensions: gtk::Label = builder.object("dimensions_label").expect("dimensions");
+    let use_button: gtk::Button = builder.object("use_button").expect("use button");
+
+    dialog.set_title(&slot_label(key));
     previous.set_tooltip_text(Some(&tr("Previous variant")));
     next.set_tooltip_text(Some(&tr("Next variant")));
     zoom_out.set_tooltip_text(Some(&tr("Zoom out")));
     zoom_in.set_tooltip_text(Some(&tr("Zoom in")));
     reset.set_tooltip_text(Some(&tr("Reset zoom")));
-    header.pack_start(&previous);
-    header.pack_start(&next);
-    header.pack_end(&reset);
-    header.pack_end(&zoom_in);
-    header.pack_end(&zoom_out);
-    toolbar.add_top_bar(&header);
-
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(gtk::ContentFit::Contain);
-    picture.set_can_shrink(false);
-    picture.set_hexpand(true);
-    picture.set_vexpand(true);
-    let scroller = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .child(&picture)
-        .build();
-    scroller.set_vexpand(true);
-    toolbar.set_content(Some(&scroller));
-
-    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bottom.set_halign(gtk::Align::End);
-    bottom.set_margin_top(10);
-    bottom.set_margin_bottom(10);
-    bottom.set_margin_end(18);
-    let dimensions = gtk::Label::new(None);
-    dimensions.add_css_class("dim-label");
-    dimensions.set_hexpand(true);
-    dimensions.set_xalign(0.0);
-    bottom.append(&dimensions);
-    let use_button = gtk::Button::with_label(&tr("Use this variant"));
-    use_button.add_css_class("suggested-action");
-    bottom.append(&use_button);
-    toolbar.add_bottom_bar(&bottom);
-    dialog.set_child(Some(&toolbar));
+    use_button.set_label(&tr("Use this variant"));
 
     let base = Rc::new(Cell::new((960i32, 720i32)));
     let zoom = Rc::new(Cell::new(1.0f64));
@@ -391,6 +400,7 @@ fn open_preview_dialog(
     previous.set_sensitive(items.len() > 1);
     next.set_sensitive(items.len() > 1);
     show(start_index.min(items.len().saturating_sub(1)));
+
     previous.connect_clicked({
         let show = show.clone();
         let current = current.clone();
@@ -410,6 +420,7 @@ fn open_preview_dialog(
         let len = items.len();
         move |_| show((current.get() + 1) % len.max(1))
     });
+
     let keys = gtk::EventControllerKey::new();
     keys.connect_key_pressed({
         let show = show.clone();
@@ -433,6 +444,7 @@ fn open_preview_dialog(
         }
     });
     dialog.add_controller(keys);
+
     zoom_out.connect_clicked({
         let zoom = zoom.clone();
         let apply_zoom = apply_zoom.clone();
@@ -471,139 +483,38 @@ fn open_preview_dialog(
     dialog.present(Some(parent));
 }
 
-fn build_picker_content(
-    key: &str,
-    catalog: &ArtworkCatalog,
-    current: Option<&str>,
-    parent: adw::Dialog,
-    on_pick: Rc<dyn Fn(String)>,
-) -> gtk::Widget {
-    let key = key.to_string();
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    toolbar.add_top_bar(&header);
+fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::Button {
+    let builder = crate::ui_builder("picker-tile");
+    let button: gtk::Button = builder.object("tile").expect("picker tile");
+    let well: gtk::Box = builder.object("well").expect("picker well");
+    let picture: gtk::Picture = builder.object("picture").expect("picker picture");
+    let title: gtk::Label = builder.object("title_label").expect("picker title");
+    let dims: gtk::Label = builder.object("dims_label").expect("picker dimensions");
 
-    let flow = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .homogeneous(true)
-        .column_spacing(12)
-        .row_spacing(12)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
-        .max_children_per_line(4)
-        .min_children_per_line(2)
-        .build();
+    let (tile_width, tile_height, well_width, well_height) = match key {
+        "wide" | "hero" => (300, 220, 284, 150),
+        "portrait" => (180, 300, 153, 225),
+        _ => (220, 210, 204, 140),
+    };
+    button.set_size_request(tile_width, tile_height);
+    well.set_size_request(well_width, well_height);
+    picture.set_size_request(well_width, well_height);
+    picture.set_hexpand(false);
+    picture.set_vexpand(false);
 
-    let mut items = Vec::<PreviewItem>::new();
-    if let Some(official) = catalog.official.get(&key) {
-        items.push(PreviewItem {
-            url: official.url.clone(),
-            thumb: official.thumb.clone(),
-            title: tr("Steam official"),
-            dimensions: format!("{}×{}", official.width, official.height),
-        });
-    }
-    for asset in catalog.assets.get(&key).cloned().unwrap_or_default() {
-        items.push(PreviewItem {
-            url: asset.url.clone(),
-            thumb: if asset.thumb.is_empty() {
-                asset.url.clone()
-            } else {
-                asset.thumb.clone()
-            },
-            title: tr(&artwork::style_label(&asset.style)),
-            dimensions: format!("{}×{}", asset.width, asset.height),
-        });
-    }
-
-    if items.is_empty() {
-        let status = gtk::Label::new(Some(&tr("No variants available")));
-        status.add_css_class("dim-label");
-        status.set_margin_top(36);
-        toolbar.set_content(Some(&status));
-        return toolbar.upcast();
-    }
-
-    for (index, item) in items.iter().enumerate() {
-        let button = picker_tile(
-            &item.thumb,
-            &item.title,
-            &item.dimensions,
-            current == Some(item.url.as_str()),
-            &key,
-        );
-        let items_for_click = items.clone();
-        let on_pick = on_pick.clone();
-        let parent = parent.clone();
-        let key = key.clone();
-        button.connect_clicked(move |_| {
-            open_preview_dialog(
-                &parent,
-                &key,
-                items_for_click.clone(),
-                index,
-                on_pick.clone(),
-            );
-        });
-        flow.append(&button);
-    }
-
-    let scrolled = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&flow)
-        .build();
-    toolbar.set_content(Some(&scrolled));
-    toolbar.upcast()
-}
-
-fn picker_tile(
-    thumb: &str,
-    title: &str,
-    dimensions: &str,
-    selected: bool,
-    key: &str,
-) -> gtk::Button {
-    let button = gtk::Button::new();
-    button.add_css_class("flat");
-    button.add_css_class("art-slot");
     if selected {
         button.add_css_class("selected");
     }
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(if key == "logo" || key == "icon" {
+    title.set_label(&item.title);
+    dims.set_label(&item.dimensions);
+    picture.set_content_fit(if matches!(key, "portrait" | "logo" | "icon") {
         gtk::ContentFit::Contain
     } else {
         gtk::ContentFit::Cover
     });
-    let (width, height) = slot_dimensions(key);
-    picture.set_size_request(width - 24, height - 20);
-    picture.add_css_class("art-preview");
     if key == "logo" {
         picture.add_css_class("logo-art");
     }
-    if thumb.starts_with("http") {
-        let picture = picture.clone();
-        ui_common::load_texture_async(thumb.to_string(), move |texture| {
-            ui_common::set_picture_from_texture(&picture, texture.as_ref());
-        });
-    } else {
-        ui_common::set_picture_from_path(&picture, Some(std::path::Path::new(thumb)));
-    }
-    content.append(&picture);
-    let label = gtk::Label::new(Some(title));
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    label.set_xalign(0.0);
-    label.add_css_class("caption");
-    content.append(&label);
-    let dims = gtk::Label::new(Some(dimensions));
-    dims.add_css_class("dim-label");
-    dims.add_css_class("caption");
-    dims.set_xalign(0.0);
-    content.append(&dims);
-    button.set_child(Some(&content));
+    load_picture(&picture, &item.thumb);
     button
 }

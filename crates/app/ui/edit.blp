@@ -1,0 +1,79 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog edit_dialog {
+  title: "Edit Game";
+  content-width: 640;
+  content-height: 560;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {}
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup details_group {
+        title: "Game details";
+
+        Adw.EntryRow name_row {
+          title: "Game name";
+        }
+
+        Adw.EntryRow store_row {
+          title: "Steam app ID";
+        }
+
+        Gtk.Button save_button {
+          label: "Save changes";
+          halign: end;
+          valign: center;
+          margin-top: 4;
+          margin-bottom: 4;
+          visible: false;
+          styles ["suggested-action"]
+        }
+      }
+
+      Adw.PreferencesGroup artwork_group {
+        title: "Artwork";
+
+        Adw.ActionRow artwork_row {
+          title: "Artwork Variants";
+          subtitle: "Pick a different SteamGridDB variant for each type.";
+
+          [suffix]
+          Gtk.Button artwork_button {
+            label: "Change";
+            valign: center;
+          }
+        }
+      }
+
+      Adw.PreferencesGroup danger_group {
+        title: "Danger zone";
+
+        Adw.ActionRow reset_row {
+          title: "Reset to official Steam artwork";
+          subtitle: "Replaces the current artwork with Steam's official images.";
+
+          [suffix]
+          Gtk.Button reset_button {
+            label: "Reset";
+            valign: center;
+          }
+        }
+
+        Adw.ActionRow remove_row {
+          title: "Remove from Steam";
+          subtitle: "Deletes the shortcut and its artwork.";
+
+          [suffix]
+          Gtk.Button remove_button {
+            label: "Remove";
+            valign: center;
+            styles ["destructive-action"]
+          }
+        }
+      }
+    };
+  }
+}

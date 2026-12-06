@@ -58,7 +58,10 @@ pub fn api_key() -> String {
             }
         }
     }
-    let legacy = config::home().join(".hermes").join("secrets").join("steamgriddb-api-key");
+    let legacy = config::home()
+        .join(".hermes")
+        .join("secrets")
+        .join("steamgriddb-api-key");
     std::fs::read_to_string(legacy)
         .map(|value| value.trim().to_string())
         .unwrap_or_default()
@@ -112,7 +115,10 @@ fn get(path: &str, params: &[(&str, String)]) -> Result<Value> {
     let status = response.status();
     let text = response.text()?;
     if !status.is_success() {
-        bail!("SteamGridDB HTTP {status}: {}", text.chars().take(300).collect::<String>());
+        bail!(
+            "SteamGridDB HTTP {status}: {}",
+            text.chars().take(300).collect::<String>()
+        );
     }
     let value: Value = serde_json::from_str(&text).context("decode SteamGridDB response")?;
     if value.get("success").and_then(Value::as_bool) == Some(false) {
@@ -146,7 +152,10 @@ pub fn autocomplete(term: &str) -> Result<Vec<SgdbGame>> {
             Some(SgdbGame {
                 id: item.get("id")?.as_u64()?,
                 name: item.get("name")?.as_str()?.to_string(),
-                verified: item.get("verified").and_then(Value::as_bool).unwrap_or(false),
+                verified: item
+                    .get("verified")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
         })
         .collect())
@@ -158,7 +167,10 @@ pub fn game_by_steam(steam_id: u64) -> Option<SgdbGame> {
     Some(SgdbGame {
         id: data.get("id")?.as_u64()?,
         name: data.get("name")?.as_str()?.to_string(),
-        verified: data.get("verified").and_then(Value::as_bool).unwrap_or(false),
+        verified: data
+            .get("verified")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

@@ -1,0 +1,46 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Button tile {
+  styles ["flat", "art-slot"]
+  width-request: 260;
+  height-request: 210;
+
+  Gtk.Box {
+    orientation: vertical;
+    spacing: 4;
+    margin-top: 8;
+    margin-bottom: 8;
+    margin-start: 8;
+    margin-end: 8;
+
+    Gtk.Box well {
+      width-request: 244;
+      height-request: 140;
+      halign: center;
+      overflow: hidden;
+      styles ["art-well"]
+
+      Gtk.Picture picture {
+        hexpand: true;
+        vexpand: true;
+        can-shrink: true;
+        content-fit: cover;
+      }
+    }
+
+    Gtk.Label title_label {
+      xalign: 0;
+      ellipsize: end;
+      single-line-mode: true;
+      styles ["caption"]
+    }
+
+    Gtk.Label dims_label {
+      xalign: 0;
+      ellipsize: end;
+      single-line-mode: true;
+      styles ["caption", "dim-label"]
+    }
+  }
+}
