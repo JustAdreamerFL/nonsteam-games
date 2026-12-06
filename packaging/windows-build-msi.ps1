@@ -2,10 +2,11 @@
 # Build the per-user Windows MSI for nonsteam games from a staged install tree.
 #
 # Usage:
-#   ./packaging/build-windows-msi.ps1 -Version 0.3.0 `
+#   ./packaging/windows-build-msi.ps1 -Version 0.3.4 `
 #       -StagingDir dist/win-installable -OutDir dist [-WiXDir C:\wix314] [-Sign]
 #
-# The staging directory is the same tree packaging/windows-build.sh produces
+# The staging directory is the same tree packaging/windows-build-packages.sh
+# produces
 # (launcher.exe, updater.exe, current.txt, update.json, versions\<version>\...).
 # WiX Toolset 3.14 is used because it runs on .NET Framework alone; when it is
 # not supplied the portable binaries are downloaded from the official release.
@@ -144,7 +145,7 @@ $wixpdb = [IO.Path]::ChangeExtension($msi, '.wixpdb')
 if (Test-Path $wixpdb) { Remove-Item -Force $wixpdb }
 
 if ($Sign) {
-  $signScript = Join-Path $scriptRoot 'sign-windows.ps1'
+  $signScript = Join-Path $scriptRoot 'windows-sign.ps1'
   if (Test-Path $signScript) { & $signScript -Files @($msi) }
 }
 

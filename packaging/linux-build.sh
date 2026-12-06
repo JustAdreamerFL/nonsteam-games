@@ -14,18 +14,18 @@ mkdir -p "$OUT/installable-app" "$OUT/portable-app"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/installable-app/nonsteam-games"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
 
-"$HERE/packaging/installed.sh" "$OUT/installable-app" "$VERSION" "$OUT/installable-linux"
-cp "$HERE/packaging/install-user.sh" "$OUT/installable-linux/install.sh"
+"$HERE/packaging/linux-installed-layout.sh" "$OUT/installable-app" "$VERSION" "$OUT/installable-linux"
+cp "$HERE/packaging/linux-install-user.sh" "$OUT/installable-linux/install.sh"
 chmod 755 "$OUT/installable-linux/install.sh"
 
 # The installable artifact is a self-extracting installer with a bundled
 # uninstaller. The portable artifact remains a ZIP because it has no updater,
 # launcher or state and is meant to be run from any directory.
 INSTALLER="$OUT/NonSteamGames-$VERSION-linux-installer.run"
-cat "$HERE/packaging/linux-installer.sh" > "$INSTALLER"
+cat "$HERE/packaging/linux-installer-payload.sh" > "$INSTALLER"
 tar -C "$OUT/installable-linux" -czf - . >> "$INSTALLER"
 chmod 755 "$INSTALLER"
-"$HERE/packaging/portable.sh" "$OUT/portable-app" "$OUT/NonSteamGames-$VERSION-linux-portable.zip"
+"$HERE/packaging/linux-portable.sh" "$OUT/portable-app" "$OUT/NonSteamGames-$VERSION-linux-portable.zip"
 
 echo "version: $VERSION"
 echo "installable layout: $OUT/installable-linux"

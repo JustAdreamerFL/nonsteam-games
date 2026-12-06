@@ -1050,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "launcher"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "nonsteam-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "nonsteam-games"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -2102,7 +2102,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "updater"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
