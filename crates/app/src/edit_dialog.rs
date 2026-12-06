@@ -228,6 +228,16 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     }
 
+    // A fixed 540 px card wastes a maximized window; scale it with the window,
+    // capped near the page's natural height so no blank band appears. Without
+    // the hero preview the page is shorter, so the cap is lower.
+    let edit_cap = if preview_group.is_visible() { 700 } else { 560 };
+    dialog.set_content_height(ui_common::dialog_height_for_window(
+        refs.window.height(),
+        540,
+        edit_cap,
+    ));
+
     dialog.present(Some(&refs.window));
 
     #[cfg(debug_assertions)]
