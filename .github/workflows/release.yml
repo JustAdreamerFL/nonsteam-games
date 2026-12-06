@@ -32,7 +32,7 @@ jobs:
       - name: Install GTK development packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev zip
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext zip
       - name: Build Linux packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -68,6 +68,9 @@ jobs:
             mingw-w64-clang-x86_64-clang
             mingw-w64-clang-x86_64-lld
             gettext
+            diffutils
+            make
+            xz
             zip
       - name: Install Rust with UCRT target
         shell: pwsh
