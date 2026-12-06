@@ -45,6 +45,14 @@ mod imp {
             let tilt_y = self.tilt_y.get();
             let scale = self.scale.get().max(0.1);
 
+            // Clip to the widget bounds before applying the 3D tilt, otherwise
+            // the tilted, enlarged texture spills over neighbouring cards and
+            // over the caption.
+            let bounds = gsk::RoundedRect::from_rect(
+                graphene::Rect::new(0.0, 0.0, width, height),
+                12.0,
+            );
+            snapshot.push_rounded_clip(&bounds);
             snapshot.save();
             snapshot.translate_3d(&graphene::Point3D::new(width / 2.0, height / 2.0, 0.0));
             snapshot.perspective(800.0);
@@ -78,6 +86,7 @@ mod imp {
             }
             snapshot.pop();
             snapshot.restore();
+            snapshot.pop();
         }
     }
 }

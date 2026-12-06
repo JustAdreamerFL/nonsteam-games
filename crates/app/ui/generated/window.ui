@@ -51,7 +51,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <child>
                       <object class="GtkFlowBox" id="flow">
                         <property name="selection-mode">0</property>
-                        <property name="homogeneous">true</property>
+                        <property name="homogeneous">false</property>
                         <property name="column-spacing">12</property>
                         <property name="row-spacing">12</property>
                         <property name="margin-top">18</property>
@@ -61,7 +61,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <property name="min-children-per-line">2</property>
                         <property name="max-children-per-line">6</property>
                         <property name="valign">1</property>
-                        <property name="halign">0</property>
+                        <property name="halign">1</property>
                       </object>
                     </child>
                   </object>

@@ -363,6 +363,9 @@ pub(crate) fn install_css() {
             border: none;
             box-shadow: none;
         }
+        .library-card:hover {
+            box-shadow: 0 4px 14px alpha(black, 0.40);
+        }
         flowboxchild {
             padding: 0;
         }
@@ -467,23 +470,10 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         art_slot.append(&placeholder);
     }
 
-    if let Some(tilt) = tilt_widget {
-        let motion = gtk::EventControllerMotion::new();
-        let tilt_for_motion = tilt.clone();
-        motion.connect_motion(move |_, x, y| {
-            let width = tilt_for_motion.width().max(1) as f64;
-            let height = tilt_for_motion.height().max(1) as f64;
-            let nx = (x / width * 2.0 - 1.0).clamp(-1.0, 1.0) as f32;
-            let ny = (y / height * 2.0 - 1.0).clamp(-1.0, 1.0) as f32;
-            tilt_for_motion.set_tilt(-ny * 6.0, nx * 6.0);
-            tilt_for_motion.set_tilt_scale(1.04);
-        });
-        let tilt_for_leave = tilt.clone();
-        motion.connect_leave(move |_| {
-            tilt_for_leave.set_tilt(0.0, 0.0);
-            tilt_for_leave.set_tilt_scale(1.0);
-        });
-        card.add_controller(motion);
+    if let Some(_tilt) = tilt_widget {
+        // Hover is handled by CSS (shadow only). A 3D tilt either spills into
+        // neighbouring cards or clips the portrait's corners, so the card keeps
+        // its exact 220x330 portrait bounds.
     }
 
     let game_for_click = game.clone();
