@@ -2,6 +2,7 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
+use libadwaita::prelude::*;
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::mpsc;
@@ -112,26 +113,55 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
     overlay.add_toast(adw::Toast::new(text));
 }
 
-/// Content height for a dialog that would otherwise stay at one fixed size:
-/// it grows with the parent window so a large window does not get a small
-/// card, but never drops below `base` or exceeds `cap`.
-pub fn dialog_height_for_window(window_height: i32, base: i32, cap: i32) -> i32 {
-    if window_height <= 0 {
-        return base;
-    }
-    (window_height * 3 / 4).clamp(base, cap)
+/// Height for a dialog that should fit its content: the content's natural
+/// height plus `padding` is the cap, the window is the upper bound, and
+/// `base` keeps small dialogs from shrinking below their design size.
+pub fn dialog_height_for_content(
+    window_height: i32,
+    base: i32,
+    content_natural: i32,
+    padding: i32,
+) -> i32 {
+    let available = if window_height > 0 {
+        window_height - 96
+    } else {
+        base
+    };
+    (content_natural + padding)
+        .max(base)
+        .min(available.max(base))
+}
+
+/// Size a dialog from what its own content needs instead of a fixed number:
+/// measures the content at the dialog's width and applies the dynamic cap.
+pub fn fit_dialog_to_content(dialog: &adw::Dialog, window: &gtk::Window, base: i32, padding: i32) {
+    let width = dialog.content_width();
+    let natural = dialog
+        .child()
+        .map(|child| child.measure(gtk::Orientation::Vertical, width).1)
+        .unwrap_or(0);
+    dialog.set_content_height(dialog_height_for_content(
+        window.height(),
+        base,
+        natural,
+        padding,
+    ));
 }
 
 #[cfg(test)]
 mod tests {
-    use super::dialog_height_for_window;
+    use super::dialog_height_for_content;
 
     #[test]
-    fn dialog_height_grows_with_the_window() {
-        assert_eq!(dialog_height_for_window(0, 540, 860), 540);
-        assert_eq!(dialog_height_for_window(600, 540, 860), 540);
-        assert_eq!(dialog_height_for_window(800, 540, 860), 600);
-        assert_eq!(dialog_height_for_window(1000, 540, 860), 750);
-        assert_eq!(dialog_height_for_window(1400, 540, 860), 860);
+    fn dialog_height_fits_content_within_the_window() {
+        // Content shorter than the base keeps the base.
+        assert_eq!(dialog_height_for_content(0, 540, 300, 24), 540);
+        // Content plus padding wins over the base.
+        assert_eq!(dialog_height_for_content(1150, 540, 690, 24), 714);
+        // A small window bounds the dialog instead of the content.
+        assert_eq!(dialog_height_for_content(600, 540, 690, 24), 540);
+        assert_eq!(dialog_height_for_content(700, 540, 690, 24), 604);
+        // A huge window does not inflate a short dialog.
+        assert_eq!(dialog_height_for_content(2000, 540, 400, 24), 540);
     }
 }
