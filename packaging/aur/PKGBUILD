@@ -1,6 +1,6 @@
 # Maintainer: JustAdreamerFL <slavouli@gmail.com>
 pkgname=nonsteam-games
-pkgver=0.2.1
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Add non-Steam games to your Steam library with artwork"
 arch=('x86_64')
@@ -11,7 +11,7 @@ makedepends=('cargo' 'rust' 'pkgconf')
 # makepkg's LTO flags break ring's prebuilt assembly.
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('e6843cf5ca413d82c668a55a495a676c768d56a3ad67ff4db56a1d639f9cd08f')
+sha256sums=('3c9709266032d934eda98c7e71b014cabd6b3fc9298bb32a80d31b1e8ab16254')
 
 build() {
     cd "$pkgname-$pkgver"
