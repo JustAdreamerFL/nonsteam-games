@@ -230,7 +230,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     // A fixed 540 px card wastes a maximized window, and a guessed cap can
     // clip the last row; size it from the page's own natural height instead.
-    ui_common::fit_dialog_to_content(&dialog, refs.window.upcast_ref(), 540, 24);
+    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 540, 24);
 
     dialog.present(Some(&refs.window));
 
@@ -298,6 +298,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
+    let container_height = refs.window.height();
     let status_for_load = status.clone();
     let game_for_load = game.clone();
     let catalog_for_load = catalog.clone();
@@ -366,6 +367,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 }
                 status.set_label("");
                 apply.set_sensitive(false);
+                ui_common::fit_dialog_to_content(&parent, container_height, 640, 24);
                 #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
                     let parent = parent.clone();
@@ -448,5 +450,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
 
+    ui_common::fit_dialog_to_content(&dialog, container_height, 640, 24);
     dialog.present(Some(&refs.window));
 }

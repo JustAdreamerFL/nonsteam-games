@@ -98,5 +98,6 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
             rebuild_menu(&refs);
         }
     });
+    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 360, 24);
     dialog.present(Some(&refs.window));
 }
