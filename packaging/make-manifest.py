@@ -2,18 +2,26 @@
 """Create a signed-manifest JSON for the GitHub release artifacts.
 
 Usage: make-manifest.py VERSION PUBLIC_KEY ASSET_DIR OUT
-Artifacts are named NonSteamGames-<version>-linux-installer.run,
-NonSteamGames-<version>-linux-portable.zip,
+Artifacts are named NonSteamGames-<version>-linux-<arch>-installer.run,
+NonSteamGames-<version>-linux-<arch>-portable.zip,
 NonSteamGames-<version>-win64-installable.exe and
 NonSteamGames-<version>-win64-portable.zip.
+<arch> is x86_64 or aarch64; a name without it predates arm builds and means
+x86_64.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
+
+PORTABLE_NAME = re.compile(
+    r"^NonSteamGames-(?P<version>[0-9][^-]*)-(?P<platform>linux|win64)"
+    r"(?:-(?P<arch>x86_64|aarch64))?-portable\.zip$"
+)
 
 version, public_key, asset_dir, out = sys.argv[1:5]
 artifacts = []
@@ -23,12 +31,11 @@ for name in sorted(os.listdir(asset_dir)):
     path = os.path.join(asset_dir, name)
     # The updater consumes a payload ZIP, not the user-facing installed ZIP.
     # Portable ZIPs contain the app binary and its runtime at the archive root.
-    if name.endswith("-linux-portable.zip"):
-        os_name, arch = "linux", "x86_64"
-    elif name.endswith("-win64-portable.zip"):
-        os_name, arch = "windows", "x86_64"
-    else:
+    match = PORTABLE_NAME.match(name)
+    if not match:
         continue
+    os_name = "windows" if match.group("platform") == "win64" else "linux"
+    arch = match.group("arch") or "x86_64"
     data = open(path, "rb").read()
     artifacts.append(
         {
