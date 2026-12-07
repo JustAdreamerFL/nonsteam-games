@@ -133,14 +133,37 @@ pub fn dialog_height_for_content(
         .min(available.max(base))
 }
 
-/// Size a dialog from what its own content needs instead of a fixed number:
-/// measures the content at the dialog's width and applies the dynamic cap.
-pub fn fit_dialog_to_content(dialog: &adw::Dialog, container_height: i32, base: i32, padding: i32) {
+/// Natural height the dialog content asks for at the dialog's width.
+pub fn dialog_content_natural(dialog: &adw::Dialog) -> i32 {
     let width = dialog.content_width();
-    let natural = dialog
+    dialog
         .child()
         .map(|child| child.measure(gtk::Orientation::Vertical, width).1)
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+/// Size a dialog from what its own content needs instead of a fixed number:
+/// measures the content at the dialog's width and applies the dynamic cap.
+pub fn fit_dialog_to_content(
+    dialog: &adw::Dialog,
+    container_height: i32,
+    base: i32,
+    padding: i32,
+) {
+    fit_dialog_to_content_reserving(dialog, container_height, base, padding, 0);
+}
+
+/// Like [`fit_dialog_to_content`], but reserves `reserved_height` for content
+/// that arrives later (asynchronously loaded grids), so the dialog opens at
+/// its final size instead of resizing once the data lands.
+pub fn fit_dialog_to_content_reserving(
+    dialog: &adw::Dialog,
+    container_height: i32,
+    base: i32,
+    padding: i32,
+    reserved_height: i32,
+) {
+    let natural = dialog_content_natural(dialog) + reserved_height;
     let height = dialog_height_for_content(container_height, base, natural, padding);
     let current = dialog.content_height();
     if dialog.is_mapped() && (height - current).abs() >= 8 {

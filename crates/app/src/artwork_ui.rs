@@ -148,6 +148,43 @@ pub fn slot_specs() -> &'static [AssetSpec] {
     &ASSET_SPECS
 }
 
+/// Columns used by the artwork slot grids.
+pub const SLOT_COLUMNS: i32 = 3;
+const SLOT_SPACING: i32 = 10;
+
+/// Final height of the slots grid before the artwork catalogue loads. Every
+/// slot card has the same fixed layout, so the grid is just rows of uniform
+/// cards plus spacing; knowing that avoids resizing the dialog later.
+pub fn slots_grid_height(width: i32) -> i32 {
+    let count = slot_specs().len() as i32;
+    let rows = (count + SLOT_COLUMNS - 1) / SLOT_COLUMNS;
+    let card_width = ((width - (SLOT_COLUMNS - 1) * SLOT_SPACING) / SLOT_COLUMNS).max(1);
+    let probe = slot_card(&ArtworkCatalog::default(), &BTreeMap::new(), "portrait", || {});
+    let (_, card_height, _, _) = probe.measure(gtk::Orientation::Vertical, card_width);
+    rows * card_height + (rows - 1) * SLOT_SPACING
+}
+
+fn picker_tile_size(key: &str) -> (i32, i32, i32, i32) {
+    match key {
+        "wide" | "hero" => (300, 220, 284, 150),
+        "portrait" => (180, 300, 153, 225),
+        _ => (220, 210, 204, 140),
+    }
+}
+
+/// Height the picker flow needs for `count` tiles of one artwork type. Tile
+/// sizes are fixed per type, so the row count follows from the width without
+/// waiting for the FlowBox to be allocated.
+pub fn picker_grid_height(key: &str, count: usize, width: i32) -> i32 {
+    const SPACING: i32 = 12;
+    const MARGIN: i32 = 18;
+    let (tile_width, tile_height, _, _) = picker_tile_size(key);
+    let available = (width - 2 * MARGIN).max(tile_width);
+    let columns = ((available + SPACING) / (tile_width + SPACING)).clamp(2, 4);
+    let rows = (count as i32 + columns - 1) / columns;
+    rows * (tile_height + SPACING) + 2 * MARGIN
+}
+
 pub fn slot_label(key: &str) -> String {
     match key {
         "wide" => tr("Library card (wide)"),
@@ -220,6 +257,7 @@ fn load_picture(picture: &gtk::Picture, url: &str) {
 
 pub fn open_picker_dialog(
     parent: &adw::Dialog,
+    container_height: i32,
     key: &str,
     catalog: &ArtworkCatalog,
     current: Option<&str>,
@@ -267,6 +305,14 @@ pub fn open_picker_dialog(
             });
         }
     }
+    // Tile sizes are fixed per artwork type, so the final flow height is
+    // known now even though the FlowBox cannot be measured before allocation.
+    let reserved = if items.is_empty() {
+        0
+    } else {
+        picker_grid_height(key, items.len(), dialog.content_width())
+    };
+    ui_common::fit_dialog_to_content_reserving(&dialog, container_height, 700, 24, reserved);
     dialog.present(Some(parent));
 }
 
@@ -491,11 +537,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::Button {
     let title: gtk::Label = builder.object("title_label").expect("picker title");
     let dims: gtk::Label = builder.object("dims_label").expect("picker dimensions");
 
-    let (tile_width, tile_height, well_width, well_height) = match key {
-        "wide" | "hero" => (300, 220, 284, 150),
-        "portrait" => (180, 300, 153, 225),
-        _ => (220, 210, 204, 140),
-    };
+    let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
     button.set_size_request(tile_width, tile_height);
     well.set_size_request(well_width, well_height);
     picture.set_size_request(well_width, well_height);
