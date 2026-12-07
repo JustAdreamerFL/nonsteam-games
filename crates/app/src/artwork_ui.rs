@@ -64,7 +64,7 @@ fn best_named_match(name: &str, matches: Vec<SgdbGame>) -> Option<SgdbGame> {
         .into_iter()
         .filter(|game| key(&game.name).contains(&wanted))
         .max_by_key(|game| key(&game.name).len())
-        .or_else(|| None)
+        .or(None)
 }
 
 pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkCatalog, String> {
@@ -101,10 +101,10 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
     if sgdb::has_key() {
         let by_steam = sgdb::game_by_steam(store_id);
         let mut game = by_steam.filter(|game| same_game_name(&game.name, name));
-        if game.is_none() {
-            if let Ok(matches) = sgdb::autocomplete(name) {
-                game = best_named_match(name, matches);
-            }
+        if game.is_none()
+            && let Ok(matches) = sgdb::autocomplete(name)
+        {
+            game = best_named_match(name, matches);
         }
         if let Some(game) = game.clone() {
             for (key, kind) in [

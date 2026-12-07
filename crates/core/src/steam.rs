@@ -442,15 +442,14 @@ pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>)
             .get("icon")
             .and_then(VdfValue::as_str)
             .map(str::to_string)
+            && old_icon.contains(&game.appid.to_string())
         {
-            if old_icon.contains(&game.appid.to_string()) {
-                entries[index].1.insert(
-                    "icon".into(),
-                    VdfValue::String(
-                        old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string()),
-                    ),
-                );
-            }
+            entries[index].1.insert(
+                "icon".into(),
+                VdfValue::String(
+                    old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string()),
+                ),
+            );
         }
     }
     if let Err(error) = write_shortcuts(&shortcuts_path, &entries) {
@@ -583,7 +582,7 @@ pub fn list_games(root: &Path, prefer_user: Option<&str>) -> Result<Vec<LibraryG
             ),
         });
     }
-    games.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    games.sort_by_key(|left| left.name.to_lowercase());
     Ok(games)
 }
 

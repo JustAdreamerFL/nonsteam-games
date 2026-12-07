@@ -199,26 +199,25 @@ fn build_ui(app: &adw::Application) {
     }
 
     #[cfg(debug_assertions)]
-    if let Ok(ms) = std::env::var("NONSTEAM_TEST_EXIT_MS") {
-        if let Ok(ms) = ms.parse::<u64>() {
-            let app = app.clone();
-            glib::timeout_add_seconds_local_once((ms / 1000).max(1) as u32, move || {
-                app.quit();
-            });
-        }
+    if let Ok(ms) = std::env::var("NONSTEAM_TEST_EXIT_MS")
+        && let Ok(ms) = ms.parse::<u64>()
+    {
+        let app = app.clone();
+        glib::timeout_add_seconds_local_once((ms / 1000).max(1) as u32, move || {
+            app.quit();
+        });
     }
 
     #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TEST_OPEN_EDIT").is_some() {
-        if let Some(root) = paths::steam_root() {
-            if let Some(game) = steam::list_games(&root, None).unwrap_or_default().first() {
-                let refs = refs.clone();
-                let game = game.clone();
-                glib::timeout_add_seconds_local_once(1, move || {
-                    edit_dialog::open_edit_dialog(&refs, &game);
-                });
-            }
-        }
+    if std::env::var_os("NONSTEAM_TEST_OPEN_EDIT").is_some()
+        && let Some(root) = paths::steam_root()
+        && let Some(game) = steam::list_games(&root, None).unwrap_or_default().first()
+    {
+        let refs = refs.clone();
+        let game = game.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            edit_dialog::open_edit_dialog(&refs, &game);
+        });
     }
 
     #[cfg(debug_assertions)]

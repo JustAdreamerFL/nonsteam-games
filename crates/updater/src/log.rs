@@ -39,7 +39,7 @@ impl CappedLog {
             "{} {:<5} {}\n",
             timestamp(),
             level,
-            message.replace('\n', " ").replace('\r', " ")
+            message.replace(['\n', '\r'], " ")
         );
         let bytes = line.as_bytes();
         let active = self.path();
@@ -61,10 +61,10 @@ impl CappedLog {
         };
         let _ = file.write_all(truncated);
         // Defensive cap if the file was already oversized when we started.
-        if let Ok(meta) = file.metadata() {
-            if meta.len() > MAX_TOTAL {
-                let _ = fs::remove_file(&active);
-            }
+        if let Ok(meta) = file.metadata()
+            && meta.len() > MAX_TOTAL
+        {
+            let _ = fs::remove_file(&active);
         }
     }
 }
@@ -73,10 +73,10 @@ impl Drop for CappedLog {
     fn drop(&mut self) {
         // Keep both files bounded even if an older version left a larger file.
         for path in [self.path(), self.old_path()] {
-            if let Ok(meta) = fs::metadata(&path) {
-                if meta.len() > MAX_FILE {
-                    let _ = fs::remove_file(path);
-                }
+            if let Ok(meta) = fs::metadata(&path)
+                && meta.len() > MAX_FILE
+            {
+                let _ = fs::remove_file(path);
             }
         }
     }

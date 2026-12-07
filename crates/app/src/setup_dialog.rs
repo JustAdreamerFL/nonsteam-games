@@ -71,7 +71,7 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
                 move |valid| {
                     key_row.set_sensitive(true);
                     if valid {
-                        if let Err(error) = sgdb::save_key(&key_row.text().trim()) {
+                        if let Err(error) = sgdb::save_key(key_row.text().trim()) {
                             status_row.set_title(&format!("{}: {error}", tr("Save key")));
                             save.set_sensitive(true);
                             return;

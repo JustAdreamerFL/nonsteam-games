@@ -54,7 +54,12 @@ fn compile_locales(manifest_dir: &Path, out_dir: &Path) {
     // runtime lookup works from `cargo run` and from a packaged build.
     let target_dir = out_dir
         .ancestors()
-        .find(|path| matches!(path.file_name().and_then(|name| name.to_str()), Some("debug" | "release")))
+        .find(|path| {
+            matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some("debug" | "release")
+            )
+        })
         .unwrap_or_else(|| Path::new("."));
     let locale_dir = target_dir.join("share/locale/sk/LC_MESSAGES");
     if let Err(error) = fs::create_dir_all(&locale_dir) {

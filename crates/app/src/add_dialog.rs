@@ -14,6 +14,9 @@ use crate::i18n::tr;
 use crate::ui_common;
 use crate::{UiRefs, library, ui_builder};
 
+type Rebuild = Rc<dyn Fn()>;
+type RebuildHolder = Rc<RefCell<Option<Rebuild>>>;
+
 #[derive(Default, Clone)]
 struct AddState {
     path: Option<PathBuf>,
@@ -285,9 +288,9 @@ fn build_review_page(
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
-    let holder: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let holder: RebuildHolder = Rc::new(RefCell::new(None));
     let container_height = refs.window.height();
-    let rebuild: Rc<dyn Fn()> = {
+    let rebuild: Rebuild = {
         let choices = choices.clone();
         let catalog = catalog.clone();
         let holder = holder.clone();

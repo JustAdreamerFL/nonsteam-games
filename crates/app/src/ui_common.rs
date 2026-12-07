@@ -135,12 +135,7 @@ pub fn dialog_height_for_content(
 
 /// Size a dialog from what its own content needs instead of a fixed number:
 /// measures the content at the dialog's width and applies the dynamic cap.
-pub fn fit_dialog_to_content(
-    dialog: &adw::Dialog,
-    container_height: i32,
-    base: i32,
-    padding: i32,
-) {
+pub fn fit_dialog_to_content(dialog: &adw::Dialog, container_height: i32, base: i32, padding: i32) {
     let width = dialog.content_width();
     let natural = dialog
         .child()

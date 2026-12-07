@@ -48,10 +48,8 @@ mod imp {
             // Clip to the widget bounds before applying the 3D tilt, otherwise
             // the tilted, enlarged texture spills over neighbouring cards and
             // over the caption.
-            let bounds = gsk::RoundedRect::from_rect(
-                graphene::Rect::new(0.0, 0.0, width, height),
-                12.0,
-            );
+            let bounds =
+                gsk::RoundedRect::from_rect(graphene::Rect::new(0.0, 0.0, width, height), 12.0);
             snapshot.push_rounded_clip(&bounds);
             snapshot.save();
             snapshot.translate_3d(&graphene::Point3D::new(width / 2.0, height / 2.0, 0.0));

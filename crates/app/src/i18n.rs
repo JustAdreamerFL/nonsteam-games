@@ -1,4 +1,6 @@
-use gettextrs::{bind_textdomain_codeset, bindtextdomain, gettext, setlocale, textdomain, LocaleCategory};
+use gettextrs::{
+    LocaleCategory, bind_textdomain_codeset, bindtextdomain, gettext, setlocale, textdomain,
+};
 use nonsteam_core::config;
 use std::path::PathBuf;
 
@@ -25,22 +27,22 @@ pub fn init() {
 
 fn resolve_language() -> String {
     for var in ["NONSTEAM_LANG", "SAC_LANG"] {
-        if let Ok(value) = std::env::var(var) {
-            if let Some(code) = normalize(&value) {
-                return code;
-            }
-        }
-    }
-    if let Some(value) = config::read_text("language") {
-        if let Some(code) = normalize(&value) {
+        if let Ok(value) = std::env::var(var)
+            && let Some(code) = normalize(&value)
+        {
             return code;
         }
     }
+    if let Some(value) = config::read_text("language")
+        && let Some(code) = normalize(&value)
+    {
+        return code;
+    }
     for var in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(value) = std::env::var(var) {
-            if let Some(code) = normalize(&value) {
-                return code;
-            }
+        if let Ok(value) = std::env::var(var)
+            && let Some(code) = normalize(&value)
+        {
+            return code;
         }
     }
     "en".to_string()
@@ -61,15 +63,15 @@ fn locale_dir() -> PathBuf {
     }
 
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("share/locale"));
-            if let Some(parent) = dir.parent() {
-                candidates.push(parent.join("share/locale"));
-                // Installed layout: <root>/versions/<v>/nonsteam-games
-                if let Some(grand) = parent.parent() {
-                    candidates.push(grand.join("share/locale"));
-                }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("share/locale"));
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join("share/locale"));
+            // Installed layout: <root>/versions/<v>/nonsteam-games
+            if let Some(grand) = parent.parent() {
+                candidates.push(grand.join("share/locale"));
             }
         }
     }

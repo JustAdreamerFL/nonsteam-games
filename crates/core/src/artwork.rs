@@ -190,13 +190,13 @@ fn client() -> Result<reqwest::blocking::Client> {
 }
 
 fn get_json_query(url: &str, params: &[(&str, String)]) -> Result<Value> {
-    Ok(client()?
+    client()?
         .get(url)
         .query(params)
         .send()?
         .error_for_status()?
         .json()
-        .context("decode JSON response")?)
+        .context("decode JSON response")
 }
 
 pub fn search(term: &str) -> Result<Vec<SearchResult>> {
@@ -302,25 +302,21 @@ fn appdetails_types(appids: &[u64]) -> BTreeMap<u64, String> {
             .and_then(|entry| entry.get("success"))
             .and_then(Value::as_bool)
             == Some(true)
-        {
-            if let Some(kind) = value
+            && let Some(kind) = value
                 .get(appid.to_string())
                 .and_then(|entry| entry.get("data"))
                 .and_then(|data| data.get("type"))
                 .and_then(Value::as_str)
-            {
-                out.insert(appid, kind.to_string());
-            }
+        {
+            out.insert(appid, kind.to_string());
         }
     }
     out
 }
 
 pub fn steam_search(query: &str, limit: usize, games_only: bool) -> Result<Vec<SearchResult>> {
-    if games_only {
-        if let Ok(items) = search_games_raw(query, (limit * 2).max(20)) {
-            return Ok(items.into_iter().take(limit).collect());
-        }
+    if games_only && let Ok(items) = search_games_raw(query, (limit * 2).max(20)) {
+        return Ok(items.into_iter().take(limit).collect());
     }
     let mut items = search(query)?;
     if games_only && !items.is_empty() {
@@ -361,10 +357,10 @@ static LIBRARY_ART_CACHE: LazyLock<Mutex<BTreeMap<u64, BTreeMap<String, String>>
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 pub fn steam_library_art(appid: u64) -> BTreeMap<String, String> {
-    if let Ok(cache) = LIBRARY_ART_CACHE.lock() {
-        if let Some(value) = cache.get(&appid) {
-            return value.clone();
-        }
+    if let Ok(cache) = LIBRARY_ART_CACHE.lock()
+        && let Some(value) = cache.get(&appid)
+    {
+        return value.clone();
     }
     let candidates = [
         (
@@ -624,19 +620,19 @@ fn build_icon(
             };
         }
     }
-    if !wide_url.is_empty() {
-        if let Ok(image) = fetch_image(wide_url) {
-            let square = cover(&image, 256, 256);
-            if save_png(&square, &target).is_ok() {
-                let _ = remove_alternate_formats(&target);
-                return AssetResult {
-                    label: "icon (from wide)".to_string(),
-                    source_url: wide_url.to_string(),
-                    path: Some(target),
-                    error: String::new(),
-                    key: spec.key.to_string(),
-                };
-            }
+    if !wide_url.is_empty()
+        && let Ok(image) = fetch_image(wide_url)
+    {
+        let square = cover(&image, 256, 256);
+        if save_png(&square, &target).is_ok() {
+            let _ = remove_alternate_formats(&target);
+            return AssetResult {
+                label: "icon (from wide)".to_string(),
+                source_url: wide_url.to_string(),
+                path: Some(target),
+                error: String::new(),
+                key: spec.key.to_string(),
+            };
         }
     }
     AssetResult {
@@ -691,6 +687,7 @@ fn source_urls(art: &Artwork, choices: &BTreeMap<String, String>) -> BTreeMap<St
 
 /// Download and prepare the five Steam grid assets. `only` limits the work
 /// and `overwrite=false` leaves existing PNGs untouched.
+#[allow(clippy::too_many_arguments)]
 pub fn build_assets(
     art: &Artwork,
     appid: u32,
@@ -721,10 +718,10 @@ pub fn build_assets(
     let sources = source_urls(&art, choices);
     let mut results = Vec::new();
     for spec in ASSET_SPECS.iter() {
-        if let Some(only) = only {
-            if !only.contains(spec.key) {
-                continue;
-            }
+        if let Some(only) = only
+            && !only.contains(spec.key)
+        {
+            continue;
         }
         let target = out_dir.join(spec.filename(appid));
         if !overwrite && target.is_file() {
@@ -1039,7 +1036,7 @@ pub fn install(grid: &Path, appid: u32, steam_appid: Option<u64>) -> Result<Inst
         steam_appid,
         &BTreeMap::new(),
         None,
-        steam_appid.map(|id| steam_library_art(id)).as_ref(),
+        steam_appid.map(steam_library_art).as_ref(),
         true,
     );
     for result in results {
@@ -1172,8 +1169,10 @@ mod tests {
 
     #[test]
     fn official_icon_url_handles_hash_and_full_url() {
-        let mut art = Artwork::default();
-        art.icon = "abc123".to_string();
+        let mut art = Artwork {
+            icon: "abc123".to_string(),
+            ..Default::default()
+        };
         assert!(official_art_url("icon", &art, 7, None).contains("/7/abc123.jpg"));
         art.icon = "https://cdn.example/icon.png".to_string();
         assert_eq!(official_art_url("icon", &art, 7, None), art.icon);
