@@ -11,11 +11,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - name: Install GTK development packages
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext
-      - name: Test
-        run: cargo test --workspace
+      - name: Quality gate
+        run: ./build.sh check
       - name: Build release binaries
         run: cargo build --release -p nonsteam-games -p launcher -p updater
