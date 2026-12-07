@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::{artwork, sgdb, steam};
+use nonsteam_core::{artwork, live_artwork, sgdb, steam};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -184,14 +184,36 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         ui_common::run_async(
                             move || {
                                 let _ = id;
-                                artwork::ensure_artwork(&game, true)
+                                let messages = artwork::ensure_artwork(&game, true);
+                                let live = if live_artwork::enabled() {
+                                    match live_artwork::apply_game(&game) {
+                                        Ok(applied) if applied > 0 => Some(true),
+                                        Ok(_) => None,
+                                        Err(_) => Some(false),
+                                    }
+                                } else {
+                                    None
+                                };
+                                (messages, live)
                             },
-                            move |messages| {
-                                let text = if messages.is_empty() {
+                            move |(messages, live)| {
+                                let mut text = if messages.is_empty() {
                                     tr("Artwork is ready")
                                 } else {
                                     messages.join("\n")
                                 };
+                                if live == Some(true) {
+                                    text.push('\n');
+                                    text.push_str(&tr("Artwork applied live."));
+                                } else if live == Some(false) {
+                                    text.push('\n');
+                                    text.push_str(&tr(
+                                        "Artwork saved. Live apply failed; restart Steam to see it.",
+                                    ));
+                                } else {
+                                    text.push('\n');
+                                    text.push_str(&tr("Restart Steam to see the artwork."));
+                                }
                                 ui_common::toast(&refs.toast, &text);
                                 dialog.close();
                                 library::refresh(&refs);
@@ -413,7 +435,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let dialog_for_cb = dialog_for_click.clone();
         apply_for_click.set_sensitive(false);
         ui_common::run_async(
-            move || -> Result<(), String> {
+            move || -> Result<String, String> {
                 let root = nonsteam_core::paths::steam_root()
                     .ok_or_else(|| tr("Steam installation not found"))?;
                 let config = nonsteam_core::paths::config_dir(&root, None)
@@ -439,11 +461,20 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 }
                 let icon = grid.join(format!("{}_icon.png", game.appid));
                 let _ = steam::update_shortcut_icon(game.appid, &icon);
-                Ok(())
+                if !live_artwork::enabled() {
+                    return Ok(tr("Artwork is ready. Restart Steam to see it."));
+                }
+                match live_artwork::apply_installed(game.appid, &grid, Some(&only)) {
+                    Ok(applied) if applied > 0 => Ok(tr("Artwork applied live.")),
+                    Ok(_) => Ok(tr("Artwork is ready. Restart Steam to see it.")),
+                    Err(_) => Ok(tr(
+                        "Artwork saved. Live apply failed; restart Steam to see it.",
+                    )),
+                }
             },
             move |result| match result {
-                Ok(()) => {
-                    ui_common::toast(&refs_for_cb.toast, &tr("Artwork is ready"));
+                Ok(message) => {
+                    ui_common::toast(&refs_for_cb.toast, &message);
                     dialog_for_cb.close();
                     library::refresh(&refs_for_cb);
                 }

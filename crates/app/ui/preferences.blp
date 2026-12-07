@@ -20,5 +20,44 @@ Adw.PreferencesDialog preferences_dialog {
         }
       }
     }
+
+    Adw.PreferencesGroup live_group {
+      title: "Live artwork";
+      description: "Apply artwork without restarting Steam. This uses Steam's internal CEF debugging port.";
+
+      Adw.SwitchRow live_row {
+        title: "Use CEF live apply";
+        subtitle: "Off by default. Steam must be restarted after changing this.";
+      }
+
+      Adw.ActionRow live_status {
+        title: "Status";
+        subtitle: "Loading...";
+      }
+    }
+
+    Adw.PreferencesGroup warning_group {
+      title: "Read before enabling";
+
+      Adw.ActionRow warning_local {
+        title: "Local process access";
+        subtitle: "While enabled, another program running as you can control Steam and read your session.";
+      }
+
+      Adw.ActionRow warning_restart {
+        title: "Restart required";
+        subtitle: "Steam must be restarted after enabling or disabling this option.";
+      }
+
+      Adw.ActionRow warning_unofficial {
+        title: "Not an official API";
+        subtitle: "Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart.";
+      }
+
+      Adw.ActionRow warning_shared {
+        title: "Shared computers";
+        subtitle: "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.";
+      }
+    }
   }
 }
