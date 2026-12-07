@@ -92,7 +92,8 @@ set GDK_PIXBUF_MODULE_FILE=%DIR%\lib\gdk-pixbuf-2.0\2.10.0\loaders.cache
 start "" "%DIR%nonsteam-games.exe" %*
 CMD
 
-(cd "$OUT/win-installable" && zip -qr "../NonSteamGames-$VERSION-win64-installable.zip" .)
+# The installable tree is packed by Inno Setup; only the portable layout is a
+# ZIP here.
 (cd "$OUT/win-portable" && zip -qr "../NonSteamGames-$VERSION-win64-portable.zip" .)
 if [ "${KEEP_WIN_STAGING:-0}" != "1" ]; then
   rm -rf "$OUT/win-installable" "$OUT/win-portable"

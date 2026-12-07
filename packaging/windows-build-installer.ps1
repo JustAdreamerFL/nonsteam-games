@@ -1,28 +1,52 @@
 param(
-  [Parameter(Mandatory=$true)][string]$Version,
-  [Parameter(Mandatory=$true)][string]$StagingDir,
-  [Parameter(Mandatory=$true)][string]$OutDir,
-  [string]$WorkDir = 'C:\runner',
-  [string]$Iscc = 'C:\Program Files\Inno Setup 7\ISCC.exe'
+  [Parameter(Mandatory = $true)][string]$Version,
+  [Parameter(Mandatory = $true)][string]$StagingDir,
+  [Parameter(Mandatory = $true)][string]$OutDir,
+  [string]$Iscc = '',
+  [switch]$Sign
 )
 
 $ErrorActionPreference = 'Stop'
-$app = Join-Path $StagingDir "versions\$Version\nonsteam-games.exe"
-$files = @(
-  (Join-Path $StagingDir 'launcher.exe'),
-  (Join-Path $StagingDir 'updater.exe'),
-  $app,
-  (Join-Path (Split-Path $StagingDir -Parent) 'win-portable\nonsteam-games.exe')
-) | Where-Object { Test-Path $_ }
+$scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-& (Join-Path $WorkDir 'windows-sign.ps1') -Files $files
+$StagingDir = (Resolve-Path $StagingDir).Path
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
 
+if (-not (Test-Path (Join-Path $StagingDir "versions\$Version\nonsteam-games.exe"))) {
+  throw "staging tree has no versions\$Version\nonsteam-games.exe: $StagingDir"
+}
+
+if (-not $Iscc) {
+  $candidates = @(
+    (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+    (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+  )
+  $Iscc = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $Iscc -or -not (Test-Path $Iscc)) {
+  throw 'ISCC.exe not found. Install Inno Setup 6/7 or pass -Iscc.'
+}
+
+$iss = Join-Path $scriptRoot 'windows-installer.iss'
 & $Iscc "/DMyAppVersion=$Version" `
   "/DStagingDir=$StagingDir" `
   "/DInstallerOutputDir=$OutDir" `
-  (Join-Path $WorkDir 'windows-installer.iss')
+  $iss
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 
 $installer = Join-Path $OutDir "NonSteamGames-$Version-win64-installable.exe"
-& (Join-Path $WorkDir 'windows-sign.ps1') -Files @($installer)
+if (-not (Test-Path $installer)) {
+  throw "ISCC did not produce $installer"
+}
+
+if ($Sign) {
+  $signScript = Join-Path $scriptRoot 'windows-sign.ps1'
+  if (Test-Path $signScript) {
+    & $signScript -Files @($installer) -WorkDir $OutDir
+  }
+}
+
 Write-Output $installer
