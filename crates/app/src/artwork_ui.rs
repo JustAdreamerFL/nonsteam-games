@@ -159,7 +159,12 @@ pub fn slots_grid_height(width: i32) -> i32 {
     let count = slot_specs().len() as i32;
     let rows = (count + SLOT_COLUMNS - 1) / SLOT_COLUMNS;
     let card_width = ((width - (SLOT_COLUMNS - 1) * SLOT_SPACING) / SLOT_COLUMNS).max(1);
-    let probe = slot_card(&ArtworkCatalog::default(), &BTreeMap::new(), "portrait", || {});
+    let probe = slot_card(
+        &ArtworkCatalog::default(),
+        &BTreeMap::new(),
+        "portrait",
+        || {},
+    );
     let (_, card_height, _, _) = probe.measure(gtk::Orientation::Vertical, card_width);
     rows * card_height + (rows - 1) * SLOT_SPACING
 }
