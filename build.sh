@@ -114,6 +114,9 @@ case "$command" in
     install)
         version=$(version_arg "${2:-}")
         package_linux "$version"
+        pkill -x launcher 2>/dev/null || true
+        pkill -x nonsteam-games 2>/dev/null || true
+        sleep 1
         NONSTEAM_INSTALLER_GUI=0 \
             "$ROOT/dist/NonSteamGames-$version-linux-installer.run" --yes
         ;;
