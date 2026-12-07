@@ -114,16 +114,17 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
 }
 
 /// Height for a dialog that should fit its content: the content's natural
-/// height plus `padding` is the cap, the window is the upper bound, and
-/// `base` keeps small dialogs from shrinking below their design size.
+/// height plus `padding` is the cap, the container (window or parent dialog)
+/// is the upper bound, and `base` keeps small dialogs from shrinking below
+/// their design size.
 pub fn dialog_height_for_content(
-    window_height: i32,
+    container_height: i32,
     base: i32,
     content_natural: i32,
     padding: i32,
 ) -> i32 {
-    let available = if window_height > 0 {
-        window_height - 96
+    let available = if container_height > 0 {
+        container_height - 96
     } else {
         base
     };
@@ -134,18 +135,19 @@ pub fn dialog_height_for_content(
 
 /// Size a dialog from what its own content needs instead of a fixed number:
 /// measures the content at the dialog's width and applies the dynamic cap.
-pub fn fit_dialog_to_content(dialog: &adw::Dialog, window: &gtk::Window, base: i32, padding: i32) {
+pub fn fit_dialog_to_content(
+    dialog: &adw::Dialog,
+    container_height: i32,
+    base: i32,
+    padding: i32,
+) {
     let width = dialog.content_width();
     let natural = dialog
         .child()
         .map(|child| child.measure(gtk::Orientation::Vertical, width).1)
         .unwrap_or(0);
-    dialog.set_content_height(dialog_height_for_content(
-        window.height(),
-        base,
-        natural,
-        padding,
-    ));
+    let height = dialog_height_for_content(container_height, base, natural, padding);
+    dialog.set_content_height(height);
 }
 
 #[cfg(test)]

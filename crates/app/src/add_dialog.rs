@@ -250,6 +250,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     }
 
+    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 560, 24);
     dialog.present(Some(&refs.window));
 }
 
@@ -285,6 +286,7 @@ fn build_review_page(
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let holder: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let container_height = refs.window.height();
     let rebuild: Rc<dyn Fn()> = {
         let choices = choices.clone();
         let catalog = catalog.clone();
@@ -334,6 +336,7 @@ fn build_review_page(
                 });
                 slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
             }
+            ui_common::fit_dialog_to_content(&parent, container_height, 560, 24);
         })
     };
     *holder.borrow_mut() = Some(rebuild.clone());

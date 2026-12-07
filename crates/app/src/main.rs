@@ -319,7 +319,6 @@ fn show_shortcuts(refs: &UiRefs) {
 
     dialog.set_title(&tr("Keyboard Shortcuts"));
     dialog.set_content_width(560);
-    dialog.set_content_height(820);
     general.set_title(&tr("General"));
     artwork.set_title(&tr("Artwork"));
 
@@ -339,6 +338,7 @@ fn show_shortcuts(refs: &UiRefs) {
     ] {
         shortcut_row(&artwork, &title, accel);
     }
+    ui_common::fit_dialog_to_content(dialog.upcast_ref(), refs.window.height(), 560, 24);
     dialog.present(Some(&refs.window));
 }
 
