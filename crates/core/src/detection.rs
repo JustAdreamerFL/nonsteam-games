@@ -356,14 +356,13 @@ fn steam_common_root(folder: &Path) -> Option<PathBuf> {
                 .as_os_str()
                 .to_string_lossy()
                 .eq_ignore_ascii_case("common")
+            && components.get(index + 2).is_some()
         {
-            if components.get(index + 2).is_some() {
-                let mut root = PathBuf::new();
-                for item in &components[..=index + 2] {
-                    root.push(item.as_os_str());
-                }
-                return Some(root);
+            let mut root = PathBuf::new();
+            for item in &components[..=index + 2] {
+                root.push(item.as_os_str());
             }
+            return Some(root);
         }
     }
     None
@@ -387,10 +386,7 @@ pub fn find_game_root(exe_path: &Path) -> PathBuf {
         }
         folder = parent.to_path_buf();
     }
-    loop {
-        let Some(parent) = folder.parent() else {
-            break;
-        };
+    while let Some(parent) = folder.parent() {
         if parent == folder {
             break;
         }
@@ -417,8 +413,7 @@ pub fn find_game_root(exe_path: &Path) -> PathBuf {
 
 fn clean_name(value: &str) -> String {
     value
-        .replace('_', " ")
-        .replace('-', " ")
+        .replace(['_', '-'], " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

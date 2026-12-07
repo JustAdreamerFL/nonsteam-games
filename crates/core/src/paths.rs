@@ -91,12 +91,12 @@ fn login_user(root: &Path) -> Option<String> {
                 last = Some(token.to_owned());
             }
         }
-        if let Some(steam_id) = last {
-            if let Ok(full) = steam_id.parse::<u64>() {
-                let account = (full & 0xFFFF_FFFF).to_string();
-                if root.join("userdata").join(&account).join("config").is_dir() {
-                    return Some(account);
-                }
+        if let Some(steam_id) = last
+            && let Ok(full) = steam_id.parse::<u64>()
+        {
+            let account = (full & 0xFFFF_FFFF).to_string();
+            if root.join("userdata").join(&account).join("config").is_dir() {
+                return Some(account);
             }
         }
     }

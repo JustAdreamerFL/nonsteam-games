@@ -217,12 +217,12 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         ui_common::run_async(
             move || steam::store_appid_for(&game),
             move |resolved| {
-                if let Some(id) = resolved {
-                    if store_row.text().trim().is_empty() {
-                        store_row.set_text(&id.to_string());
-                        *saved_id.borrow_mut() = Some(id);
-                        update_save();
-                    }
+                if let Some(id) = resolved
+                    && store_row.text().trim().is_empty()
+                {
+                    store_row.set_text(&id.to_string());
+                    *saved_id.borrow_mut() = Some(id);
+                    update_save();
                 }
             },
         );

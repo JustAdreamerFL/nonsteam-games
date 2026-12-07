@@ -46,16 +46,16 @@ pub fn key_path() -> PathBuf {
 }
 
 pub fn api_key() -> String {
-    if let Ok(value) = std::env::var("SGDB_API_KEY") {
-        if !value.trim().is_empty() {
-            return value.trim().to_string();
-        }
+    if let Ok(value) = std::env::var("SGDB_API_KEY")
+        && !value.trim().is_empty()
+    {
+        return value.trim().to_string();
     }
     for path in config::config_read_candidates("sgdb-key") {
-        if let Ok(value) = std::fs::read_to_string(path) {
-            if !value.trim().is_empty() {
-                return value.trim().to_string();
-            }
+        if let Ok(value) = std::fs::read_to_string(path)
+            && !value.trim().is_empty()
+        {
+            return value.trim().to_string();
         }
     }
     let legacy = config::home()

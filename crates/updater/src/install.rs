@@ -200,10 +200,11 @@ impl InstallLayout {
         write_current(&self.root, &pending.version)?;
         // No crash downgrade: the old version is no longer kept.
         let old = self.versions_dir().join(&current);
-        if old != target && old.exists() {
-            if let Err(error) = crate::platform::remove_version(&old) {
-                log.write("WARN", &format!("old version cleanup failed: {error:#}"));
-            }
+        if old != target
+            && old.exists()
+            && let Err(error) = crate::platform::remove_version(&old)
+        {
+            log.write("WARN", &format!("old version cleanup failed: {error:#}"));
         }
         remove_pending(self)?;
         let _ = fs::remove_dir_all(self.staging_dir());
