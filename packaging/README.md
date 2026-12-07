@@ -10,7 +10,7 @@ are the individual steps it calls and are grouped by prefix.
 | Run the app from source | `./build.sh dev` |
 | Run all Rust tests | `./build.sh test` |
 | Regenerate the committed Blueprint `.ui` files | `./build.sh ui` |
-| Build the Linux portable ZIP and `.run` installer | `./build.sh linux [version]` |
+| Build the Linux portable ZIP and `.run` installer for the current architecture | `./build.sh linux [version]` |
 | Build the Windows staged tree and portable ZIP | `packaging/windows-build-packages.sh <version> dist` (MSYS2) |
 | Build the Windows EXE installer from the staged tree | `packaging/windows-build-installer.ps1 -Version <version> -StagingDir dist/win-installable -OutDir dist` (PowerShell) |
 
@@ -36,6 +36,12 @@ are the individual steps it calls and are grouped by prefix.
 ## Conventions
 
 - Linux scripts use the `linux-` prefix, Windows scripts use `windows-`.
+- Linux artifacts carry the target architecture in the name, for example
+  `NonSteamGames-0.3.4-linux-x86_64-installer.run` and
+  `NonSteamGames-0.3.4-linux-aarch64-portable.zip`. The build script reads
+  `uname -m` (override with `ARCH=`) and refuses anything but `x86_64` and
+  `aarch64`. There is no cross compilation: run it on the target, and the
+  release workflow does this on `ubuntu-24.04` and `ubuntu-24.04-arm`.
 - Build entry points live at the top of `packaging/`; helpers live next to them.
 - The release workflow calls `packaging/linux-build.sh`,
   `packaging/windows-build-packages.sh` and

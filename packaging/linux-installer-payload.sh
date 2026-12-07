@@ -262,6 +262,13 @@ main() {
     [ -x "$tmp/payload/updater" ] || die "installer payload has no updater"
     [ -x "$tmp/payload/versions/$version/nonsteam-games" ] ||
         die "installer payload has no application binary"
+
+    local payload_arch machine
+    payload_arch=$(cat "$tmp/payload/.arch" 2>/dev/null || true)
+    machine=$(uname -m)
+    if [ -n "$payload_arch" ] && [ "$payload_arch" != "$machine" ]; then
+        die "this installer is built for $payload_arch, but this machine is $machine. Download the $machine installer from the release page instead."
+    fi
     progress 25 "Checking installation..."
 
     local existing_kind="none"

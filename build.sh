@@ -118,7 +118,7 @@ case "$command" in
         pkill -x nonsteam-games 2>/dev/null || true
         sleep 1
         NONSTEAM_INSTALLER_GUI=0 \
-            "$ROOT/dist/NonSteamGames-$version-linux-installer.run" --yes
+            "$ROOT/dist/NonSteamGames-$version-linux-$(uname -m)-installer.run" --yes
         ;;
     clean)
         cd "$ROOT"
