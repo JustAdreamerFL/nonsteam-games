@@ -3,8 +3,8 @@
   "app": "nonsteam-games",
   "channel": "stable",
   "version": "0.3.4",
-  "released_at": "2026-12-07T12:49:41+00:00",
-  "expires": "2027-04-06T12:49:41+00:00",
+  "released_at": "2026-12-07T12:51:34+00:00",
+  "expires": "2027-04-06T12:51:34+00:00",
   "artifacts": [
     {
       "os": "linux",
@@ -19,9 +19,9 @@
       "os": "linux",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.4/NonSteamGames-0.3.4-linux-portable.zip",
-      "size": 2748786,
-      "sha256": "94f45f9752526f3df79d236658055761c9a356a7e5d61eb84bff4781afa56781",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.4/NonSteamGames-0.3.4-linux-x86_64-portable.zip",
+      "size": 2748885,
+      "sha256": "0a69325f142e9dd1aa428ec9bdedfe3e4c4140ade4f2d734a31658d4916cac53",
       "format": "zip"
     },
     {
