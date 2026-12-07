@@ -15,7 +15,7 @@ AppVersion={#MyAppVersion}
 AppVerName=nonsteam games {#MyAppVersion}
 AppPublisher=nonsteam games
 ; FOLDERID_UserProgramFiles default path is %LOCALAPPDATA%\Programs.
-DefaultDirName={localappdata}\Programs\nonsteam-games
+DefaultDirName={localappdata}\Programs\nonsteam games
 DefaultGroupName=nonsteam games
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -45,11 +45,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\nonsteam games"; Filename: "{app}\launcher.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\nonsteam games"; Filename: "{app}\launcher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\nonsteam games"; Filename: "{app}\launcher.exe"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"
+Name: "{autodesktop}\nonsteam games"; Filename: "{app}\launcher.exe"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\launcher.exe"; Description: "{cm:LaunchProgram,nonsteam games}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\launcher.exe"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; Description: "{cm:LaunchProgram,nonsteam games}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\versions"

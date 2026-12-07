@@ -78,6 +78,9 @@ jobs:
           Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-gnu/rustup-init.exe -OutFile rustup-init.exe
           ./rustup-init.exe -y --default-host x86_64-pc-windows-gnu --default-toolchain stable --profile minimal
           & "$env:USERPROFILE\.cargo\bin\rustup.exe" target add x86_64-pc-windows-gnullvm
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
       - name: Build Windows packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -99,6 +102,11 @@ jobs:
         shell: pwsh
         run: |
           ./packaging/windows-build-msi.ps1 -Version "${{ steps.version.outputs.value }}" `
+            -StagingDir 'dist/win-installable' -OutDir 'dist'
+      - name: Build EXE installer (Inno Setup)
+        shell: pwsh
+        run: |
+          ./packaging/windows-build-installer.ps1 -Version "${{ steps.version.outputs.value }}" `
             -StagingDir 'dist/win-installable' -OutDir 'dist'
       - uses: actions/upload-artifact@v4
         with:
