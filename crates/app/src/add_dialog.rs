@@ -330,6 +330,7 @@ fn build_review_page(
                         });
                         artwork_ui::open_picker_dialog(
                             &parent,
+                            container_height,
                             &key,
                             &catalog,
                             current.as_deref(),
@@ -388,6 +389,7 @@ fn build_review_page(
                     let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
                     artwork_ui::open_picker_dialog(
                         &parent,
+                        container_height,
                         "portrait",
                         &catalog_value,
                         None,

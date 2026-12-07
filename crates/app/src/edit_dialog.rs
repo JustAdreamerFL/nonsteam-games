@@ -356,6 +356,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                             };
                             artwork_ui::open_picker_dialog(
                                 &parent,
+                                container_height,
                                 &key,
                                 &catalog,
                                 current.as_deref(),
@@ -376,6 +377,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
                         artwork_ui::open_picker_dialog(
                             &parent,
+                            container_height,
                             "portrait",
                             &catalog_value,
                             None,
@@ -450,6 +452,15 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
 
-    ui_common::fit_dialog_to_content(&dialog, container_height, 640, 24);
+    // The grid's final size is known before the catalogue loads (fixed slot
+    // count, uniform cards), so reserve it now and avoid any resize later.
+    let grid_width = dialog.content_width() - 48;
+    ui_common::fit_dialog_to_content_reserving(
+        &dialog,
+        container_height,
+        640,
+        24,
+        artwork_ui::slots_grid_height(grid_width),
+    );
     dialog.present(Some(&refs.window));
 }
