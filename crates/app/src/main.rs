@@ -5,7 +5,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 #[cfg(debug_assertions)]
 use nonsteam_core::paths;
-use nonsteam_core::{sgdb, steam};
+use nonsteam_core::{live_artwork, sgdb, steam};
 
 use std::rc::Rc;
 
@@ -524,12 +524,40 @@ pub(crate) fn refresh_artwork(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let refs = refs.clone();
     let game = game.clone();
     ui_common::run_async(
-        move || nonsteam_core::artwork::ensure_artwork(&game, true),
-        move |messages| {
-            let text = if messages.is_empty() {
-                tr("Official artwork refreshed")
+        move || {
+            let messages = nonsteam_core::artwork::ensure_artwork(&game, true);
+            let live = if live_artwork::enabled() {
+                match live_artwork::apply_game(&game) {
+                    Ok(applied) if applied > 0 => Some(true),
+                    Ok(_) => None,
+                    Err(_) => Some(false),
+                }
             } else {
-                messages.join(", ")
+                None
+            };
+            (messages, live)
+        },
+        move |(messages, live)| {
+            let text = if messages.is_empty() {
+                match live {
+                    Some(true) => tr("Official artwork refreshed live"),
+                    Some(false) => {
+                        tr("Official artwork refreshed. Live apply failed; restart Steam.")
+                    }
+                    None => tr("Official artwork refreshed"),
+                }
+            } else {
+                let mut text = messages.join(", ");
+                if live == Some(true) {
+                    text.push(',');
+                    text.push(' ');
+                    text.push_str(&tr("applied live"));
+                } else if live == Some(false) {
+                    text.push(',');
+                    text.push(' ');
+                    text.push_str(&tr("restart Steam to apply"));
+                }
+                text
             };
             ui_common::toast(&refs.toast, &text);
             library::refresh(&refs);
