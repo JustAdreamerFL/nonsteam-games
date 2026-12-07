@@ -25,6 +25,7 @@ PORTABLE_NAME = re.compile(
 
 version, public_key, asset_dir, out = sys.argv[1:5]
 artifacts = []
+seen = {}
 for name in sorted(os.listdir(asset_dir)):
     if not name.startswith("NonSteamGames-"):
         continue
@@ -37,17 +38,30 @@ for name in sorted(os.listdir(asset_dir)):
     os_name = "windows" if match.group("platform") == "win64" else "linux"
     arch = match.group("arch") or "x86_64"
     data = open(path, "rb").read()
-    artifacts.append(
-        {
-            "os": os_name,
-            "arch": arch,
-            "kind": "full",
-            "url": f"https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v{version}/{name}",
-            "size": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "format": "zip",
-        }
-    )
+    entry = {
+        "os": os_name,
+        "arch": arch,
+        "kind": "full",
+        "url": f"https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v{version}/{name}",
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "format": "zip",
+    }
+    # One artifact per platform and architecture. A name with an explicit arch
+    # wins over a legacy name that predates the suffix, so a release can carry
+    # both spellings while the feed points at the current one.
+    key = (os_name, arch)
+    explicit = match.group("arch") is not None
+    if key in seen:
+        index, was_explicit = seen[key]
+        if explicit == was_explicit:
+            raise SystemExit(f"duplicate artifacts for {os_name}/{arch}")
+        if explicit:
+            artifacts[index] = entry
+            seen[key] = (index, True)
+        continue
+    seen[key] = (len(artifacts), explicit)
+    artifacts.append(entry)
 if not artifacts:
     raise SystemExit("no release artifacts found")
 manifest = {
