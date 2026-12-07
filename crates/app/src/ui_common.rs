@@ -142,7 +142,31 @@ pub fn fit_dialog_to_content(dialog: &adw::Dialog, container_height: i32, base: 
         .map(|child| child.measure(gtk::Orientation::Vertical, width).1)
         .unwrap_or(0);
     let height = dialog_height_for_content(container_height, base, natural, padding);
-    dialog.set_content_height(height);
+    let current = dialog.content_height();
+    if dialog.is_mapped() && (height - current).abs() >= 8 {
+        animate_dialog_height(dialog, current, height);
+    } else {
+        dialog.set_content_height(height);
+    }
+}
+
+/// Ease a presented dialog to its new height instead of snapping when the
+/// content arrives asynchronously (artwork grids, review pages).
+fn animate_dialog_height(dialog: &adw::Dialog, from: i32, to: i32) {
+    const STEPS: u32 = 10;
+    let dialog = dialog.clone();
+    let mut step = 0u32;
+    glib::timeout_add_local(Duration::from_millis(16), move || {
+        step += 1;
+        let t = step as f64 / STEPS as f64;
+        let eased = 1.0 - (1.0 - t).powi(3);
+        dialog.set_content_height((from as f64 + (to - from) as f64 * eased).round() as i32);
+        if step >= STEPS {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
 }
 
 #[cfg(test)]
