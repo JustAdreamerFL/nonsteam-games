@@ -75,7 +75,14 @@ pub fn restart_steam() -> Result<()> {
     };
 
     let _ = Command::new(&executable).arg("-shutdown").status();
-    thread::sleep(Duration::from_millis(1500));
+    // Steam can take a few seconds to close cleanly. Do not start a second
+    // client while the old one is still running.
+    for _ in 0..40 {
+        if !paths::steam_running() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
     Command::new(&executable)
         .spawn()
         .context("start Steam again")?;
