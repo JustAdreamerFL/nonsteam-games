@@ -31,46 +31,59 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwPreferencesGroup" id="live_group">
             <property name="title">Live artwork</property>
-            <property name="description">Apply artwork without restarting Steam. This uses Steam's internal CEF debugging port.</property>
+            <property name="description">Optional. Apply artwork without restarting Steam.</property>
             <child>
-              <object class="AdwSwitchRow" id="live_row">
+              <object class="AdwExpanderRow" id="live_expander">
                 <property name="title">Use CEF live apply</property>
-                <property name="subtitle">Off by default. Steam must be restarted after changing this.</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow" id="live_status">
-                <property name="title">Status</property>
-                <property name="subtitle">Loading...</property>
-              </object>
-            </child>
-          </object>
-        </child>
-        <child>
-          <object class="AdwPreferencesGroup" id="warning_group">
-            <property name="title">Read before enabling</property>
-            <child>
-              <object class="AdwActionRow" id="warning_local">
-                <property name="title">Local process access</property>
-                <property name="subtitle">While enabled, another program running as you can control Steam and read your session.</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow" id="warning_restart">
-                <property name="title">Restart required</property>
-                <property name="subtitle">Steam must be restarted after enabling or disabling this option.</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow" id="warning_unofficial">
-                <property name="title">Not an official API</property>
-                <property name="subtitle">Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart.</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow" id="warning_shared">
-                <property name="title">Shared computers</property>
-                <property name="subtitle">Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.</property>
+                <property name="subtitle">Expand to read the security warnings before enabling.</property>
+                <child>
+                  <object class="AdwActionRow" id="warning_local">
+                    <property name="title">Local process access</property>
+                    <property name="subtitle">While enabled, another program running as you can control Steam and read your session.</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="warning_restart">
+                    <property name="title">Restart required</property>
+                    <property name="subtitle">Steam must be restarted after enabling or disabling this option.</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="warning_unofficial">
+                    <property name="title">Not an official API</property>
+                    <property name="subtitle">Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart.</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="warning_shared">
+                    <property name="title">Shared computers</property>
+                    <property name="subtitle">Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="live_status">
+                    <property name="title">Status</property>
+                    <property name="subtitle">Loading...</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSwitchRow" id="live_row">
+                    <property name="title">Enable live artwork</property>
+                    <property name="subtitle">Steam must be restarted after changing this.</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="restart_row">
+                    <property name="title">Restart Steam</property>
+                    <property name="subtitle">Closes running games. Use this after changing the setting above.</property>
+                    <child type="suffix">
+                      <object class="GtkButton" id="restart_button">
+                        <property name="label">Restart Steam</property>
+                        <property name="valign">3</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

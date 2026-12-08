@@ -1,3 +1,4 @@
+use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -18,10 +19,11 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     let key_row: adw::ActionRow = builder.object("key_row").expect("key row");
     let setup: gtk::Button = builder.object("setup_button").expect("setup button");
     let live_group: adw::PreferencesGroup = builder.object("live_group").expect("live group");
+    let live_expander: adw::ExpanderRow = builder.object("live_expander").expect("live expander");
     let live_row: adw::SwitchRow = builder.object("live_row").expect("live row");
     let live_status: adw::ActionRow = builder.object("live_status").expect("live status");
-    let warning_group: adw::PreferencesGroup =
-        builder.object("warning_group").expect("warning group");
+    let restart_row: adw::ActionRow = builder.object("restart_row").expect("restart row");
+    let restart_button: gtk::Button = builder.object("restart_button").expect("restart button");
     let warning_local: adw::ActionRow = builder.object("warning_local").expect("warning local");
     let warning_restart: adw::ActionRow =
         builder.object("warning_restart").expect("warning restart");
@@ -46,15 +48,19 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
 
     live_group.set_title(&tr("Live artwork"));
     live_group.set_description(Some(&tr(
-        "Apply artwork without restarting Steam. This uses Steam's internal CEF debugging port.",
+        "Optional. Apply artwork without restarting Steam.",
     )));
-    live_row.set_title(&tr("Use CEF live apply"));
-    live_row.set_subtitle(&tr(
-        "Off by default. Steam must be restarted after changing this.",
-    ));
+    live_row.set_title(&tr("Enable live artwork"));
+    live_row.set_subtitle(&tr("Steam must be restarted after changing this."));
     live_status.set_title(&tr("Status"));
 
-    warning_group.set_title(&tr("Read before enabling"));
+    live_expander.set_title(&tr("Use CEF live apply"));
+    live_expander.set_subtitle(&tr("Expand to read the security warnings before enabling."));
+    restart_row.set_title(&tr("Restart Steam"));
+    restart_row.set_subtitle(&tr(
+        "Closes running games. Use this after changing the setting above.",
+    ));
+    restart_button.set_label(&tr("Restart Steam"));
     warning_local.set_title(&tr("Local process access"));
     warning_local.set_subtitle(&tr(
         "While enabled, another program running as you can control Steam and read your session.",
@@ -74,6 +80,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
 
     let enabled = live_artwork::enabled();
     live_row.set_active(enabled);
+    live_expander.set_expanded(enabled);
     update_live_status(&live_status, enabled);
 
     let updating = Rc::new(Cell::new(false));
@@ -157,6 +164,58 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             }
         });
         alert.present(Some(&dialog));
+    });
+
+    restart_button.connect_clicked({
+        let refs = refs.clone();
+        let restart_button = restart_button.clone();
+        let live_status = live_status.clone();
+        let dialog = dialog.clone();
+        move |_| {
+            let alert = adw::AlertDialog::builder()
+                .heading(tr("Restart Steam?"))
+                .body(tr(
+                    "Steam will close running games and start again. Use this only when no game is running.",
+                ))
+                .build();
+            alert.add_response("cancel", &tr("Cancel"));
+            alert.add_response("restart", &tr("Restart"));
+            alert.set_response_appearance("restart", adw::ResponseAppearance::Suggested);
+            alert.set_default_response(Some("cancel"));
+            alert.set_close_response("cancel");
+
+            let refs = refs.clone();
+            let restart_button = restart_button.clone();
+            let live_status = live_status.clone();
+            alert.connect_response(None, move |_, response| {
+                if response != "restart" {
+                    return;
+                }
+                restart_button.set_sensitive(false);
+                let refs = refs.clone();
+                let restart_button = restart_button.clone();
+                let live_status = live_status.clone();
+                ui_common::run_async(
+                    live_artwork::restart_steam,
+                    move |result| {
+                        match result {
+                            Ok(()) => {
+                                ui_common::toast(&refs.toast, &tr("Steam is restarting"));
+                                glib::timeout_add_seconds_local_once(5, move || {
+                                    update_live_status(&live_status, live_artwork::enabled());
+                                    restart_button.set_sensitive(true);
+                                });
+                            }
+                            Err(error) => {
+                                ui_common::toast(&refs.toast, &error.to_string());
+                                restart_button.set_sensitive(true);
+                            }
+                        }
+                    },
+                );
+            });
+            alert.present(Some(&dialog));
+        }
     });
 
     setup.connect_clicked({

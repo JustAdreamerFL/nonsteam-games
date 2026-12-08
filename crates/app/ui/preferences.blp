@@ -23,40 +23,52 @@ Adw.PreferencesDialog preferences_dialog {
 
     Adw.PreferencesGroup live_group {
       title: "Live artwork";
-      description: "Apply artwork without restarting Steam. This uses Steam's internal CEF debugging port.";
+      description: "Optional. Apply artwork without restarting Steam.";
 
-      Adw.SwitchRow live_row {
+      Adw.ExpanderRow live_expander {
         title: "Use CEF live apply";
-        subtitle: "Off by default. Steam must be restarted after changing this.";
-      }
+        subtitle: "Expand to read the security warnings before enabling.";
 
-      Adw.ActionRow live_status {
-        title: "Status";
-        subtitle: "Loading...";
-      }
-    }
+        Adw.ActionRow warning_local {
+          title: "Local process access";
+          subtitle: "While enabled, another program running as you can control Steam and read your session.";
+        }
 
-    Adw.PreferencesGroup warning_group {
-      title: "Read before enabling";
+        Adw.ActionRow warning_restart {
+          title: "Restart required";
+          subtitle: "Steam must be restarted after enabling or disabling this option.";
+        }
 
-      Adw.ActionRow warning_local {
-        title: "Local process access";
-        subtitle: "While enabled, another program running as you can control Steam and read your session.";
-      }
+        Adw.ActionRow warning_unofficial {
+          title: "Not an official API";
+          subtitle: "Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart.";
+        }
 
-      Adw.ActionRow warning_restart {
-        title: "Restart required";
-        subtitle: "Steam must be restarted after enabling or disabling this option.";
-      }
+        Adw.ActionRow warning_shared {
+          title: "Shared computers";
+          subtitle: "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.";
+        }
 
-      Adw.ActionRow warning_unofficial {
-        title: "Not an official API";
-        subtitle: "Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart.";
-      }
+        Adw.ActionRow live_status {
+          title: "Status";
+          subtitle: "Loading...";
+        }
 
-      Adw.ActionRow warning_shared {
-        title: "Shared computers";
-        subtitle: "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.";
+        Adw.SwitchRow live_row {
+          title: "Enable live artwork";
+          subtitle: "Steam must be restarted after changing this.";
+        }
+
+        Adw.ActionRow restart_row {
+          title: "Restart Steam";
+          subtitle: "Closes running games. Use this after changing the setting above.";
+
+          [suffix]
+          Gtk.Button restart_button {
+            label: "Restart Steam";
+            valign: center;
+          }
+        }
       }
     }
   }
