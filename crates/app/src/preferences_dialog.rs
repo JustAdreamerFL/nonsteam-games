@@ -81,20 +81,21 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     let enabled = live_artwork::enabled();
     live_row.set_active(enabled);
     live_expander.set_expanded(enabled);
-    update_live_status(&live_status, enabled);
+    update_live_status(&live_status, &restart_row, enabled);
 
     let updating = Rc::new(Cell::new(false));
     let updating_for_signal = updating.clone();
     let dialog_for_signal = dialog.clone();
     let refs_for_signal = refs.clone();
     let live_status_for_signal = live_status.clone();
+    let restart_row_for_signal = restart_row.clone();
     live_row.connect_active_notify(move |row| {
         if updating_for_signal.get() {
             return;
         }
         let desired = row.is_active();
         if desired == live_artwork::enabled() {
-            update_live_status(&live_status_for_signal, desired);
+            update_live_status(&live_status_for_signal, &restart_row_for_signal, desired);
             return;
         }
         if !desired {
@@ -108,7 +109,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             };
             match live_artwork::set_enabled(&root, false) {
                 Ok(()) => {
-                    update_live_status(&live_status_for_signal, false);
+                    update_live_status(&live_status_for_signal, &restart_row_for_signal, false);
                     ui_common::toast(
                         &refs_for_signal.toast,
                         &tr("Live artwork disabled. Restart Steam to close the debug port."),
@@ -138,6 +139,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         let row = row.clone();
         let refs = refs_for_signal.clone();
         let live_status = live_status_for_signal.clone();
+        let restart_row = restart_row_for_signal.clone();
         let dialog = dialog_for_signal.clone();
         alert.connect_response(None, move |_, response| {
             if response != "enable" {
@@ -151,7 +153,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             };
             match live_artwork::set_enabled(&root, true) {
                 Ok(()) => {
-                    update_live_status(&live_status, true);
+                    update_live_status(&live_status, &restart_row, true);
                     ui_common::toast(
                         &refs.toast,
                         &tr("Live artwork enabled. Restart Steam to activate the debug port."),
@@ -170,6 +172,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         let refs = refs.clone();
         let restart_button = restart_button.clone();
         let live_status = live_status.clone();
+        let restart_row = restart_row.clone();
         let dialog = dialog.clone();
         move |_| {
             let alert = adw::AlertDialog::builder()
@@ -187,6 +190,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             let refs = refs.clone();
             let restart_button = restart_button.clone();
             let live_status = live_status.clone();
+            let restart_row = restart_row.clone();
             alert.connect_response(None, move |_, response| {
                 if response != "restart" {
                     return;
@@ -195,6 +199,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
                 let refs = refs.clone();
                 let restart_button = restart_button.clone();
                 let live_status = live_status.clone();
+                let restart_row = restart_row.clone();
                 ui_common::run_async(
                     live_artwork::restart_steam,
                     move |result| {
@@ -202,7 +207,11 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
                             Ok(()) => {
                                 ui_common::toast(&refs.toast, &tr("Steam is restarting"));
                                 glib::timeout_add_seconds_local_once(5, move || {
-                                    update_live_status(&live_status, live_artwork::enabled());
+                                    update_live_status(
+                                        &live_status,
+                                        &restart_row,
+                                        live_artwork::enabled(),
+                                    );
                                     restart_button.set_sensitive(true);
                                 });
                             }
@@ -236,19 +245,25 @@ fn set_switch(row: &adw::SwitchRow, updating: &Rc<Cell<bool>>, active: bool) {
     updating.set(false);
 }
 
-fn update_live_status(row: &adw::ActionRow, enabled: bool) {
-    let text = if !enabled {
-        if live_artwork::port_listening() {
-            tr(
-                "Off in the app, but Steam still has the debug port open. Restart Steam to close it.",
-            )
-        } else {
-            tr("Off. Artwork changes are applied after a Steam restart.")
-        }
-    } else if live_artwork::port_listening() {
-        tr("Enabled. The debug port is active; artwork changes apply live.")
+fn update_live_status(row: &adw::ActionRow, restart_row: &adw::ActionRow, enabled: bool) {
+    if !enabled {
+        row.set_visible(false);
+        restart_row.set_visible(false);
+        return;
+    }
+    row.set_visible(true);
+    if live_artwork::port_listening() {
+        row.set_subtitle(&tr(
+            "Enabled. The debug port is active; artwork changes apply live.",
+        ));
+        restart_row.set_visible(false);
+    } else if paths::steam_running() {
+        row.set_subtitle(&tr(
+            "Steam is running, but the debug port is not available. Restart Steam to activate it.",
+        ));
+        restart_row.set_visible(true);
     } else {
-        tr("Enabled, but the debug port is not reachable. Restart Steam to activate it.")
-    };
-    row.set_subtitle(&text);
+        row.set_subtitle(&tr("Enabled. Start Steam to activate the debug port."));
+        restart_row.set_visible(false);
+    }
 }

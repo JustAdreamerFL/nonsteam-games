@@ -78,8 +78,8 @@ msgstr ""
 msgid "Black"
 msgstr "Čierne"
 
-#: crates/app/src/edit_dialog.rs:274 crates/app/src/preferences_dialog.rs:131
-#: crates/app/src/preferences_dialog.rs:181
+#: crates/app/src/edit_dialog.rs:274 crates/app/src/preferences_dialog.rs:132
+#: crates/app/src/preferences_dialog.rs:184
 msgid "Cancel"
 msgstr "Zrušiť"
 
@@ -155,11 +155,11 @@ msgstr "Odstráni odkaz a jeho obrázky."
 msgid "Edit {name}"
 msgstr "Upraviť {name}"
 
-#: crates/app/src/preferences_dialog.rs:132
+#: crates/app/src/preferences_dialog.rs:133
 msgid "Enable"
 msgstr "Povoliť"
 
-#: crates/app/src/preferences_dialog.rs:126
+#: crates/app/src/preferences_dialog.rs:127
 msgid "Enable Steam's debug port?"
 msgstr "Povoliť ladiaci port Steamu?"
 
@@ -167,14 +167,11 @@ msgstr "Povoliť ladiaci port Steamu?"
 msgid "Enable live artwork"
 msgstr "Povoliť živé obrázky"
 
-#: crates/app/src/preferences_dialog.rs:251
-msgid ""
-"Enabled, but the debug port is not reachable. Restart Steam to activate it."
-msgstr ""
-"Povolené, ale ladiaci port nie je dostupný. Reštartujte Steam, aby sa "
-"aktivoval."
+#: crates/app/src/preferences_dialog.rs:266
+msgid "Enabled. Start Steam to activate the debug port."
+msgstr "Povolené. Spustite Steam, aby sa aktivoval ladiaci port."
 
-#: crates/app/src/preferences_dialog.rs:249
+#: crates/app/src/preferences_dialog.rs:256
 msgid "Enabled. The debug port is active; artwork changes apply live."
 msgstr "Povolené. Ladiaci port je aktívny; zmeny obrázkov sa použijú okamžite."
 
@@ -250,12 +247,12 @@ msgstr "Knižnica obnovená"
 msgid "Live artwork"
 msgstr "Živé obrázky"
 
-#: crates/app/src/preferences_dialog.rs:114
+#: crates/app/src/preferences_dialog.rs:115
 msgid "Live artwork disabled. Restart Steam to close the debug port."
 msgstr ""
 "Živé obrázky sú vypnuté. Reštartujte Steam, aby sa ladiaci port zavrel."
 
-#: crates/app/src/preferences_dialog.rs:157
+#: crates/app/src/preferences_dialog.rs:159
 msgid "Live artwork enabled. Restart Steam to activate the debug port."
 msgstr ""
 "Živé obrázky sú povolené. Reštartujte Steam, aby sa ladiaci port aktivoval."
@@ -320,18 +317,6 @@ msgstr "Nie je oficiálne API"
 #: crates/app/src/preferences_dialog.rs:45
 msgid "Not configured"
 msgstr "Nenastavený"
-
-#: crates/app/src/preferences_dialog.rs:242
-msgid ""
-"Off in the app, but Steam still has the debug port open. Restart Steam to "
-"close it."
-msgstr ""
-"V aplikácii vypnuté, ale Steam má stále otvorený ladiaci port. Reštartujte "
-"Steam, aby sa zavrel."
-
-#: crates/app/src/preferences_dialog.rs:246
-msgid "Off. Artwork changes are applied after a Steam restart."
-msgstr "Vypnuté. Zmeny obrázkov sa použijú po reštarte Steamu."
 
 #: crates/core/src/artwork.rs:style_label
 msgid "Official"
@@ -423,7 +408,7 @@ msgstr "Obnoviť oficiálne obrázky zo Steamu"
 msgid "Reset zoom"
 msgstr "Obnoviť priblíženie"
 
-#: crates/app/src/preferences_dialog.rs:182
+#: crates/app/src/preferences_dialog.rs:185
 msgid "Restart"
 msgstr "Reštartovať"
 
@@ -436,7 +421,7 @@ msgstr "Reštartovať Steam"
 msgid "Restart Steam to see the artwork."
 msgstr "Reštartujte Steam, aby sa obrázky zobrazili."
 
-#: crates/app/src/preferences_dialog.rs:176
+#: crates/app/src/preferences_dialog.rs:179
 msgid "Restart Steam?"
 msgstr "Reštartovať Steam?"
 
@@ -502,14 +487,22 @@ msgid "Steam app ID"
 msgstr "Steam app ID"
 
 #: crates/app/src/add_dialog.rs:429 crates/app/src/edit_dialog.rs:440
-#: crates/app/src/library.rs:25 crates/app/src/preferences_dialog.rs:104
-#: crates/app/src/preferences_dialog.rs:148
+#: crates/app/src/library.rs:25 crates/app/src/preferences_dialog.rs:105
+#: crates/app/src/preferences_dialog.rs:150
 msgid "Steam installation not found"
 msgstr "Inštalácia Steamu sa nenašla"
 
-#: crates/app/src/preferences_dialog.rs:203
+#: crates/app/src/preferences_dialog.rs:208
 msgid "Steam is restarting"
 msgstr "Steam sa reštartuje"
+
+#: crates/app/src/preferences_dialog.rs:261
+msgid ""
+"Steam is running, but the debug port is not available. Restart Steam to "
+"activate it."
+msgstr ""
+"Steam beží, ale ladiaci port nie je dostupný. Reštartujte Steam, aby sa "
+"aktivoval."
 
 #: crates/app/src/add_dialog.rs:55
 msgid "Steam match"
@@ -527,7 +520,7 @@ msgstr "Po povolení alebo vypnutí tejto možnosti je potrebný reštart Steamu
 msgid "Steam official"
 msgstr "Oficiálne zo Steamu"
 
-#: crates/app/src/preferences_dialog.rs:177
+#: crates/app/src/preferences_dialog.rs:180
 msgid ""
 "Steam will close running games and start again. Use this only when no game "
 "is running."
@@ -650,7 +643,7 @@ msgstr "Oddialiť"
 msgid "applied live"
 msgstr "použité okamžite"
 
-#: crates/app/src/preferences_dialog.rs:127
+#: crates/app/src/preferences_dialog.rs:128
 msgid ""
 "nonsteam games will ask Steam to open its internal CEF debugging port so "
 "artwork changes can apply without a restart.\n"

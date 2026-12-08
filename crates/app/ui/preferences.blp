@@ -49,19 +49,21 @@ Adw.PreferencesDialog preferences_dialog {
           subtitle: "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.";
         }
 
-        Adw.ActionRow live_status {
-          title: "Status";
-          subtitle: "Loading...";
-        }
-
         Adw.SwitchRow live_row {
           title: "Enable live artwork";
           subtitle: "Steam must be restarted after changing this.";
         }
 
+        Adw.ActionRow live_status {
+          title: "Status";
+          subtitle: "Loading...";
+          visible: false;
+        }
+
         Adw.ActionRow restart_row {
           title: "Restart Steam";
-          subtitle: "Closes running games. Use this after changing the setting above.";
+          subtitle: "Closes running games. Use this when Steam is running without its debug port.";
+          visible: false;
 
           [suffix]
           Gtk.Button restart_button {
