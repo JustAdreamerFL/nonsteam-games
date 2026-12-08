@@ -61,21 +61,23 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   </object>
                 </child>
                 <child>
-                  <object class="AdwActionRow" id="live_status">
-                    <property name="title">Status</property>
-                    <property name="subtitle">Loading...</property>
-                  </object>
-                </child>
-                <child>
                   <object class="AdwSwitchRow" id="live_row">
                     <property name="title">Enable live artwork</property>
                     <property name="subtitle">Steam must be restarted after changing this.</property>
                   </object>
                 </child>
                 <child>
+                  <object class="AdwActionRow" id="live_status">
+                    <property name="title">Status</property>
+                    <property name="subtitle">Loading...</property>
+                    <property name="visible">false</property>
+                  </object>
+                </child>
+                <child>
                   <object class="AdwActionRow" id="restart_row">
                     <property name="title">Restart Steam</property>
-                    <property name="subtitle">Closes running games. Use this after changing the setting above.</property>
+                    <property name="subtitle">Closes running games. Use this when Steam is running without its debug port.</property>
+                    <property name="visible">false</property>
                     <child type="suffix">
                       <object class="GtkButton" id="restart_button">
                         <property name="label">Restart Steam</property>
