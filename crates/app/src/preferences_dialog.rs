@@ -5,6 +5,7 @@ use libadwaita::prelude::*;
 use nonsteam_core::{live_artwork, paths, sgdb};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use crate::i18n::tr;
 use crate::setup_dialog;
@@ -15,6 +16,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     let dialog: adw::PreferencesDialog = builder
         .object("preferences_dialog")
         .expect("preferences dialog");
+    dialog.set_content_height(900);
     let group: adw::PreferencesGroup = builder.object("sgdb_group").expect("sgdb group");
     let key_row: adw::ActionRow = builder.object("key_row").expect("key row");
     let setup: gtk::Button = builder.object("setup_button").expect("setup button");
@@ -252,7 +254,7 @@ fn update_live_status(row: &adw::ActionRow, restart_row: &adw::ActionRow, enable
         return;
     }
     row.set_visible(true);
-    if live_artwork::port_listening() {
+    if live_artwork::probe() {
         row.set_subtitle(&tr(
             "Enabled. The debug port is active; artwork changes apply live.",
         ));
@@ -265,5 +267,21 @@ fn update_live_status(row: &adw::ActionRow, restart_row: &adw::ActionRow, enable
     } else {
         row.set_subtitle(&tr("Enabled. Start Steam to activate the debug port."));
         restart_row.set_visible(false);
+    }
+    let row = row.clone();
+    glib::timeout_add_local_once(Duration::from_millis(200), move || {
+        scroll_to_bottom(row.upcast_ref());
+    });
+}
+
+fn scroll_to_bottom(widget: &gtk::Widget) {
+    let mut current = widget.parent();
+    while let Some(parent) = current {
+        if let Some(scroller) = parent.downcast_ref::<gtk::ScrolledWindow>() {
+            let adjustment = scroller.vadjustment();
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+            return;
+        }
+        current = parent.parent();
     }
 }

@@ -9,7 +9,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <object class="AdwPreferencesDialog" id="preferences_dialog">
     <property name="title">Preferences</property>
     <child>
-      <object class="AdwPreferencesPage">
+      <object class="AdwPreferencesPage" id="preferences_page">
         <child>
           <object class="AdwPreferencesGroup" id="sgdb_group">
             <property name="title">SteamGridDB</property>
