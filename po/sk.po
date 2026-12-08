@@ -16,7 +16,7 @@ msgstr ""
 msgid "API key"
 msgstr "API kľúč"
 
-#: crates/app/src/main.rs:293
+#: crates/app/src/main.rs:291
 msgid "About nonsteam games"
 msgstr "O aplikácii nonsteam games"
 
@@ -25,7 +25,7 @@ msgstr "O aplikácii nonsteam games"
 msgid "Add Game"
 msgstr "Pridať hru"
 
-#: crates/app/src/main.rs:89 crates/app/src/main.rs:327
+#: crates/app/src/main.rs:89 crates/app/src/main.rs:325
 msgid "Add Game…"
 msgstr "Pridať hru…"
 
@@ -45,17 +45,9 @@ msgstr "Pridať ďalšiu"
 msgid "Alternate"
 msgstr "Alternatíva"
 
-#: crates/app/src/preferences_dialog.rs:55
-msgid ""
-"Apply artwork without restarting Steam. This uses Steam's internal CEF "
-"debugging port."
-msgstr ""
-"Aplikovať obrázky bez reštartu Steamu. Používa interný ladiaci port CEF v "
-"Steame."
-
 #: crates/app/src/add_dialog.rs:231 crates/app/src/add_dialog.rs:279
 #: crates/app/src/edit_dialog.rs:58 crates/app/src/edit_dialog.rs:312
-#: crates/app/src/main.rs:324
+#: crates/app/src/main.rs:322
 msgid "Artwork"
 msgstr "Obrázky"
 
@@ -86,11 +78,12 @@ msgstr ""
 msgid "Black"
 msgstr "Čierne"
 
-#: crates/app/src/edit_dialog.rs:274 crates/app/src/preferences_dialog.rs:129
+#: crates/app/src/edit_dialog.rs:274 crates/app/src/preferences_dialog.rs:131
+#: crates/app/src/preferences_dialog.rs:181
 msgid "Cancel"
 msgstr "Zrušiť"
 
-#: crates/app/src/edit_dialog.rs:79 crates/app/src/preferences_dialog.rs:52
+#: crates/app/src/edit_dialog.rs:79 crates/app/src/preferences_dialog.rs:47
 msgid "Change"
 msgstr "Zmeniť"
 
@@ -114,11 +107,15 @@ msgstr "Najprv vyberte spustiteľný súbor hry."
 msgid "Choose…"
 msgstr "Vybrať…"
 
-#: crates/app/src/main.rs:338
+#: crates/app/src/main.rs:336
 msgid "Close dialog"
 msgstr "Zavrieť dialóg"
 
-#: crates/app/src/preferences_dialog.rs:48
+#: crates/app/src/preferences_dialog.rs:60
+msgid "Closes running games. Use this after changing the setting above."
+msgstr "Zatvorí bežiace hry. Použite po zmene nastavenia vyššie."
+
+#: crates/app/src/preferences_dialog.rs:43
 msgid "Configured"
 msgstr "Nastavený"
 
@@ -158,22 +155,26 @@ msgstr "Odstráni odkaz a jeho obrázky."
 msgid "Edit {name}"
 msgstr "Upraviť {name}"
 
-#: crates/app/src/preferences_dialog.rs:130
+#: crates/app/src/preferences_dialog.rs:132
 msgid "Enable"
 msgstr "Povoliť"
 
-#: crates/app/src/preferences_dialog.rs:124
+#: crates/app/src/preferences_dialog.rs:126
 msgid "Enable Steam's debug port?"
 msgstr "Povoliť ladiaci port Steamu?"
 
-#: crates/app/src/preferences_dialog.rs:197
+#: crates/app/src/preferences_dialog.rs:53
+msgid "Enable live artwork"
+msgstr "Povoliť živé obrázky"
+
+#: crates/app/src/preferences_dialog.rs:251
 msgid ""
 "Enabled, but the debug port is not reachable. Restart Steam to activate it."
 msgstr ""
 "Povolené, ale ladiaci port nie je dostupný. Reštartujte Steam, aby sa "
 "aktivoval."
 
-#: crates/app/src/preferences_dialog.rs:195
+#: crates/app/src/preferences_dialog.rs:249
 msgid "Enabled. The debug port is active; artwork changes apply live."
 msgstr "Povolené. Ladiaci port je aktívny; zmeny obrázkov sa použijú okamžite."
 
@@ -184,6 +185,10 @@ msgstr "Najprv zadajte názov hry."
 #: crates/app/src/add_dialog.rs:183 crates/app/src/add_dialog.rs:187
 msgid "Enter a numeric Steam app ID."
 msgstr "Zadajte číselné Steam app ID."
+
+#: crates/app/src/preferences_dialog.rs:58
+msgid "Expand to read the security warnings before enabling."
+msgstr "Rozbaľte a prečítajte si bezpečnostné upozornenia pred povolením."
 
 #: crates/app/src/edit_dialog.rs:53
 msgid "Game details"
@@ -197,7 +202,7 @@ msgstr "Spustiteľný súbor hry"
 msgid "Game name"
 msgstr "Názov hry"
 
-#: crates/app/src/main.rs:323
+#: crates/app/src/main.rs:321
 msgid "General"
 msgstr "Všeobecné"
 
@@ -217,15 +222,15 @@ msgstr "Inštalácia zlyhala"
 msgid "Key saved. SteamGridDB artwork is ready."
 msgstr "Kľúč je uložený. Obrázky SteamGridDB sú pripravené."
 
-#: crates/app/src/main.rs:289 crates/app/src/main.rs:321
+#: crates/app/src/main.rs:287 crates/app/src/main.rs:319
 msgid "Keyboard Shortcuts"
 msgstr "Klávesové skratky"
 
-#: crates/app/src/main.rs:329
+#: crates/app/src/main.rs:327
 msgid "Keyboard Shortcuts…"
 msgstr "Klávesové skratky…"
 
-#: crates/app/src/preferences_dialog.rs:76
+#: crates/app/src/preferences_dialog.rs:77
 msgid ""
 "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug "
 "port can drive Steam."
@@ -241,16 +246,16 @@ msgstr "Karta knižnice (široká)"
 msgid "Library refreshed"
 msgstr "Knižnica obnovená"
 
-#: crates/app/src/preferences_dialog.rs:54
+#: crates/app/src/preferences_dialog.rs:49
 msgid "Live artwork"
 msgstr "Živé obrázky"
 
-#: crates/app/src/preferences_dialog.rs:112
+#: crates/app/src/preferences_dialog.rs:114
 msgid "Live artwork disabled. Restart Steam to close the debug port."
 msgstr ""
 "Živé obrázky sú vypnuté. Reštartujte Steam, aby sa ladiaci port zavrel."
 
-#: crates/app/src/preferences_dialog.rs:155
+#: crates/app/src/preferences_dialog.rs:157
 msgid "Live artwork enabled. Restart Steam to activate the debug port."
 msgstr ""
 "Živé obrázky sú povolené. Reštartujte Steam, aby sa ladiaci port aktivoval."
@@ -260,7 +265,7 @@ msgstr ""
 msgid "Loading artwork…"
 msgstr "Načítavam obrázky…"
 
-#: crates/app/src/preferences_dialog.rs:63
+#: crates/app/src/preferences_dialog.rs:64
 msgid "Local process access"
 msgstr "Prístup lokálnych procesov"
 
@@ -308,19 +313,15 @@ msgstr "Žiadne varianty nie sú dostupné"
 msgid "Non-Steam games"
 msgstr "Non-Steam hry"
 
-#: crates/app/src/preferences_dialog.rs:71
+#: crates/app/src/preferences_dialog.rs:72
 msgid "Not an official API"
 msgstr "Nie je oficiálne API"
 
-#: crates/app/src/preferences_dialog.rs:50
+#: crates/app/src/preferences_dialog.rs:45
 msgid "Not configured"
 msgstr "Nenastavený"
 
-#: crates/app/src/preferences_dialog.rs:59
-msgid "Off by default. Steam must be restarted after changing this."
-msgstr "Predvolene vypnuté. Po zmene je potrebný reštart Steamu."
-
-#: crates/app/src/preferences_dialog.rs:190
+#: crates/app/src/preferences_dialog.rs:242
 msgid ""
 "Off in the app, but Steam still has the debug port open. Restart Steam to "
 "close it."
@@ -328,7 +329,7 @@ msgstr ""
 "V aplikácii vypnuté, ale Steam má stále otvorený ladiaci port. Reštartujte "
 "Steam, aby sa zavrel."
 
-#: crates/app/src/preferences_dialog.rs:192
+#: crates/app/src/preferences_dialog.rs:246
 msgid "Off. Artwork changes are applied after a Steam restart."
 msgstr "Vypnuté. Zmeny obrázkov sa použijú po reštarte Steamu."
 
@@ -336,15 +337,15 @@ msgstr "Vypnuté. Zmeny obrázkov sa použijú po reštarte Steamu."
 msgid "Official"
 msgstr "Oficiálne"
 
-#: crates/app/src/main.rs:549
+#: crates/app/src/main.rs:547
 msgid "Official artwork refreshed"
 msgstr "Oficiálne obrázky boli obnovené"
 
-#: crates/app/src/main.rs:545
+#: crates/app/src/main.rs:543
 msgid "Official artwork refreshed live"
 msgstr "Oficiálne obrázky boli obnovené okamžite."
 
-#: crates/app/src/main.rs:546
+#: crates/app/src/main.rs:545
 msgid "Official artwork refreshed. Live apply failed; restart Steam."
 msgstr ""
 "Oficiálne obrázky sú obnovené. Živé použitie zlyhalo; reštartujte Steam."
@@ -352,6 +353,10 @@ msgstr ""
 #: crates/app/src/setup_dialog.rs:29
 msgid "Open"
 msgstr "Otvoriť"
+
+#: crates/app/src/preferences_dialog.rs:50
+msgid "Optional. Apply artwork without restarting Steam."
+msgstr "Voliteľné. Aplikovať obrázky bez reštartu Steamu."
 
 #: crates/app/src/setup_dialog.rs:56
 msgid "Paste your API key first."
@@ -365,12 +370,12 @@ msgstr "Vyberte iný variant SteamGridDB pre každý typ."
 msgid "Portrait capsule"
 msgstr "Portrétny obal"
 
-#: crates/app/src/main.rs:287 crates/app/src/main.rs:330
-#: crates/app/src/preferences_dialog.rs:41
+#: crates/app/src/main.rs:285 crates/app/src/main.rs:328
+#: crates/app/src/preferences_dialog.rs:36
 msgid "Preferences"
 msgstr "Nastavenia"
 
-#: crates/app/src/main.rs:336
+#: crates/app/src/main.rs:334
 msgid "Previous / next variant"
 msgstr "Predchádzajúci, ďalší variant"
 
@@ -378,19 +383,15 @@ msgstr "Predchádzajúci, ďalší variant"
 msgid "Previous variant"
 msgstr "Predchádzajúci variant"
 
-#: crates/app/src/main.rs:294 crates/app/src/main.rs:331
+#: crates/app/src/main.rs:292 crates/app/src/main.rs:329
 msgid "Quit"
 msgstr "Ukončiť"
 
-#: crates/app/src/preferences_dialog.rs:62
-msgid "Read before enabling"
-msgstr "Prečítajte si pred povolením"
-
-#: crates/app/src/main.rs:288 crates/app/src/main.rs:328
+#: crates/app/src/main.rs:286 crates/app/src/main.rs:326
 msgid "Refresh library"
 msgstr "Obnoviť knižnicu"
 
-#: crates/app/src/main.rs:521
+#: crates/app/src/main.rs:519
 msgid "Refreshing official Steam artwork for {name} …"
 msgstr "Obnovujem oficiálne obrázky Steamu pre {name} …"
 
@@ -422,11 +423,24 @@ msgstr "Obnoviť oficiálne obrázky zo Steamu"
 msgid "Reset zoom"
 msgstr "Obnoviť priblíženie"
 
+#: crates/app/src/preferences_dialog.rs:182
+msgid "Restart"
+msgstr "Reštartovať"
+
+#: crates/app/src/preferences_dialog.rs:59
+#: crates/app/src/preferences_dialog.rs:63
+msgid "Restart Steam"
+msgstr "Reštartovať Steam"
+
 #: crates/app/src/edit_dialog.rs:215
 msgid "Restart Steam to see the artwork."
 msgstr "Reštartujte Steam, aby sa obrázky zobrazili."
 
-#: crates/app/src/preferences_dialog.rs:67
+#: crates/app/src/preferences_dialog.rs:176
+msgid "Restart Steam?"
+msgstr "Reštartovať Steam?"
+
+#: crates/app/src/preferences_dialog.rs:68
 msgid "Restart required"
 msgstr "Potrebný reštart"
 
@@ -462,11 +476,11 @@ msgstr "Vyberte spustiteľný súbor hry"
 msgid "Select the matching game, then continue."
 msgstr "Vyberte správnu hru a pokračujte."
 
-#: crates/app/src/edit_dialog.rs:88 crates/app/src/preferences_dialog.rs:52
+#: crates/app/src/edit_dialog.rs:88 crates/app/src/preferences_dialog.rs:47
 msgid "Set up"
 msgstr "Nastaviť"
 
-#: crates/app/src/preferences_dialog.rs:75
+#: crates/app/src/preferences_dialog.rs:76
 msgid "Shared computers"
 msgstr "Zdieľané počítače"
 
@@ -478,7 +492,7 @@ msgstr "Ikona odkazu"
 msgid "Skip for now"
 msgstr "Zatiaľ preskočiť"
 
-#: crates/app/src/preferences_dialog.rs:60
+#: crates/app/src/preferences_dialog.rs:55
 msgid "Status"
 msgstr "Stav"
 
@@ -488,16 +502,24 @@ msgid "Steam app ID"
 msgstr "Steam app ID"
 
 #: crates/app/src/add_dialog.rs:429 crates/app/src/edit_dialog.rs:440
-#: crates/app/src/library.rs:25 crates/app/src/preferences_dialog.rs:102
-#: crates/app/src/preferences_dialog.rs:146
+#: crates/app/src/library.rs:25 crates/app/src/preferences_dialog.rs:104
+#: crates/app/src/preferences_dialog.rs:148
 msgid "Steam installation not found"
 msgstr "Inštalácia Steamu sa nenašla"
+
+#: crates/app/src/preferences_dialog.rs:203
+msgid "Steam is restarting"
+msgstr "Steam sa reštartuje"
 
 #: crates/app/src/add_dialog.rs:55
 msgid "Steam match"
 msgstr "Zhoda na Steame"
 
-#: crates/app/src/preferences_dialog.rs:68
+#: crates/app/src/preferences_dialog.rs:54
+msgid "Steam must be restarted after changing this."
+msgstr "Po zmene je potrebný reštart Steamu."
+
+#: crates/app/src/preferences_dialog.rs:69
 msgid "Steam must be restarted after enabling or disabling this option."
 msgstr "Po povolení alebo vypnutí tejto možnosti je potrebný reštart Steamu."
 
@@ -505,11 +527,19 @@ msgstr "Po povolení alebo vypnutí tejto možnosti je potrebný reštart Steamu
 msgid "Steam official"
 msgstr "Oficiálne zo Steamu"
 
-#: crates/app/src/preferences_dialog.rs:42
+#: crates/app/src/preferences_dialog.rs:177
+msgid ""
+"Steam will close running games and start again. Use this only when no game "
+"is running."
+msgstr ""
+"Steam zatvorí bežiace hry a znova sa spustí. Použite len vtedy, keď nebeží "
+"žiadna hra."
+
+#: crates/app/src/preferences_dialog.rs:37
 msgid "SteamGridDB"
 msgstr "SteamGridDB"
 
-#: crates/app/src/edit_dialog.rs:86 crates/app/src/preferences_dialog.rs:46
+#: crates/app/src/edit_dialog.rs:86 crates/app/src/preferences_dialog.rs:41
 msgid "SteamGridDB API key"
 msgstr "API kľúč SteamGridDB"
 
@@ -521,7 +551,7 @@ msgstr "API kľúč SteamGridDB uložený"
 msgid "SteamGridDB artwork"
 msgstr "Obrázky SteamGridDB"
 
-#: crates/app/src/preferences_dialog.rs:43
+#: crates/app/src/preferences_dialog.rs:38
 msgid "SteamGridDB provides better artwork for non-Steam shortcuts."
 msgstr "SteamGridDB poskytuje lepšie obrázky pre non-Steam odkazy."
 
@@ -564,7 +594,7 @@ msgstr ""
 msgid "Use"
 msgstr "Použiť"
 
-#: crates/app/src/preferences_dialog.rs:58
+#: crates/app/src/preferences_dialog.rs:57
 msgid "Use CEF live apply"
 msgstr "Používať živé obrázky cez CEF"
 
@@ -576,7 +606,7 @@ msgstr "Pomocou tlačidla + pridajte hru do knižnice Steamu."
 msgid "Use this variant"
 msgstr "Použiť tento variant"
 
-#: crates/app/src/preferences_dialog.rs:72
+#: crates/app/src/preferences_dialog.rs:73
 msgid ""
 "Valve can change this internal interface. If live apply fails, artwork will "
 "appear after the next Steam restart."
@@ -588,7 +618,7 @@ msgstr ""
 msgid "Welcome to nonsteam games"
 msgstr "Vitajte v nonsteam hrách"
 
-#: crates/app/src/preferences_dialog.rs:64
+#: crates/app/src/preferences_dialog.rs:65
 msgid ""
 "While enabled, another program running as you can control Steam and read "
 "your session."
@@ -608,7 +638,7 @@ msgstr "Biele logo"
 msgid "Zoom in"
 msgstr "Priblížiť"
 
-#: crates/app/src/main.rs:337
+#: crates/app/src/main.rs:335
 msgid "Zoom in / out / reset"
 msgstr "Priblížiť, oddialiť, obnoviť"
 
@@ -616,11 +646,11 @@ msgstr "Priblížiť, oddialiť, obnoviť"
 msgid "Zoom out"
 msgstr "Oddialiť"
 
-#: crates/app/src/main.rs:556
+#: crates/app/src/main.rs:554
 msgid "applied live"
 msgstr "použité okamžite"
 
-#: crates/app/src/preferences_dialog.rs:125
+#: crates/app/src/preferences_dialog.rs:127
 msgid ""
 "nonsteam games will ask Steam to open its internal CEF debugging port so "
 "artwork changes can apply without a restart.\n"
@@ -641,6 +671,6 @@ msgstr ""
 "\n"
 "Po tejto zmene je potrebný reštart Steamu."
 
-#: crates/app/src/main.rs:560
+#: crates/app/src/main.rs:558
 msgid "restart Steam to apply"
 msgstr "reštartujte Steam, aby sa použili"

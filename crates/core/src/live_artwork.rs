@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
 use std::time::Duration;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
@@ -53,6 +55,31 @@ pub fn set_enabled(root: &Path, enabled: bool) -> Result<()> {
 
 pub fn debug_marker(root: &Path) -> PathBuf {
     root.join(".cef-enable-remote-debugging")
+}
+
+/// Restart Steam as the current desktop user. The shutdown is best-effort:
+/// Steam may already be stopped, and `-shutdown` returns a non-zero status in
+/// that case. Running games are closed by Steam, so the UI asks first.
+pub fn restart_steam() -> Result<()> {
+    let root = paths::steam_root().context("Steam installation not found")?;
+    #[cfg(windows)]
+    let executable = root.join("steam.exe");
+    #[cfg(not(windows))]
+    let executable = {
+        let script = root.join("steam.sh");
+        if script.is_file() {
+            script
+        } else {
+            PathBuf::from("steam")
+        }
+    };
+
+    let _ = Command::new(&executable).arg("-shutdown").status();
+    thread::sleep(Duration::from_millis(1500));
+    Command::new(&executable)
+        .spawn()
+        .context("start Steam again")?;
+    Ok(())
 }
 
 /// Cheap readiness check for the preferences UI. It only proves that
