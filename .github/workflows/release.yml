@@ -15,9 +15,27 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Resolve version
@@ -29,10 +47,14 @@ jobs:
           if [ -z "$value" ]; then value="${{ github.ref_name }}"; fi
           echo "value=${value#v}" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install GTK development packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext zip
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: linux-${{ matrix.arch }}-release
+          cache-on-failure: true
+      - uses: awalsh128/cache-apt-pkgs-action@v2.0.4
+        with:
+          packages: libgtk-4-dev libadwaita-1-dev gettext zip
+          version: gtk4-${{ matrix.arch }}
       - name: Build Linux packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -43,54 +65,29 @@ jobs:
           set -euo pipefail
           arch=$(uname -m)
           tar -C dist/payloads -czf "dist/payload-$arch.tar.gz" "$arch"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux-dist
+          name: linux-${{ matrix.arch }}-dist
           path: dist/NonSteamGames-*-portable.zip
-      - uses: actions/upload-artifact@v4
+          # The zip is already compressed, storing it as is uploads much faster.
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux-payload
+          name: linux-${{ matrix.arch }}-payload
           path: dist/payload-*.tar.gz
-
-  linux-arm:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v7
-      - name: Resolve version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          value="${{ inputs.version }}"
-          if [ -z "$value" ]; then value="${{ github.ref_name }}"; fi
-          echo "value=${value#v}" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install GTK development packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext zip
-      - name: Build Linux arm64 packages
-        env:
-          VERSION: ${{ steps.version.outputs.value }}
-          LINUX_SKIP_INSTALLER: "1"
-        run: ./packaging/linux-build.sh "$VERSION"
-      - name: Package the payload for the installer job
-        run: |
-          set -euo pipefail
-          arch=$(uname -m)
-          tar -C dist/payloads -czf "dist/payload-$arch.tar.gz" "$arch"
-      - uses: actions/upload-artifact@v4
+          compression-level: 0
+      - name: Upload the updater for the publish job
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@v7
         with:
-          name: linux-arm-dist
-          path: dist/NonSteamGames-*-portable.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-arm-payload
-          path: dist/payload-*.tar.gz
+          name: linux-updater
+          path: target/release/updater
+          compression-level: 0
 
   linux-installer:
-    needs: [linux, linux-arm]
+    needs: [linux]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Resolve version
@@ -101,7 +98,7 @@ jobs:
           value="${{ inputs.version }}"
           if [ -z "$value" ]; then value="${{ github.ref_name }}"; fi
           echo "value=${value#v}" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: linux*-payload
           path: payload-artifacts
@@ -116,13 +113,15 @@ jobs:
           done
           ./packaging/linux-multi-installer.sh "$VERSION" \
             "dist/NonSteamGames-$VERSION-linux-installer.run" payloads/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-installer-dist
           path: dist/NonSteamGames-*-linux-installer.run
+          compression-level: 0
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     defaults:
       run:
         shell: msys2 {0}
@@ -139,7 +138,7 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: CLANG64
-          update: true
+          cache: true
           install: >-
             mingw-w64-clang-x86_64-gtk4
             mingw-w64-clang-x86_64-libadwaita
@@ -157,6 +156,10 @@ jobs:
           Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-gnu/rustup-init.exe -OutFile rustup-init.exe
           ./rustup-init.exe -y --default-host x86_64-pc-windows-gnu --default-toolchain stable --profile minimal
           & "$env:USERPROFILE\.cargo\bin\rustup.exe" target add x86_64-pc-windows-gnullvm
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: windows-x86_64-release
+          cache-on-failure: true
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
@@ -182,23 +185,22 @@ jobs:
         run: |
           ./packaging/windows-build-installer.ps1 -Version "${{ steps.version.outputs.value }}" `
             -StagingDir 'dist/win-installable' -OutDir 'dist'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-dist
           path: dist/NonSteamGames-*
+          compression-level: 0
 
   publish:
-    needs: [linux, linux-arm, linux-installer, windows]
+    needs: [linux, linux-installer, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release
-      - name: Build updater
-        run: cargo build --release -p updater
       - name: Assemble release assets and update feed
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -208,10 +210,13 @@ jobs:
           VERSION="${VERSION#v}"
           mkdir -p public/updates release-assets pages/updates
           find release -type f -name 'NonSteamGames-*' -exec cp {} release-assets/ \;
-          ./target/release/updater pubkey --key-hex "$UPDATE_SIGNING_KEY" > pages/updates/public-key.txt
+          # The Linux build already produced the updater, no need to rebuild it here.
+          UPDATER=release/linux-updater/updater
+          chmod +x "$UPDATER"
+          "$UPDATER" pubkey --key-hex "$UPDATE_SIGNING_KEY" > pages/updates/public-key.txt
           pub=$(cat pages/updates/public-key.txt)
           python3 packaging/make-manifest.py "$VERSION" "$pub" release-assets pages/updates/latest.json
-          ./target/release/updater sign --manifest pages/updates/latest.json --key-hex "$UPDATE_SIGNING_KEY" --out pages/updates/latest.json.sig
+          "$UPDATER" sign --manifest pages/updates/latest.json --key-hex "$UPDATE_SIGNING_KEY" --out pages/updates/latest.json.sig
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
