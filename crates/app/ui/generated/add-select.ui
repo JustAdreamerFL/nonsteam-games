@@ -40,6 +40,12 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <child>
                   <object class="AdwEntryRow" id="name_row">
                     <property name="title">Game name</property>
+                    <child type="suffix">
+                      <object class="GtkButton" id="search_button">
+                        <property name="label">Search Steam</property>
+                        <property name="valign">3</property>
+                      </object>
+                    </child>
                   </object>
                 </child>
               </object>
@@ -47,15 +53,10 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             <child>
               <object class="AdwPreferencesGroup" id="match_group">
                 <property name="title">Steam match</property>
+                <property name="visible">false</property>
                 <child>
                   <object class="AdwComboRow" id="match_combo">
                     <property name="title">Matching game</property>
-                    <child type="suffix">
-                      <object class="GtkButton" id="search_button">
-                        <property name="label">Search Steam</property>
-                        <property name="valign">3</property>
-                      </object>
-                    </child>
                   </object>
                 </child>
                 <child>
