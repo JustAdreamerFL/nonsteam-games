@@ -27,11 +27,14 @@ Type=Application
 Name=nonsteam games
 Comment=Add non-Steam games to your Steam library with artwork
 Exec=nonsteam-games
-Icon=applications-games
+Icon=nonsteam-games
 Terminal=false
 Categories=Game;Utility;
 StartupNotify=true
+StartupWMClass=nonsteam-games
 DESKTOP
+install -Dm644 "$HERE/crates/app/icons/nonsteam-games.svg" \
+    "$OUT/share/icons/hicolor/scalable/apps/nonsteam-games.svg"
 cat > "$OUT/update.json" <<UPDATE
 {
   "manifest_url": "https://justadreamerfl.github.io/nonsteam-games/updates/latest.json",

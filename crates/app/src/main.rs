@@ -25,6 +25,9 @@ use i18n::{tr, tr_args};
 
 const APP_ID: &str = "io.github.justadreamerfl.NonSteamGamesRs";
 const UI_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/ui";
+const ICONS_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/icons";
+const APP_ICON: &str = "nonsteam-games";
+pub(crate) const APP_ICON_MARK: &str = "nonsteam-games-mark";
 
 #[derive(Clone)]
 pub(crate) struct UiRefs {
@@ -48,6 +51,17 @@ fn register_resources() {
     gio::resources_register(&resource);
 }
 
+// The app ships its own icons instead of borrowing theme icons such as
+// applications-games-symbolic, whose artwork differs between themes (Adwaita
+// draws two stacked controllers). Exposing the bundled copies on the display's
+// icon theme makes `nonsteam-games` and `nonsteam-games-mark` resolve
+// everywhere the app asks for them.
+fn install_icons() {
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::IconTheme::for_display(&display).add_resource_path(ICONS_PREFIX);
+    }
+}
+
 fn main() -> glib::ExitCode {
     i18n::init();
     register_resources();
@@ -64,9 +78,11 @@ fn main() -> glib::ExitCode {
 
 fn build_ui(app: &adw::Application) {
     install_css();
+    install_icons();
     let builder = ui_builder("window");
     let window: adw::ApplicationWindow = builder.object("window").expect("window");
     window.set_application(Some(app));
+    window.set_icon_name(Some(APP_ICON));
     let add: gtk::Button = builder.object("add_button").expect("add button");
     let menu_button: gtk::MenuButton = builder.object("menu_button").expect("menu button");
     let toast: adw::ToastOverlay = builder.object("toast").expect("toast overlay");
@@ -78,8 +94,8 @@ fn build_ui(app: &adw::Application) {
         .expect("empty state add button");
     let window_title: adw::WindowTitle = builder.object("window_title").expect("window title");
 
-    window.set_title(Some(&tr("Non-Steam games")));
-    window_title.set_title(&tr("Non-Steam games"));
+    window.set_title(Some(&tr("nonsteam games")));
+    window_title.set_title(&tr("nonsteam games"));
     add.set_tooltip_text(Some(&tr("Add a non-Steam game")));
     menu_button.set_tooltip_text(Some(&tr("Main menu")));
     empty_page.set_title(&tr("No non-Steam games"));
@@ -297,7 +313,7 @@ fn build_menu() -> gio::Menu {
 fn show_about(refs: &UiRefs) {
     let about = adw::AboutDialog::builder()
         .application_name("nonsteam games")
-        .application_icon("applications-games-symbolic")
+        .application_icon(APP_ICON)
         .developer_name("JustAdreamerFL")
         .developers(["JustAdreamerFL"])
         .version(env!("CARGO_PKG_VERSION"))

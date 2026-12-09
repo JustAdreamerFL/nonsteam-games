@@ -36,6 +36,8 @@ package() {
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 "$srcdir/target/release/share/locale/sk/LC_MESSAGES/nonsteam-games.mo" \
         "$pkgdir/usr/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
+    install -Dm644 crates/app/icons/nonsteam-games.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/nonsteam-games.svg"
     install -d "$pkgdir/usr/share/applications"
     cat > "$pkgdir/usr/share/applications/$pkgname.desktop" <<'EOF'
 [Desktop Entry]
@@ -43,7 +45,7 @@ Type=Application
 Name=nonsteam games
 Comment=Add non-Steam games to your Steam library with artwork
 Exec=nonsteam-games
-Icon=applications-games
+Icon=nonsteam-games
 Terminal=false
 Categories=Game;Utility;
 StartupNotify=true

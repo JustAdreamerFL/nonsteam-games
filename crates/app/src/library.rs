@@ -35,7 +35,7 @@ pub fn refresh(refs: &Rc<UiRefs>) {
         show_status(
             &tr("No non-Steam games"),
             Some(&tr("Use the + button to add a game to your Steam library.")),
-            "applications-games-symbolic",
+            crate::APP_ICON_MARK,
             true,
         );
         return;

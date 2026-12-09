@@ -2,7 +2,7 @@ using Gtk 4.0;
 using Adw 1;
 
 Adw.ApplicationWindow window {
-  title: "Non-Steam games";
+  title: "nonsteam games";
   default-width: 1000;
   default-height: 760;
   width-request: 680;
@@ -23,7 +23,7 @@ Adw.ApplicationWindow window {
         tooltip-text: "Main menu";
       }
       title-widget: Adw.WindowTitle window_title {
-        title: "Non-Steam games";
+        title: "nonsteam games";
       };
     }
     content: Adw.ToastOverlay toast {
@@ -54,7 +54,7 @@ Adw.ApplicationWindow window {
         Adw.StatusPage empty_page {
           title: "No non-Steam games";
           description: "Use the + button to add a game to your Steam library.";
-          icon-name: "applications-games-symbolic";
+          icon-name: "nonsteam-games-mark";
           vexpand: true;
           hexpand: true;
           visible: false;
