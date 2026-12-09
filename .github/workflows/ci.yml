@@ -33,10 +33,10 @@ jobs:
         with:
           shared-key: linux-x86_64-check
           cache-on-failure: true
-      - uses: awalsh128/cache-apt-pkgs-action@v2.0.4
-        with:
-          packages: libgtk-4-dev libadwaita-1-dev gettext
-          version: gtk4-x86_64
+      - name: Install GTK development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext
       - name: Quality gate
         run: ./build.sh check
 
@@ -52,9 +52,9 @@ jobs:
           # Shared with the Linux release job so a tag run starts from a warm cache.
           shared-key: linux-x86_64-release
           cache-on-failure: true
-      - uses: awalsh128/cache-apt-pkgs-action@v2.0.4
-        with:
-          packages: libgtk-4-dev libadwaita-1-dev gettext
-          version: gtk4-x86_64
+      - name: Install GTK development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext
       - name: Build release binaries
         run: cargo build --release -p nonsteam-games -p launcher -p updater

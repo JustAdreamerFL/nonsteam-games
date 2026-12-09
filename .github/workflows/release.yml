@@ -51,10 +51,10 @@ jobs:
         with:
           shared-key: linux-${{ matrix.arch }}-release
           cache-on-failure: true
-      - uses: awalsh128/cache-apt-pkgs-action@v2.0.4
-        with:
-          packages: libgtk-4-dev libadwaita-1-dev gettext zip
-          version: gtk4-${{ matrix.arch }}
+      - name: Install GTK development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext zip
       - name: Build Linux packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
