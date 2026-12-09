@@ -255,19 +255,32 @@ main() {
         die "installer payload is corrupted"
     fi
 
+    # A multiplatform installer keeps one payload per architecture and picks
+    # the one this machine can run. Older single architecture installers have
+    # the payload at the root.
+    local machine payload_root arch_list
+    machine=$(uname -m)
+    payload_root="$tmp/payload"
+    if [ -d "$tmp/payload/x86_64" ] || [ -d "$tmp/payload/aarch64" ]; then
+        payload_root="$tmp/payload/$machine"
+        if [ ! -d "$payload_root" ]; then
+            arch_list=$(cd "$tmp/payload" && ls -1 | tr '\n' ' ')
+            die "this installer ships payloads for ${arch_list% }, but this machine is $machine. Build the app from source on this machine instead."
+        fi
+    fi
+
     local version
-    version=$(cat "$tmp/payload/current.txt" 2>/dev/null || true)
+    version=$(cat "$payload_root/current.txt" 2>/dev/null || true)
     [ -n "$version" ] || die "installer payload has no version"
-    [ -x "$tmp/payload/launcher" ] || die "installer payload has no launcher"
-    [ -x "$tmp/payload/updater" ] || die "installer payload has no updater"
-    [ -x "$tmp/payload/versions/$version/nonsteam-games" ] ||
+    [ -x "$payload_root/launcher" ] || die "installer payload has no launcher"
+    [ -x "$payload_root/updater" ] || die "installer payload has no updater"
+    [ -x "$payload_root/versions/$version/nonsteam-games" ] ||
         die "installer payload has no application binary"
 
-    local payload_arch machine
-    payload_arch=$(cat "$tmp/payload/.arch" 2>/dev/null || true)
-    machine=$(uname -m)
+    local payload_arch
+    payload_arch=$(cat "$payload_root/.arch" 2>/dev/null || true)
     if [ -n "$payload_arch" ] && [ "$payload_arch" != "$machine" ]; then
-        die "this installer is built for $payload_arch, but this machine is $machine. Download the $machine installer from the release page instead."
+        die "this installer is built for $payload_arch, but this machine is $machine."
     fi
     progress 25 "Checking installation..."
 
@@ -325,7 +338,7 @@ main() {
         legacy_desktop="$data_home/applications/$APP_SLUG.desktop"
     fi
 
-    cp -a "$tmp/payload/." "$dest/"
+    cp -a "$payload_root/." "$dest/"
     chmod 755 "$dest/install.sh" 2>/dev/null || true
     if [ -n "$old_state" ] && [ -d "$old_state" ]; then
         mkdir -p "$dest/state"
@@ -344,6 +357,11 @@ main() {
 
     ln -sfn "$dest/nonsteam-games" "$bin_home/$APP_SLUG"
     ln -sfn "$dest/uninstall" "$bin_home/nonsteam-games-uninstall"
+    icondir="$data_home/icons/hicolor/scalable/apps"
+    mkdir -p "$icondir"
+    if [ -f "$dest/share/icons/hicolor/scalable/apps/$APP_SLUG.svg" ]; then
+        cp -a "$dest/share/icons/hicolor/scalable/apps/$APP_SLUG.svg" "$icondir/$APP_SLUG.svg"
+    fi
     progress 75 "Adding desktop integration..."
 
     cat > "$data_home/applications/$APP_ID.desktop" <<DESKTOP
@@ -352,7 +370,7 @@ Type=Application
 Name=$APP_NAME
 Comment=Add non-Steam games to your Steam library with artwork
 Exec=$bin_home/$APP_SLUG
-Icon=applications-games
+Icon=$APP_SLUG
 Terminal=false
 Categories=Game;Utility;
 StartupNotify=true
@@ -434,6 +452,7 @@ confirm "Remove nonsteam games from $SELF?" || {
 rm -f "$BIN_HOME/nonsteam-games" "$BIN_HOME/nonsteam-games-uninstall"
 rm -f "$DESKTOP_DIR/io.github.justadreamerfl.NonSteamGamesRs.desktop"
 rm -f "$DESKTOP_DIR/nonsteam-games-uninstall.desktop"
+rm -f "$DATA_HOME/icons/hicolor/scalable/apps/nonsteam-games.svg"
 
 if [ -f "$SELF/legacy/nonsteam-games" ]; then
     cp -a "$SELF/legacy/nonsteam-games" "$BIN_HOME/nonsteam-games"

@@ -36,11 +36,21 @@ jobs:
       - name: Build Linux packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
+          LINUX_SKIP_INSTALLER: "1"
         run: ./packaging/linux-build.sh "$VERSION"
+      - name: Package the payload for the installer job
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          tar -C dist/payloads -czf "dist/payload-$arch.tar.gz" "$arch"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-dist
-          path: dist/NonSteamGames-*
+          path: dist/NonSteamGames-*-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-payload
+          path: dist/payload-*.tar.gz
 
   linux-arm:
     runs-on: ubuntu-24.04-arm
@@ -62,11 +72,54 @@ jobs:
       - name: Build Linux arm64 packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
+          LINUX_SKIP_INSTALLER: "1"
         run: ./packaging/linux-build.sh "$VERSION"
+      - name: Package the payload for the installer job
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          tar -C dist/payloads -czf "dist/payload-$arch.tar.gz" "$arch"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-arm-dist
-          path: dist/NonSteamGames-*-aarch64-*
+          path: dist/NonSteamGames-*-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm-payload
+          path: dist/payload-*.tar.gz
+
+  linux-installer:
+    needs: [linux, linux-arm]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          value="${{ inputs.version }}"
+          if [ -z "$value" ]; then value="${{ github.ref_name }}"; fi
+          echo "value=${value#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linux*-payload
+          path: payload-artifacts
+      - name: Assemble the multiplatform installer
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          mkdir -p payloads dist
+          for tarball in payload-artifacts/*/payload-*.tar.gz; do
+            tar -C payloads -xzf "$tarball"
+          done
+          ./packaging/linux-multi-installer.sh "$VERSION" \
+            "dist/NonSteamGames-$VERSION-linux-installer.run" payloads/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-installer-dist
+          path: dist/NonSteamGames-*-linux-installer.run
 
   windows:
     runs-on: windows-latest
@@ -135,7 +188,7 @@ jobs:
           path: dist/NonSteamGames-*
 
   publish:
-    needs: [linux, linux-arm, windows]
+    needs: [linux, linux-arm, linux-installer, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
