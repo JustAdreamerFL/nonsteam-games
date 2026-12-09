@@ -30,20 +30,21 @@ Adw.NavigationPage select_page {
 
         Adw.EntryRow name_row {
           title: "Game name";
-        }
-      }
-
-      Adw.PreferencesGroup match_group {
-        title: "Steam match";
-
-        Adw.ComboRow match_combo {
-          title: "Matching game";
 
           [suffix]
           Gtk.Button search_button {
             label: "Search Steam";
             valign: center;
           }
+        }
+      }
+
+      Adw.PreferencesGroup match_group {
+        title: "Steam match";
+        visible: false;
+
+        Adw.ComboRow match_combo {
+          title: "Matching game";
         }
 
         Adw.EntryRow appid_row {

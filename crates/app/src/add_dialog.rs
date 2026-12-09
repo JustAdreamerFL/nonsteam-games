@@ -59,6 +59,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     use_appid.set_label(&tr("Use"));
     continue_button.set_label(&tr("Continue"));
 
+    name_row.set_sensitive(false);
+    search_button.set_sensitive(false);
+    continue_button.set_sensitive(false);
+
     let placeholder = tr("Search to find a match");
     match_combo.set_model(Some(&gtk::StringList::new(&[placeholder.as_str()])));
     match_combo.set_selected(0);
@@ -67,8 +71,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     navigation.push(&select_page);
     navigation.connect_popped({
         let dialog = dialog.clone();
+        let window_height = refs.window.height();
         move |_, _| {
             dialog.set_title(&tr("Add Game"));
+            ui_common::fit_dialog_to_content(&dialog, window_height, 420, 24);
         }
     });
 
@@ -100,11 +106,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                     };
                     let detected = detection::detect_name(&path);
                     executable_row.set_subtitle(&path.to_string_lossy());
+                    {
+                        let mut state_value = state.borrow_mut();
+                        state_value.path = Some(path);
+                        state_value.name = detected.clone();
+                    }
+                    name_row.set_sensitive(true);
+                    search_button.set_sensitive(true);
                     name_row.set_text(&detected);
-                    let mut state_value = state.borrow_mut();
-                    state_value.path = Some(path);
-                    state_value.name = detected;
-                    drop(state_value);
                     search_button.emit_clicked();
                 },
             );
@@ -117,7 +126,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_combo = match_combo.clone();
         let name_row = name_row.clone();
         let appid_row = appid_row.clone();
+        let search_button = search_button.clone();
+        let dialog = dialog.clone();
+        let window_height = refs.window.height();
         move |_| {
+            match_group.set_visible(true);
             appid_row.set_visible(true);
             let term = name_row.text().trim().to_string();
             if term.is_empty() {
@@ -125,38 +138,57 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 return;
             }
             match_group.set_description(Some(&tr("Searching Steam...")));
+            match_combo.set_sensitive(false);
+            {
+                let mut value = state.borrow_mut();
+                value.results.clear();
+                value.selected = None;
+            }
+            let placeholder = tr("Search to find a match");
+            match_combo.set_model(Some(&gtk::StringList::new(&[placeholder.as_str()])));
+            match_combo.set_selected(0);
+            search_button.set_sensitive(false);
+            ui_common::fit_dialog_to_content(&dialog, window_height, 420, 24);
             let state = state.clone();
             let match_group = match_group.clone();
             let match_combo = match_combo.clone();
+            let search_button = search_button.clone();
+            let dialog_for_done = dialog.clone();
             ui_common::run_async(
                 move || artwork::steam_search(&term, 8, true),
-                move |result| match result {
-                    Ok(results) => {
-                        let names: Vec<String> =
-                            results.iter().map(|item| item.name.clone()).collect();
-                        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                        match_combo.set_model(Some(&gtk::StringList::new(&name_refs)));
-                        match_combo.set_sensitive(!results.is_empty());
-                        if results.is_empty() {
-                            state.borrow_mut().results.clear();
+                move |result| {
+                    search_button.set_sensitive(true);
+                    match result {
+                        Ok(results) => {
+                            let names: Vec<String> =
+                                results.iter().map(|item| item.name.clone()).collect();
+                            let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                            match_combo.set_model(Some(&gtk::StringList::new(&name_refs)));
+                            match_combo.set_sensitive(!results.is_empty());
+                            if results.is_empty() {
+                                state.borrow_mut().results.clear();
+                                state.borrow_mut().selected = None;
+                                match_group.set_description(Some(&tr(
+                                    "No Steam match. Generated artwork will be used.",
+                                )));
+                            } else {
+                                match_combo.set_selected(0);
+                                state.borrow_mut().selected = Some(results[0].clone());
+                                state.borrow_mut().results = results;
+                                match_group.set_description(Some(&tr(
+                                    "Select the matching game, then continue.",
+                                )));
+                            }
+                        }
+                        Err(error) => {
                             state.borrow_mut().selected = None;
-                            match_group.set_description(Some(&tr(
-                                "No Steam match. Generated artwork will be used.",
-                            )));
-                        } else {
-                            match_combo.set_selected(0);
-                            state.borrow_mut().selected = Some(results[0].clone());
-                            state.borrow_mut().results = results;
-                            match_group.set_description(Some(&tr(
-                                "Select the matching game, then continue.",
+                            match_group.set_description(Some(&format!(
+                                "{}: {error}",
+                                tr("Search failed")
                             )));
                         }
                     }
-                    Err(error) => {
-                        state.borrow_mut().selected = None;
-                        match_group
-                            .set_description(Some(&format!("{}: {error}", tr("Search failed"))));
-                    }
+                    ui_common::fit_dialog_to_content(&dialog_for_done, window_height, 420, 24);
                 },
             );
         }
@@ -205,7 +237,16 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     name_row.connect_changed({
         let continue_button = continue_button.clone();
-        move |row| continue_button.set_sensitive(!row.text().trim().is_empty())
+        let state = state.clone();
+        move |row| {
+            let ready = state.borrow().path.is_some() && !row.text().trim().is_empty();
+            continue_button.set_sensitive(ready);
+        }
+    });
+
+    name_row.connect_apply({
+        let search_button = search_button.clone();
+        move |_| search_button.emit_clicked()
     });
 
     continue_button.connect_clicked({
@@ -236,10 +277,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     if let Some(path) = initial_path {
         let detected = detection::detect_name(&path);
         executable_row.set_subtitle(&path.to_string_lossy());
+        {
+            let mut state_value = state.borrow_mut();
+            state_value.path = Some(path);
+            state_value.name = detected.clone();
+        }
+        name_row.set_sensitive(true);
+        search_button.set_sensitive(true);
         name_row.set_text(&detected);
-        state.borrow_mut().path = Some(path);
-        state.borrow_mut().name = detected;
-        continue_button.set_sensitive(true);
         let search_button = search_button.clone();
         glib::timeout_add_seconds_local_once(1, move || {
             search_button.emit_clicked();
@@ -253,7 +298,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     }
 
-    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 560, 24);
+    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 420, 24);
     dialog.present(Some(&refs.window));
 }
 
