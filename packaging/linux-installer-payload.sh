@@ -362,6 +362,16 @@ main() {
     if [ -f "$dest/share/icons/hicolor/scalable/apps/$APP_SLUG.svg" ]; then
         cp -a "$dest/share/icons/hicolor/scalable/apps/$APP_SLUG.svg" "$icondir/$APP_SLUG.svg"
     fi
+    # GTK icon themes ignore a user hicolor directory that has no index.theme,
+    # which leaves the launcher icon missing on machines where the app is the
+    # first program to install a user icon.
+    if [ ! -f "$data_home/icons/hicolor/index.theme" ] &&
+        [ -f /usr/share/icons/hicolor/index.theme ]; then
+        cp /usr/share/icons/hicolor/index.theme "$data_home/icons/hicolor/index.theme"
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "$data_home/icons/hicolor" >/dev/null 2>&1 || true
+    fi
     progress 75 "Adding desktop integration..."
 
     cat > "$data_home/applications/$APP_ID.desktop" <<DESKTOP

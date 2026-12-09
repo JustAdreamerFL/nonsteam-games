@@ -15,5 +15,13 @@ if [ -f "$ROOT/share/icons/hicolor/scalable/apps/nonsteam-games.svg" ]; then
     cp -a "$ROOT/share/icons/hicolor/scalable/apps/nonsteam-games.svg" \
         "$DATA_HOME/icons/hicolor/scalable/apps/nonsteam-games.svg"
 fi
+# GTK ignores a user hicolor directory without index.theme, so the launcher
+# icon would be missing when this is the first user icon on the account.
+if [ ! -f "$DATA_HOME/icons/hicolor/index.theme" ] && [ -f /usr/share/icons/hicolor/index.theme ]; then
+    cp /usr/share/icons/hicolor/index.theme "$DATA_HOME/icons/hicolor/index.theme"
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
+fi
 echo "Installed to $DEST"
 echo "Launcher: $BIN_HOME/nonsteam-games"
