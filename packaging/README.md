@@ -10,7 +10,7 @@ are the individual steps it calls and are grouped by prefix.
 | Run the app from source | `./build.sh dev` |
 | Run all Rust tests | `./build.sh test` |
 | Regenerate the committed Blueprint `.ui` files | `./build.sh ui` |
-| Build the Linux portable ZIP and `.run` installer for the current architecture | `./build.sh linux [version]` |
+| Build this machine's payload and portable ZIP, then assemble the multiplatform installer | `./build.sh linux [version]` |
 | Build the Windows staged tree and portable ZIP | `packaging/windows-build-packages.sh <version> dist` (MSYS2) |
 | Build the Windows EXE installer from the staged tree | `packaging/windows-build-installer.ps1 -Version <version> -StagingDir dist/win-installable -OutDir dist` (PowerShell) |
 
@@ -18,7 +18,8 @@ are the individual steps it calls and are grouped by prefix.
 
 | File | Role |
 | --- | --- |
-| `linux-build.sh` | Entry point for all Linux artifacts; builds the release binary once, then calls the layout, installer and portable steps. |
+| `linux-build.sh` | Entry point for all Linux artifacts; builds the release binary once, then calls the layout, portable and installer steps. |
+| `linux-multi-installer.sh` | Packs every `dist/payloads/<arch>` into one self-extracting `.run`; it is what makes the installer multiplatform. |
 | `linux-installed-layout.sh` | Turns the built binary into the versioned install tree (`versions/<v>/`, `current.txt`, updater manifest). |
 | `linux-install-user.sh` | The `install.sh` that ships inside the Linux installable layout. |
 | `linux-installer-payload.sh` | Header and logic of the self-extracting Linux `.run` installer. |
@@ -36,12 +37,16 @@ are the individual steps it calls and are grouped by prefix.
 ## Conventions
 
 - Linux scripts use the `linux-` prefix, Windows scripts use `windows-`.
-- Linux artifacts carry the target architecture in the name, for example
-  `NonSteamGames-0.3.4-linux-x86_64-installer.run` and
+- Portable ZIPs carry the target architecture in the name, for example
   `NonSteamGames-0.3.4-linux-aarch64-portable.zip`. The build script reads
   `uname -m` (override with `ARCH=`) and refuses anything but `x86_64` and
   `aarch64`. There is no cross compilation: run it on the target, and the
   release workflow does this on `ubuntu-24.04` and `ubuntu-24.04-arm`.
+- There is one installer for every architecture: `linux-build.sh` leaves each
+  payload in `dist/payloads/<arch>` and `linux-multi-installer.sh` packs them
+  all into `NonSteamGames-<version>-linux-installer.run`. CI builds each
+  payload on its own runner, ships it as an artifact and assembles the
+  installer in the `linux-installer` job.
 - Build entry points live at the top of `packaging/`; helpers live next to them.
 - The release workflow calls `packaging/linux-build.sh`,
   `packaging/windows-build-packages.sh` and
