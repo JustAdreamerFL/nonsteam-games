@@ -5,19 +5,56 @@ on:
     branches: [main, master]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental artifacts only bloat the cache and never survive a fresh runner.
+  CARGO_INCREMENTAL: "0"
+
 jobs:
-  linux:
+  quality:
+    name: Format, lint and test
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Debug info is not needed by fmt, clippy or the tests, and dropping it
+      # keeps the cached target directory small and the compiles short.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Install GTK development packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: linux-x86_64-check
+          cache-on-failure: true
+      - uses: awalsh128/cache-apt-pkgs-action@v2.0.4
+        with:
+          packages: libgtk-4-dev libadwaita-1-dev gettext
+          version: gtk4-x86_64
       - name: Quality gate
         run: ./build.sh check
+
+  release-build:
+    name: Release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          # Shared with the Linux release job so a tag run starts from a warm cache.
+          shared-key: linux-x86_64-release
+          cache-on-failure: true
+      - uses: awalsh128/cache-apt-pkgs-action@v2.0.4
+        with:
+          packages: libgtk-4-dev libadwaita-1-dev gettext
+          version: gtk4-x86_64
       - name: Build release binaries
         run: cargo build --release -p nonsteam-games -p launcher -p updater
