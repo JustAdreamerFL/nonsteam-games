@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Build both release layouts. Portable has no launcher, updater or state.
+# Build the Linux release for this machine: the installed payload, the portable
+# ZIP and the multi-architecture installer assembled from every payload in
+# dist/payloads. Portable has no launcher, updater or state.
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$HERE/Cargo.toml" | head -1)}
 OUT=${2:-$HERE/dist}
 CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HERE/target}
-# Artifact names carry the target architecture: the same script runs on x86_64
-# and on aarch64 (for example a Fedora Asahi MacBook) and both sets ship.
+# Everything here is built natively, never cross compiled: the same script runs
+# on x86_64 and on aarch64 (for example a Fedora Asahi MacBook) and each machine
+# contributes the payload for its own architecture.
 ARCH=${ARCH:-$(uname -m)}
 case "$ARCH" in
     x86_64 | aarch64) ;;
@@ -15,41 +18,47 @@ case "$ARCH" in
         exit 1
         ;;
 esac
-NAME="NonSteamGames-$VERSION-linux-$ARCH"
+PORTABLE="$OUT/NonSteamGames-$VERSION-linux-$ARCH-portable.zip"
+PAYLOAD="$OUT/payloads/$ARCH"
 
 cd "$HERE"
 cargo build --release -p nonsteam-games -p launcher -p updater
 
-rm -rf "$OUT"
-mkdir -p "$OUT/installable-app" "$OUT/portable-app"
+# Keep payloads for other architectures: they are what makes the installer
+# multiplatform and they arrive from the other build machine or from CI.
+rm -rf "$OUT/installable-app" "$OUT/portable-app" "$OUT/installable-linux" "$PAYLOAD"
+mkdir -p "$OUT/installable-app" "$OUT/portable-app" "$OUT/payloads"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/installable-app/nonsteam-games"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
 
-"$HERE/packaging/linux-installed-layout.sh" "$OUT/installable-app" "$VERSION" "$OUT/installable-linux"
-printf '%s\n' "$ARCH" > "$OUT/installable-linux/.arch"
+"$HERE/packaging/linux-installed-layout.sh" "$OUT/installable-app" "$VERSION" "$PAYLOAD"
+printf '%s\n' "$ARCH" > "$PAYLOAD/.arch"
 printf '%s\n' "$ARCH" > "$OUT/portable-app/.arch"
-cp "$HERE/packaging/linux-install-user.sh" "$OUT/installable-linux/install.sh"
-chmod 755 "$OUT/installable-linux/install.sh"
+cp "$HERE/packaging/linux-install-user.sh" "$PAYLOAD/install.sh"
+chmod 755 "$PAYLOAD/install.sh"
 
 # gettext catalogs: the installed app looks at <root>/share/locale and the
 # portable app looks next to its own binary.
 LOCALE_SRC="$CARGO_TARGET_DIR/release/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
 if [ -f "$LOCALE_SRC" ]; then
-    install -Dm644 "$LOCALE_SRC" "$OUT/installable-linux/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
+    install -Dm644 "$LOCALE_SRC" "$PAYLOAD/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
     install -Dm644 "$LOCALE_SRC" "$OUT/portable-app/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
 fi
 
-# The installable artifact is a self-extracting installer with a bundled
-# uninstaller. The portable artifact remains a ZIP because it has no updater,
-# launcher or state and is meant to be run from any directory.
-INSTALLER="$OUT/$NAME-installer.run"
-cat "$HERE/packaging/linux-installer-payload.sh" > "$INSTALLER"
-tar -C "$OUT/installable-linux" -czf - . >> "$INSTALLER"
-chmod 755 "$INSTALLER"
-"$HERE/packaging/linux-portable.sh" "$OUT/portable-app" "$OUT/$NAME-portable.zip"
+"$HERE/packaging/linux-portable.sh" "$OUT/portable-app" "$PORTABLE"
+
+# One installer for every architecture that has a payload here. CI builds each
+# architecture on its own runner, so it skips this step and assembles the
+# installer once both payloads are available.
+INSTALLER="$OUT/NonSteamGames-$VERSION-linux-installer.run"
+if [ "${LINUX_SKIP_INSTALLER:-0}" = 1 ]; then
+    echo "installer: skipped (LINUX_SKIP_INSTALLER=1)"
+else
+    "$HERE/packaging/linux-multi-installer.sh" "$VERSION" "$INSTALLER" "$OUT"/payloads/*
+    echo "installer: $INSTALLER"
+fi
 
 echo "version: $VERSION"
 echo "architecture: $ARCH"
-echo "installable layout: $OUT/installable-linux"
-echo "installer: $INSTALLER"
-echo "portable: $OUT/$NAME-portable.zip"
+echo "payload: $PAYLOAD"
+echo "portable: $PORTABLE"

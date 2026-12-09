@@ -25,7 +25,7 @@ Check:
   check               fmt, lint and test (the release gate)
 
 Package:
-  linux [version]     Build the Linux portable ZIP and installer
+  linux [version]     Build the portable ZIP and the multiplatform installer
   install [version]   Build Linux packages and install them for this user
   clean               cargo clean and remove dist/
   release [version]   check, build Linux, then push a tag for GitHub Actions
@@ -118,7 +118,7 @@ case "$command" in
         pkill -x nonsteam-games 2>/dev/null || true
         sleep 1
         NONSTEAM_INSTALLER_GUI=0 \
-            "$ROOT/dist/NonSteamGames-$version-linux-$(uname -m)-installer.run" --yes
+            "$ROOT/dist/NonSteamGames-$version-linux-installer.run" --yes
         ;;
     clean)
         cd "$ROOT"
