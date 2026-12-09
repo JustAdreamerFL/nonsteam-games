@@ -7,7 +7,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
 <interface>
   <requires lib="gtk" version="4.0"/>
   <object class="AdwApplicationWindow" id="window">
-    <property name="title">Non-Steam games</property>
+    <property name="title">nonsteam games</property>
     <property name="default-width">1000</property>
     <property name="default-height">760</property>
     <property name="width-request">680</property>
@@ -33,7 +33,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             </child>
             <property name="title-widget">
               <object class="AdwWindowTitle" id="window_title">
-                <property name="title">Non-Steam games</property>
+                <property name="title">nonsteam games</property>
               </object>
             </property>
           </object>
@@ -70,7 +70,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <object class="AdwStatusPage" id="empty_page">
                     <property name="title">No non-Steam games</property>
                     <property name="description">Use the + button to add a game to your Steam library.</property>
-                    <property name="icon-name">applications-games-symbolic</property>
+                    <property name="icon-name">nonsteam-games-mark</property>
                     <property name="vexpand">true</property>
                     <property name="hexpand">true</property>
                     <property name="visible">false</property>

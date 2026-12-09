@@ -3,29 +3,51 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const UI_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/ui";
+const ICONS_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/icons";
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let ui_dir = manifest_dir.join("ui").join("generated");
+    let icons_dir = manifest_dir.join("icons");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("out dir"));
     let target = out_dir.join("resources.gresource");
     let manifest = out_dir.join("resources.gresource.xml");
 
     println!("cargo:rerun-if-changed={}", ui_dir.display());
+    println!("cargo:rerun-if-changed={}", icons_dir.display());
 
-    let mut files: Vec<String> = fs::read_dir(&ui_dir)
+    let mut ui_files: Vec<String> = fs::read_dir(&ui_dir)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", ui_dir.display()))
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("ui"))
         .map(|path| file_name(&path))
         .collect();
-    files.sort();
+    ui_files.sort();
+
+    let mut icon_files: Vec<String> = fs::read_dir(&icons_dir)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", icons_dir.display()))
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("svg"))
+        .map(|path| file_name(&path))
+        .collect();
+    icon_files.sort();
 
     let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gresources>\n");
-    xml.push_str("  <gresource prefix=\"/io/github/justadreamerfl/NonSteamGamesRs/ui\">\n");
-    for file in &files {
+    xml.push_str(&format!("  <gresource prefix=\"{UI_PREFIX}\">\n"));
+    for file in &ui_files {
         println!("cargo:rerun-if-changed={}", ui_dir.join(file).display());
-        xml.push_str(&format!("    <file>{file}</file>\n"));
+        xml.push_str(&format!(
+            "    <file alias=\"{file}\">ui/generated/{file}</file>\n"
+        ));
+    }
+    xml.push_str("  </gresource>\n");
+    xml.push_str(&format!("  <gresource prefix=\"{ICONS_PREFIX}\">\n"));
+    for file in &icon_files {
+        println!("cargo:rerun-if-changed={}", icons_dir.join(file).display());
+        xml.push_str(&format!("    <file alias=\"{file}\">icons/{file}</file>\n"));
     }
     xml.push_str("  </gresource>\n</gresources>\n");
 
@@ -33,7 +55,7 @@ fn main() {
     let status = Command::new("glib-compile-resources")
         .arg(&manifest)
         .arg("--sourcedir")
-        .arg(&ui_dir)
+        .arg(&manifest_dir)
         .arg("--target")
         .arg(&target)
         .status()
@@ -80,7 +102,7 @@ fn compile_locales(manifest_dir: &Path, out_dir: &Path) {
 
 fn file_name(path: &Path) -> String {
     path.file_name()
-        .expect("ui file name")
+        .expect("file name")
         .to_string_lossy()
         .into_owned()
 }

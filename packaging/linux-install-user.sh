@@ -10,5 +10,10 @@ cp -a "$ROOT/launcher" "$ROOT/updater" "$ROOT/nonsteam-games" "$DEST/"
 cp -a "$ROOT/versions" "$ROOT/staging" "$ROOT/state" "$ROOT/current.txt" "$DEST/"
 ln -sf "$DEST/nonsteam-games" "$BIN_HOME/nonsteam-games"
 sed "s|^Exec=.*|Exec=$BIN_HOME/nonsteam-games|" "$ROOT/nonsteam-games.desktop" > "$DATA_HOME/applications/nonsteam-games.desktop"
+if [ -f "$ROOT/share/icons/hicolor/scalable/apps/nonsteam-games.svg" ]; then
+    mkdir -p "$DATA_HOME/icons/hicolor/scalable/apps"
+    cp -a "$ROOT/share/icons/hicolor/scalable/apps/nonsteam-games.svg" \
+        "$DATA_HOME/icons/hicolor/scalable/apps/nonsteam-games.svg"
+fi
 echo "Installed to $DEST"
 echo "Launcher: $BIN_HOME/nonsteam-games"
