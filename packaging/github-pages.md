@@ -39,9 +39,8 @@ The signing key must be an environment secret in CI, never in the repository.
 Full artifacts stay on the Release page:
 
 ```text
-NonSteamGames-1.5.0-linux-x86_64-installer.run
+NonSteamGames-1.5.0-linux-installer.run
 NonSteamGames-1.5.0-linux-x86_64-portable.zip
-NonSteamGames-1.5.0-linux-aarch64-installer.run
 NonSteamGames-1.5.0-linux-aarch64-portable.zip
 NonSteamGames-1.5.0-win64-installable.exe
 NonSteamGames-1.5.0-win64-portable.zip

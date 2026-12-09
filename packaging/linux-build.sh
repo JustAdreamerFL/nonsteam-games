@@ -31,7 +31,8 @@ mkdir -p "$OUT/installable-app" "$OUT/portable-app" "$OUT/payloads"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/installable-app/nonsteam-games"
 cp "$CARGO_TARGET_DIR/release/nonsteam-games" "$OUT/portable-app/nonsteam-games"
 
-"$HERE/packaging/linux-installed-layout.sh" "$OUT/installable-app" "$VERSION" "$PAYLOAD"
+"$HERE/packaging/linux-installed-layout.sh" "$OUT/installable-app" "$VERSION" "$PAYLOAD" \
+    "$CARGO_TARGET_DIR/release/launcher" "$CARGO_TARGET_DIR/release/updater"
 printf '%s\n' "$ARCH" > "$PAYLOAD/.arch"
 printf '%s\n' "$ARCH" > "$OUT/portable-app/.arch"
 cp "$HERE/packaging/linux-install-user.sh" "$PAYLOAD/install.sh"
