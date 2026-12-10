@@ -434,7 +434,7 @@ pub(crate) fn install_css() {
         return;
     };
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(
+    provider.load_from_string(
         r#"
         .library-card {
             padding: 0;

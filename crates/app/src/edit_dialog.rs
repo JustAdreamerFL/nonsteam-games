@@ -345,7 +345,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let dialog_for_load = dialog.clone();
     let load: Rc<dyn Fn()> = Rc::new(move || {
         status_for_load.set_label("");
-        ui_common::set_spinner_active(&spinner_for_load, true);
+        spinner_for_load.set_visible(true);
         loading_box_for_load.set_visible(true);
         let game = game_for_load.clone();
         let slots_grid = slots_grid.clone();
@@ -359,7 +359,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
-                ui_common::set_spinner_active(&spinner, false);
+                spinner.set_visible(false);
                 loading_box.set_visible(false);
                 let catalog_value = match result {
                     Ok(value) => value,
