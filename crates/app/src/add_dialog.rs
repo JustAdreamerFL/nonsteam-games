@@ -415,63 +415,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     // Drag and drop: a file dropped anywhere on the page takes the same path as
     // the Choose button. The executable row highlights while the drag hovers.
-    {
-        let file_target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
-        file_target.connect_enter({
-            let executable_row = executable_row.clone();
-            move |_, _, _| {
-                executable_row.add_css_class("drop-active");
-                gdk::DragAction::COPY
-            }
-        });
-        file_target.connect_leave({
-            let executable_row = executable_row.clone();
-            move |_| executable_row.remove_css_class("drop-active")
-        });
-        file_target.connect_drop({
-            let executable_row = executable_row.clone();
-            let apply_path = apply_path.clone();
-            move |_, value, _, _| {
-                executable_row.remove_css_class("drop-active");
-                if let Some(path) = drop_path(value)
-                    && path.is_file()
-                {
-                    apply_path(path);
-                    return true;
-                }
-                false
-            }
-        });
-        select_page.add_controller(file_target);
-
-        let uri_target = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
-        uri_target.connect_enter({
-            let executable_row = executable_row.clone();
-            move |_, _, _| {
-                executable_row.add_css_class("drop-active");
-                gdk::DragAction::COPY
-            }
-        });
-        uri_target.connect_leave({
-            let executable_row = executable_row.clone();
-            move |_| executable_row.remove_css_class("drop-active")
-        });
-        uri_target.connect_drop({
-            let executable_row = executable_row.clone();
-            let apply_path = apply_path.clone();
-            move |_, value, _, _| {
-                executable_row.remove_css_class("drop-active");
-                if let Some(path) = drop_path(value)
-                    && path.is_file()
-                {
-                    apply_path(path);
-                    return true;
-                }
-                false
-            }
-        });
-        select_page.add_controller(uri_target);
-    }
+    // Targets are installed on the page and on the rows under the pointer so
+    // the drop is caught no matter which child widget is hit-tested.
+    install_drop_targets(&select_page, &apply_path, &executable_row);
+    install_drop_targets(&drop_hint, &apply_path, &executable_row);
+    install_drop_targets(&executable_row, &apply_path, &executable_row);
 
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 420, 24);
     crate::track_dialog(&dialog);
@@ -701,6 +649,43 @@ fn build_review_page(
     });
 
     page
+}
+
+fn install_drop_targets(
+    widget: &impl IsA<gtk::Widget>,
+    apply_path: &Rc<dyn Fn(PathBuf)>,
+    executable_row: &adw::ActionRow,
+) {
+    let actions = gdk::DragAction::COPY | gdk::DragAction::MOVE;
+    for content_type in [gdk::FileList::static_type(), glib::Type::STRING] {
+        let target = gtk::DropTarget::new(content_type, actions);
+        target.connect_enter({
+            let row = executable_row.clone();
+            move |_, _, _| {
+                row.add_css_class("drop-active");
+                gdk::DragAction::COPY
+            }
+        });
+        target.connect_leave({
+            let row = executable_row.clone();
+            move |_| row.remove_css_class("drop-active")
+        });
+        target.connect_drop({
+            let row = executable_row.clone();
+            let apply_path = apply_path.clone();
+            move |_, value, _, _| {
+                row.remove_css_class("drop-active");
+                if let Some(path) = drop_path(value)
+                    && path.is_file()
+                {
+                    apply_path(path);
+                    return true;
+                }
+                false
+            }
+        });
+        widget.add_controller(target);
+    }
 }
 
 fn drop_path(value: &glib::Value) -> Option<PathBuf> {
