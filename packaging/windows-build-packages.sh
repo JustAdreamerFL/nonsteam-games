@@ -15,9 +15,39 @@ mkdir -p "$OUT/win-installable/versions/$VERSION" "$OUT/win-portable"
 say() { printf '[%3ss] %s\n' "$SECONDS" "$*"; }
 
 # Both trees ship the same executable, so the runtime DLL closure only has to
-# be walked once. ldd runs once per module and is the slowest part of staging.
+# be resolved once. Reading the import table with objdump costs one process per
+# module, while ldd spawns several per module and needs tens of seconds for the
+# GTK set. Falls back to ldd when the import table cannot be read.
 RUNTIME_DLLS=()
-collect_runtime_dlls() {
+DLL_METHOD=objdump
+
+collect_runtime_dlls_objdump() {
+  local exe=$1
+  local -A map=() seen=()
+  local file
+  for file in "$PREFIX"/bin/*.dll; do
+    [ -e "$file" ] || continue
+    map[$(basename "$file" | tr 'A-Z' 'a-z')]=$file
+  done
+  local -a queue=("$exe")
+  while [ ${#queue[@]} -gt 0 ]; do
+    local item=${queue[0]}
+    local name path
+    queue=("${queue[@]:1}")
+    while IFS= read -r name; do
+      name=$(printf '%s' "$name" | tr 'A-Z' 'a-z')
+      [ -z "$name" ] && continue
+      [ -n "${seen[$name]:-}" ] && continue
+      path=${map[$name]:-}
+      [ -z "$path" ] && continue
+      seen[$name]=1
+      RUNTIME_DLLS+=("$path")
+      queue+=("$path")
+    done < <(objdump -p "$item" 2>/dev/null | awk '/DLL Name:/ {print $3}')
+  done
+}
+
+collect_runtime_dlls_ldd() {
   local exe=$1
   local -a queue=("$exe")
   local -A seen=()
@@ -36,6 +66,17 @@ collect_runtime_dlls() {
       queue+=("$dll")
     done < <(ldd "$item" 2>/dev/null || true)
   done
+}
+
+collect_runtime_dlls() {
+  RUNTIME_DLLS=()
+  collect_runtime_dlls_objdump "$1"
+  if [ ${#RUNTIME_DLLS[@]} -lt 5 ]; then
+    echo "objdump resolved ${#RUNTIME_DLLS[@]} DLLs, falling back to ldd" >&2
+    RUNTIME_DLLS=()
+    collect_runtime_dlls_ldd "$1"
+    DLL_METHOD=ldd
+  fi
 }
 
 copy_runtime() {
@@ -66,7 +107,7 @@ copy_locales() {
 }
 
 collect_runtime_dlls "$APP"
-say "runtime DLLs: ${#RUNTIME_DLLS[@]}"
+say "runtime DLLs: ${#RUNTIME_DLLS[@]} via $DLL_METHOD"
 
 INSTALLED="$OUT/win-installable"
 mkdir -p "$INSTALLED/versions/$VERSION"
