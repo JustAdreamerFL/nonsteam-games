@@ -22,24 +22,35 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           </object>
         </child>
         <property name="content">
-          <object class="AdwPreferencesPage">
+          <object class="GtkOverlay">
             <child>
-              <object class="AdwPreferencesGroup" id="intro_group">
-                <property name="title">Artwork</property>
-                <property name="description">This is what Steam uses now. Click a card to change only that artwork.</property>
-              </object>
-            </child>
-            <child>
-              <object class="AdwPreferencesGroup">
+              <object class="AdwPreferencesPage">
                 <child>
-                  <object class="GtkGrid" id="slots_grid">
-                    <property name="column-homogeneous">true</property>
-                    <property name="column-spacing">10</property>
-                    <property name="row-spacing">10</property>
-                    <property name="halign">3</property>
-                    <property name="margin-top">6</property>
+                  <object class="AdwPreferencesGroup" id="intro_group">
+                    <property name="title">Artwork</property>
+                    <property name="description">This is what Steam uses now. Click a card to change only that artwork.</property>
                   </object>
                 </child>
+                <child>
+                  <object class="AdwPreferencesGroup">
+                    <child>
+                      <object class="GtkGrid" id="slots_grid">
+                        <property name="column-homogeneous">true</property>
+                        <property name="column-spacing">10</property>
+                        <property name="row-spacing">10</property>
+                        <property name="halign">3</property>
+                        <property name="margin-top">6</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="GtkBox" id="loading_box">
+                <property name="halign">3</property>
+                <property name="valign">3</property>
+                <property name="visible">false</property>
               </object>
             </child>
           </object>
@@ -57,6 +68,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <property name="xalign">0</property>
                 <property name="ellipsize">3</property>
                 <property name="single-line-mode">true</property>
+                <property name="valign">3</property>
                 <style>
                   <class name="dim-label"/>
                 </style>

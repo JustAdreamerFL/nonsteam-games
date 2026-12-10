@@ -23,6 +23,40 @@ fn texture_bytes(texture: &gdk::Texture) -> usize {
         .saturating_mul(4)
 }
 
+/// A loading spinner in the Adwaita look: `Adw.Spinner` when the running
+/// libadwaita has it (1.6 and newer) and a `Gtk.Spinner` otherwise. The app
+/// still ships against the 1.5 stack that Ubuntu 24.04 provides, so the
+/// Adwaita widget is created by class name instead of the compile time
+/// binding. Unlike `Gtk.Spinner`, `Adw.Spinner` keeps animating when the
+/// desktop turns animations off.
+pub fn loading_spinner() -> gtk::Widget {
+    if adw::minor_version() >= 6
+        && let Some(widget) = adw_spinner()
+    {
+        return widget;
+    }
+    let spinner = gtk::Spinner::new();
+    spinner.start();
+    spinner.upcast()
+}
+
+fn adw_spinner() -> Option<gtk::Widget> {
+    let builder = gtk::Builder::new();
+    builder
+        .add_from_string(r#"<interface><object class="AdwSpinner" id="spinner"/></interface>"#)
+        .ok()?;
+    builder.object("spinner")
+}
+
+/// Shows or hides a spinner from [`loading_spinner`]. Only the fallback
+/// `Gtk.Spinner` needs to be stopped, `Adw.Spinner` animates on its own.
+pub fn set_spinner_active(spinner: &gtk::Widget, active: bool) {
+    if let Some(fallback) = spinner.downcast_ref::<gtk::Spinner>() {
+        fallback.set_spinning(active);
+    }
+    spinner.set_visible(active);
+}
+
 pub fn run_async<T, F, D>(work: F, done: D)
 where
     T: Send + 'static,

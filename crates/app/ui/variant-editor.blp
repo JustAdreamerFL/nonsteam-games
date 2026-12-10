@@ -14,20 +14,29 @@ Adw.Dialog variant_dialog {
       };
     }
 
-    content: Adw.PreferencesPage {
-      Adw.PreferencesGroup intro_group {
-        title: "Artwork";
-        description: "This is what Steam uses now. Click a card to change only that artwork.";
+    content: Gtk.Overlay {
+      Adw.PreferencesPage {
+        Adw.PreferencesGroup intro_group {
+          title: "Artwork";
+          description: "This is what Steam uses now. Click a card to change only that artwork.";
+        }
+
+        Adw.PreferencesGroup {
+          Gtk.Grid slots_grid {
+            column-homogeneous: true;
+            column-spacing: 10;
+            row-spacing: 10;
+            halign: center;
+            margin-top: 6;
+          }
+        }
       }
 
-      Adw.PreferencesGroup {
-        Gtk.Grid slots_grid {
-          column-homogeneous: true;
-          column-spacing: 10;
-          row-spacing: 10;
-          halign: center;
-          margin-top: 6;
-        }
+      [overlay]
+      Gtk.Box loading_box {
+        halign: center;
+        valign: center;
+        visible: false;
       }
     };
 
@@ -44,6 +53,7 @@ Adw.Dialog variant_dialog {
         xalign: 0;
         ellipsize: end;
         single-line-mode: true;
+        valign: center;
         styles ["dim-label"]
       }
 
