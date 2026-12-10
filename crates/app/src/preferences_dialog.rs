@@ -1,13 +1,12 @@
-use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::{live_artwork, paths, sgdb};
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
 
 use crate::i18n::tr;
+use crate::live_status::{self, StatusRow};
 use crate::setup_dialog;
 use crate::{UiRefs, ui_builder, ui_common};
 
@@ -24,8 +23,8 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     let live_expander: adw::ExpanderRow = builder.object("live_expander").expect("live expander");
     let live_row: adw::SwitchRow = builder.object("live_row").expect("live row");
     let live_status: adw::ActionRow = builder.object("live_status").expect("live status");
-    let restart_row: adw::ActionRow = builder.object("restart_row").expect("restart row");
-    let restart_button: gtk::Button = builder.object("restart_button").expect("restart button");
+    let status_icon: gtk::Image = builder.object("cef_status_icon").expect("status icon");
+    let fix_button: gtk::Button = builder.object("cef_fix_button").expect("fix button");
     let warning_local: adw::ActionRow = builder.object("warning_local").expect("warning local");
     let warning_restart: adw::ActionRow =
         builder.object("warning_restart").expect("warning restart");
@@ -54,15 +53,9 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     )));
     live_row.set_title(&tr("Enable live artwork"));
     live_row.set_subtitle(&tr("Steam must be restarted after changing this."));
-    live_status.set_title(&tr("Status"));
 
     live_expander.set_title(&tr("Use CEF live apply"));
     live_expander.set_subtitle(&tr("Expand to read the security warnings before enabling."));
-    restart_row.set_title(&tr("Restart Steam"));
-    restart_row.set_subtitle(&tr(
-        "Closes running games. Use this after changing the setting above.",
-    ));
-    restart_button.set_label(&tr("Restart Steam"));
     warning_local.set_title(&tr("Local process access"));
     warning_local.set_subtitle(&tr(
         "While enabled, another program running as you can control Steam and read your session.",
@@ -80,24 +73,36 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.",
     ));
 
+    let status = StatusRow::new(live_status, status_icon, fix_button.clone());
+    fix_button.connect_clicked({
+        let refs = refs.clone();
+        let dialog = dialog.clone();
+        let status = status.clone();
+        move |_| {
+            let refs_done = refs.clone();
+            let status_done = status.clone();
+            live_status::restart_steam(&refs, &dialog, move || {
+                refresh_status(&refs_done, &status_done);
+            });
+        }
+    });
+
     let enabled = live_artwork::enabled();
     live_row.set_active(enabled);
     live_expander.set_expanded(enabled);
-    update_live_status(&live_status, &restart_row, enabled);
+    refresh_status(refs, &status);
 
     let updating = Rc::new(Cell::new(false));
     let updating_for_signal = updating.clone();
     let dialog_for_signal = dialog.clone();
     let refs_for_signal = refs.clone();
-    let live_status_for_signal = live_status.clone();
-    let restart_row_for_signal = restart_row.clone();
+    let status_for_signal = status.clone();
     live_row.connect_active_notify(move |row| {
         if updating_for_signal.get() {
             return;
         }
         let desired = row.is_active();
         if desired == live_artwork::enabled() {
-            update_live_status(&live_status_for_signal, &restart_row_for_signal, desired);
             return;
         }
         if !desired {
@@ -111,7 +116,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             };
             match live_artwork::set_enabled(&root, false) {
                 Ok(()) => {
-                    update_live_status(&live_status_for_signal, &restart_row_for_signal, false);
+                    refresh_status(&refs_for_signal, &status_for_signal);
                     ui_common::toast(
                         &refs_for_signal.toast,
                         &tr("Live artwork disabled. Restart Steam to close the debug port."),
@@ -140,8 +145,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         let updating = updating_for_signal.clone();
         let row = row.clone();
         let refs = refs_for_signal.clone();
-        let live_status = live_status_for_signal.clone();
-        let restart_row = restart_row_for_signal.clone();
+        let status = status_for_signal.clone();
         let dialog = dialog_for_signal.clone();
         alert.connect_response(None, move |_, response| {
             if response != "enable" {
@@ -155,7 +159,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             };
             match live_artwork::set_enabled(&root, true) {
                 Ok(()) => {
-                    update_live_status(&live_status, &restart_row, true);
+                    refresh_status(&refs, &status);
                     ui_common::toast(
                         &refs.toast,
                         &tr("Live artwork enabled. Restart Steam to activate the debug port."),
@@ -169,66 +173,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         });
         crate::track_dialog(alert.upcast_ref());
         alert.present(Some(&dialog));
-    });
-
-    restart_button.connect_clicked({
-        let refs = refs.clone();
-        let restart_button = restart_button.clone();
-        let live_status = live_status.clone();
-        let restart_row = restart_row.clone();
-        let dialog = dialog.clone();
-        move |_| {
-            let alert = adw::AlertDialog::builder()
-                .heading(tr("Restart Steam?"))
-                .body(tr(
-                    "Steam will close running games and start again. Use this only when no game is running.",
-                ))
-                .build();
-            alert.add_response("cancel", &tr("Cancel"));
-            alert.add_response("restart", &tr("Restart"));
-            alert.set_response_appearance("restart", adw::ResponseAppearance::Suggested);
-            alert.set_default_response(Some("cancel"));
-            alert.set_close_response("cancel");
-
-            let refs = refs.clone();
-            let restart_button = restart_button.clone();
-            let live_status = live_status.clone();
-            let restart_row = restart_row.clone();
-            alert.connect_response(None, move |_, response| {
-                if response != "restart" {
-                    return;
-                }
-                restart_button.set_sensitive(false);
-                let refs = refs.clone();
-                let restart_button = restart_button.clone();
-                let live_status = live_status.clone();
-                let restart_row = restart_row.clone();
-                ui_common::run_async(
-                    live_artwork::restart_steam,
-                    move |result| {
-                        match result {
-                            Ok(()) => {
-                                ui_common::toast(&refs.toast, &tr("Steam is restarting"));
-                                glib::timeout_add_seconds_local_once(5, move || {
-                                    update_live_status(
-                                        &live_status,
-                                        &restart_row,
-                                        live_artwork::enabled(),
-                                    );
-                                    restart_button.set_sensitive(true);
-                                });
-                            }
-                            Err(error) => {
-                                ui_common::toast(&refs.toast, &error.to_string());
-                                restart_button.set_sensitive(true);
-                            }
-                        }
-                    },
-                );
-            });
-            crate::track_dialog(alert.upcast_ref());
-            alert.present(Some(&dialog));
-        }
     });
 
     setup.connect_clicked({
@@ -249,41 +193,13 @@ fn set_switch(row: &adw::SwitchRow, updating: &Rc<Cell<bool>>, active: bool) {
     updating.set(false);
 }
 
-fn update_live_status(row: &adw::ActionRow, restart_row: &adw::ActionRow, enabled: bool) {
-    if !enabled {
-        row.set_visible(false);
-        restart_row.set_visible(false);
-        return;
-    }
-    row.set_visible(true);
-    if live_artwork::probe() {
-        row.set_subtitle(&tr(
-            "Enabled. The debug port is active; artwork changes apply live.",
-        ));
-        restart_row.set_visible(false);
-    } else if paths::steam_running() {
-        row.set_subtitle(&tr(
-            "Steam is running, but the debug port is not available. Restart Steam to activate it.",
-        ));
-        restart_row.set_visible(true);
-    } else {
-        row.set_subtitle(&tr("Enabled. Start Steam to activate the debug port."));
-        restart_row.set_visible(false);
-    }
-    let row = row.clone();
-    glib::timeout_add_local_once(Duration::from_millis(200), move || {
-        scroll_to_bottom(row.upcast_ref());
+/// Re-read the CEF state and paint the pill, the tinted row and the library
+/// banner. The probe talks HTTP, so it runs on a worker thread.
+fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow) {
+    let status = status.clone();
+    let banner = refs.cef_banner.clone();
+    ui_common::run_async(live_status::detect, move |state| {
+        status.set_state(state);
+        live_status::apply_banner(&banner, state);
     });
-}
-
-fn scroll_to_bottom(widget: &gtk::Widget) {
-    let mut current = widget.parent();
-    while let Some(parent) = current {
-        if let Some(scroller) = parent.downcast_ref::<gtk::ScrolledWindow>() {
-            let adjustment = scroller.vadjustment();
-            adjustment.set_value(adjustment.upper() - adjustment.page_size());
-            return;
-        }
-        current = parent.parent();
-    }
 }

@@ -44,6 +44,12 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
               <object class="GtkBox" id="content_box">
                 <property name="orientation">1</property>
                 <child>
+                  <object class="AdwBanner" id="cef_banner">
+                    <property name="title">Live artwork needs a Steam restart</property>
+                    <property name="revealed">false</property>
+                  </object>
+                </child>
+                <child>
                   <object class="GtkScrolledWindow" id="scroller">
                     <property name="vexpand">true</property>
                     <property name="hscrollbar-policy">2</property>

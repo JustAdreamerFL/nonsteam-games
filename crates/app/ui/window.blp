@@ -30,6 +30,11 @@ Adw.ApplicationWindow window {
       Gtk.Box content_box {
         orientation: vertical;
 
+        Adw.Banner cef_banner {
+          title: "Live artwork needs a Steam restart";
+          revealed: false;
+        }
+
         Gtk.ScrolledWindow scroller {
           vexpand: true;
           hscrollbar-policy: never;

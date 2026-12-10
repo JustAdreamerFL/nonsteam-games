@@ -17,6 +17,7 @@ mod edit_dialog;
 mod i18n;
 mod image_cache;
 mod library;
+mod live_status;
 mod preferences_dialog;
 mod setup_dialog;
 mod tilt_picture;
@@ -40,6 +41,7 @@ pub(crate) struct UiRefs {
     pub scroller: gtk::ScrolledWindow,
     pub empty_page: adw::StatusPage,
     pub empty_button: gtk::Button,
+    pub cef_banner: adw::Banner,
 }
 
 pub(crate) fn ui_builder(name: &str) -> gtk::Builder {
@@ -206,6 +208,7 @@ fn build_ui(app: &adw::Application) {
         .object("empty_add_button")
         .expect("empty state add button");
     let window_title: adw::WindowTitle = builder.object("window_title").expect("window title");
+    let cef_banner: adw::Banner = builder.object("cef_banner").expect("cef banner");
 
     window.set_title(Some(&tr("nonsteam games")));
     window_title.set_title(&tr("nonsteam games"));
@@ -227,6 +230,7 @@ fn build_ui(app: &adw::Application) {
         scroller,
         empty_page,
         empty_button: empty_button.clone(),
+        cef_banner,
     });
 
     library::refresh(&refs);
@@ -305,7 +309,10 @@ fn build_ui(app: &adw::Application) {
     app.set_accels_for_action("win.close-window", &["<Control>w"]);
     app.set_accels_for_action("app.quit", &["<Control>q"]);
 
+    cef_banner_for_clicks(refs.clone());
+
     window.present();
+    live_status::start_banner_watch(&refs);
 
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_EDIT").is_some() {
@@ -486,6 +493,21 @@ fn show_shortcuts(refs: &UiRefs) {
     crate::present_dialog("shortcuts", dialog.upcast_ref(), &refs.window);
 }
 
+/// The banner's own button restarts Steam, so the one fix for a dead debug
+/// port is reachable from the library without opening Preferences.
+fn cef_banner_for_clicks(refs: Rc<UiRefs>) {
+    refs.cef_banner.connect_button_clicked({
+        let refs = refs.clone();
+        move |_banner| {
+            let refs_done = refs.clone();
+            let window = refs.window.clone();
+            live_status::restart_steam(&refs, &window, move || {
+                live_status::refresh_banner(&refs_done);
+            });
+        }
+    });
+}
+
 fn shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
     let row = adw::ActionRow::builder().title(title).build();
     let label = gtk::Label::new(Some(accel));
@@ -501,6 +523,18 @@ pub(crate) fn install_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(
         r#"
+        .cef-status-off {
+            background-color: alpha(currentColor, 0.06);
+        }
+        .cef-status-active {
+            background-color: alpha(@success_bg_color, 0.22);
+        }
+        .cef-status-warning {
+            background-color: alpha(@warning_bg_color, 0.24);
+        }
+        .cef-status-error {
+            background-color: alpha(@error_bg_color, 0.24);
+        }
         .library-card {
             padding: 0;
             border-radius: 12px;
