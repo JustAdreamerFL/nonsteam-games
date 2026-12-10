@@ -44,6 +44,46 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
               <object class="GtkBox" id="content_box">
                 <property name="orientation">1</property>
                 <child>
+                  <object class="GtkRevealer" id="cef_banner_revealer">
+                    <property name="reveal-child">false</property>
+                    <property name="transition-type">5</property>
+                    <property name="transition-duration">200</property>
+                    <property name="child">
+                      <object class="GtkBox" id="cef_banner">
+                        <property name="orientation">0</property>
+                        <property name="spacing">12</property>
+                        <style>
+                          <class name="cef-banner"/>
+                        </style>
+                        <child>
+                          <object class="GtkImage" id="cef_banner_icon">
+                            <property name="icon-name">dialog-warning-symbolic</property>
+                            <property name="valign">3</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="cef_banner_label">
+                            <property name="label"></property>
+                            <property name="hexpand">true</property>
+                            <property name="xalign">0</property>
+                            <property name="wrap">true</property>
+                            <style>
+                              <class name="heading"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="cef_banner_button">
+                            <property name="label">Restart Steam</property>
+                            <property name="valign">3</property>
+                            <property name="visible">false</property>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
                   <object class="GtkScrolledWindow" id="scroller">
                     <property name="vexpand">true</property>
                     <property name="hscrollbar-policy">2</property>

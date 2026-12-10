@@ -33,6 +33,31 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             <property name="title">Live artwork</property>
             <property name="description">Optional. Apply artwork without restarting Steam.</property>
             <child>
+              <object class="AdwActionRow" id="live_status">
+                <property name="title">Live artwork is off</property>
+                <property name="subtitle">Artwork is applied the next time Steam starts.</property>
+                <style>
+                  <class name="cef-status-off"/>
+                </style>
+                <child type="prefix">
+                  <object class="GtkImage" id="cef_status_icon">
+                    <property name="icon-name">dialog-information-symbolic</property>
+                    <property name="valign">3</property>
+                    <style>
+                      <class name="dim-label"/>
+                    </style>
+                  </object>
+                </child>
+                <child type="suffix">
+                  <object class="GtkButton" id="cef_fix_button">
+                    <property name="label">Restart Steam</property>
+                    <property name="valign">3</property>
+                    <property name="visible">false</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
               <object class="AdwExpanderRow" id="live_expander">
                 <property name="title">Use CEF live apply</property>
                 <property name="subtitle">Expand to read the security warnings before enabling.</property>
@@ -64,26 +89,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <object class="AdwSwitchRow" id="live_row">
                     <property name="title">Enable live artwork</property>
                     <property name="subtitle">Steam must be restarted after changing this.</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwActionRow" id="live_status">
-                    <property name="title">Status</property>
-                    <property name="subtitle">Loading...</property>
-                    <property name="visible">false</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwActionRow" id="restart_row">
-                    <property name="title">Restart Steam</property>
-                    <property name="subtitle">Closes running games. Use this when Steam is running without its debug port.</property>
-                    <property name="visible">false</property>
-                    <child type="suffix">
-                      <object class="GtkButton" id="restart_button">
-                        <property name="label">Restart Steam</property>
-                        <property name="valign">3</property>
-                      </object>
-                    </child>
                   </object>
                 </child>
               </object>

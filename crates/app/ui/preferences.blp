@@ -25,6 +25,26 @@ Adw.PreferencesDialog preferences_dialog {
       title: "Live artwork";
       description: "Optional. Apply artwork without restarting Steam.";
 
+      Adw.ActionRow live_status {
+        title: "Live artwork is off";
+        subtitle: "Artwork is applied the next time Steam starts.";
+        styles ["cef-status-off"]
+
+        [prefix]
+        Gtk.Image cef_status_icon {
+          icon-name: "dialog-information-symbolic";
+          valign: center;
+          styles ["dim-label"]
+        }
+
+        [suffix]
+        Gtk.Button cef_fix_button {
+          label: "Restart Steam";
+          valign: center;
+          visible: false;
+        }
+      }
+
       Adw.ExpanderRow live_expander {
         title: "Use CEF live apply";
         subtitle: "Expand to read the security warnings before enabling.";
@@ -52,24 +72,6 @@ Adw.PreferencesDialog preferences_dialog {
         Adw.SwitchRow live_row {
           title: "Enable live artwork";
           subtitle: "Steam must be restarted after changing this.";
-        }
-
-        Adw.ActionRow live_status {
-          title: "Status";
-          subtitle: "Loading...";
-          visible: false;
-        }
-
-        Adw.ActionRow restart_row {
-          title: "Restart Steam";
-          subtitle: "Closes running games. Use this when Steam is running without its debug port.";
-          visible: false;
-
-          [suffix]
-          Gtk.Button restart_button {
-            label: "Restart Steam";
-            valign: center;
-          }
         }
       }
     }
