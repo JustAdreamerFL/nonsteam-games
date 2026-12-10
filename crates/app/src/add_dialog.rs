@@ -127,6 +127,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let term = name_row.text().trim().to_string();
             match_group.set_visible(true);
             appid_row.set_visible(true);
+            // Grow the sheet as soon as the match rows appear, so the dialog
+            // does not stay at the empty-state height while Steam answers.
+            ui_common::fit_dialog_to_content_later(&dialog);
             if term.is_empty() {
                 match_group.set_description(Some(&tr("Enter a game name first.")));
                 return;
@@ -417,6 +420,17 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     install_drop_targets(&select_page, &apply_path, &executable_row);
     install_drop_targets(&drop_hint, &apply_path, &executable_row);
     install_drop_targets(&executable_row, &apply_path, &executable_row);
+
+    // Debug harness: take the executable path while the dialog is already on
+    // screen, which is what choosing a file does interactively.
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("NONSTEAM_TEST_ADD_EXE_LATE") {
+        let apply_path = apply_path.clone();
+        let path = PathBuf::from(path);
+        glib::timeout_add_seconds_local_once(4, move || {
+            apply_path(path);
+        });
+    }
 
     crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));

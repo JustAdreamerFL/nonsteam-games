@@ -123,7 +123,8 @@ pub fn fit_dialog_to_content(dialog: &adw::Dialog) {
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
         println!(
-            "DIALOG-FIT title={:?} content_h={} child_h={}",
+            "DIALOG-FIT t_ms={} title={:?} content_h={} child_h={}",
+            glib::monotonic_time() / 1000,
             dialog.title().to_string(),
             dialog.content_height(),
             dialog.child().map(|child| child.height()).unwrap_or(0)

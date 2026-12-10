@@ -74,8 +74,16 @@ pub(crate) fn track_dialog(dialog: &adw::Dialog) {
         dialog.connect_map(move |dialog| {
             let dialog = dialog.clone();
             let title = title.clone();
+            // NONSTEAM_TEST_METRICS_MS samples faster, for watching a size
+            // transition (picking an executable, an expanded row) frame by frame.
+            let interval = std::env::var("NONSTEAM_TEST_METRICS_MS")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(1000)
+                .max(50);
+            let limit = if interval < 1000 { 200 } else { 12 };
             let mut samples = 0u32;
-            glib::timeout_add_local(Duration::from_millis(1000), move || {
+            glib::timeout_add_local(Duration::from_millis(interval), move || {
                 samples += 1;
                 let natural = dialog
                     .child()
@@ -90,14 +98,15 @@ pub(crate) fn track_dialog(dialog: &adw::Dialog) {
                     .map(|child| (child.width(), child.height()))
                     .unwrap_or((0, 0));
                 println!(
-                    "DIALOG-METRICS sample={samples} title={title:?} w={} h={} content_w={} content_h={} follows={} child_natural_h={natural} child_w={child_w} child_h={child_h}",
+                    "DIALOG-METRICS t_ms={} sample={samples} title={title:?} w={} h={} content_w={} content_h={} follows={} child_natural_h={natural} child_w={child_w} child_h={child_h}",
+                    glib::monotonic_time() / 1000,
                     dialog.width(),
                     dialog.height(),
                     dialog.content_width(),
                     dialog.content_height(),
                     dialog.follows_content_size()
                 );
-                if samples >= 12 {
+                if samples >= limit {
                     glib::ControlFlow::Break
                 } else {
                     glib::ControlFlow::Continue
