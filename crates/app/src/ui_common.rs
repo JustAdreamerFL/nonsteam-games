@@ -23,6 +23,12 @@ fn texture_bytes(texture: &gdk::Texture) -> usize {
         .saturating_mul(4)
 }
 
+/// The loading indicator GNOME apps use. Adwaita animates it itself and
+/// scales it to the space it is given, so no spinning toggle is needed.
+pub fn loading_spinner() -> adw::Spinner {
+    adw::Spinner::new()
+}
+
 pub fn run_async<T, F, D>(work: F, done: D)
 where
     T: Send + 'static,

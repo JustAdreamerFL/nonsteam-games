@@ -135,6 +135,10 @@ msgstr "Nastavený"
 msgid "Continue"
 msgstr "Pokračovať"
 
+#: crates/app/src/edit_dialog.rs:355
+msgid "Could not load the artwork: {error}"
+msgstr "Nepodarilo sa načítať obrázky: {error}"
+
 #: crates/app/src/add_dialog.rs:504
 msgid "Create Shortcut"
 msgstr "Vytvoriť odkaz"

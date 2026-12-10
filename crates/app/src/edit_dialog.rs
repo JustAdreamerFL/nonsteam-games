@@ -20,8 +20,10 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let edit_preview: gtk::Picture = builder.object("edit_preview").expect("edit preview");
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
-    let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
-    let store_row: adw::EntryRow = builder.object("store_row").expect("store row");
+    let name_label: gtk::Label = builder.object("name_label").expect("name label");
+    let store_label: gtk::Label = builder.object("store_label").expect("store label");
+    let name_entry: gtk::Entry = builder.object("name_entry").expect("name entry");
+    let store_entry: gtk::Entry = builder.object("store_entry").expect("store entry");
     let save: gtk::Button = builder.object("save_button").expect("save button");
     let artwork_row: adw::ActionRow = builder.object("artwork_row").expect("artwork row");
     let artwork_button: gtk::Button = builder.object("artwork_button").expect("artwork button");
@@ -51,9 +53,15 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         preview_group.set_visible(false);
     }
     details_group.set_title(&tr("Game details"));
-    name_row.set_title(&tr("Game name"));
-    name_row.set_text(&game.name);
-    store_row.set_title(&tr("Steam app ID"));
+    name_label.set_label(&tr("Game name"));
+    name_entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+        name_label.upcast_ref()
+    ])]);
+    name_entry.set_text(&game.name);
+    store_label.set_label(&tr("Steam app ID"));
+    store_entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+        store_label.upcast_ref()
+    ])]);
     save.set_label(&tr("Save changes"));
     artwork_group.set_title(&tr("Artwork"));
     danger_group.set_title(&tr("Danger zone"));
@@ -67,7 +75,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     remove.set_label(&tr("Remove"));
 
     if let Some(saved) = steam::stored_store_appid(game) {
-        store_row.set_text(&saved.to_string());
+        store_entry.set_text(&saved.to_string());
     }
 
     let saved_id = Rc::new(RefCell::new(steam::stored_store_appid(game)));
@@ -110,13 +118,13 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     let update_save = {
         let save = save.clone();
-        let name_row = name_row.clone();
-        let store_row = store_row.clone();
+        let name_entry = name_entry.clone();
+        let store_entry = store_entry.clone();
         let saved_id = saved_id.clone();
         let original_name = game.name.clone();
         Rc::new(move || {
-            let current_name = name_row.text().trim().to_string();
-            let current_id = store_row.text().trim().to_string();
+            let current_name = name_entry.text().trim().to_string();
+            let current_id = store_entry.text().trim().to_string();
             let saved_text = saved_id
                 .borrow()
                 .map(|value| value.to_string())
@@ -127,11 +135,11 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             );
         })
     };
-    name_row.connect_changed({
+    name_entry.connect_changed({
         let update_save = update_save.clone();
         move |_| update_save()
     });
-    store_row.connect_changed({
+    store_entry.connect_changed({
         let update_save = update_save.clone();
         move |_| update_save()
     });
@@ -141,10 +149,10 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let refs_for_save = refs.clone();
     let game_for_save = game.clone();
     let saved_id_for_save = saved_id.clone();
-    let store_row_for_save = store_row.clone();
+    let store_entry_for_save = store_entry.clone();
     save.connect_clicked(move |_| {
-        let new_name = name_row.text().trim().to_string();
-        let id_text = store_row_for_save.text().trim().to_string();
+        let new_name = name_entry.text().trim().to_string();
+        let id_text = store_entry_for_save.text().trim().to_string();
         if new_name.is_empty() {
             ui_common::toast(&refs_for_save.toast, &tr("The game name cannot be empty."));
             return;
@@ -233,16 +241,16 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     if steam::stored_store_appid(game).is_none() {
         let game = game.clone();
-        let store_row = store_row.clone();
+        let store_entry = store_entry.clone();
         let saved_id = saved_id.clone();
         let update_save = update_save.clone();
         ui_common::run_async(
             move || steam::store_appid_for(&game),
             move |resolved| {
                 if let Some(id) = resolved
-                    && store_row.text().trim().is_empty()
+                    && store_entry.text().trim().is_empty()
                 {
-                    store_row.set_text(&id.to_string());
+                    store_entry.set_text(&id.to_string());
                     *saved_id.borrow_mut() = Some(id);
                     update_save();
                 }
@@ -308,6 +316,10 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
     let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
     let status: gtk::Label = builder.object("status_label").expect("status label");
+    let loading_box: gtk::Box = builder.object("loading_box").expect("loading box");
+    let spinner = ui_common::loading_spinner();
+    spinner.set_size_request(32, 32);
+    loading_box.append(&spinner);
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
     dialog.set_title(&tr("Artwork"));
@@ -323,13 +335,17 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let container_height = refs.window.height();
     let status_for_load = status.clone();
+    let loading_box_for_load = loading_box.clone();
+    let spinner_for_load = spinner.clone();
     let game_for_load = game.clone();
     let catalog_for_load = catalog.clone();
     let apply_for_load = apply.clone();
     let choices_for_load = choices.clone();
     let dialog_for_load = dialog.clone();
     let load: Rc<dyn Fn()> = Rc::new(move || {
-        status_for_load.set_label(&tr("Loading artwork…"));
+        status_for_load.set_label("");
+        spinner_for_load.set_visible(true);
+        loading_box_for_load.set_visible(true);
         let game = game_for_load.clone();
         let slots_grid = slots_grid.clone();
         let catalog_slot = catalog_for_load.clone();
@@ -337,13 +353,20 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let apply = apply_for_load.clone();
         let choices = choices_for_load.clone();
         let status = status_for_load.clone();
+        let spinner = spinner_for_load.clone();
+        let loading_box = loading_box_for_load.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
+                spinner.set_visible(false);
+                loading_box.set_visible(false);
                 let catalog_value = match result {
                     Ok(value) => value,
                     Err(error) => {
-                        status.set_label(&format!("{}: {error}", tr("Loading artwork…")));
+                        status.set_label(&tr_args(
+                            "Could not load the artwork: {error}",
+                            &[("error", &error)],
+                        ));
                         return;
                     }
                 };

@@ -34,12 +34,50 @@ Adw.Dialog edit_dialog {
       Adw.PreferencesGroup details_group {
         title: "Game details";
 
-        Adw.EntryRow name_row {
-          title: "Game name";
-        }
+        Adw.PreferencesRow fields_row {
+          Gtk.Box {
+            orientation: horizontal;
+            spacing: 18;
+            margin-top: 6;
+            margin-bottom: 6;
+            margin-start: 12;
+            margin-end: 12;
 
-        Adw.EntryRow store_row {
-          title: "Steam app ID";
+            Gtk.Box {
+              orientation: vertical;
+              spacing: 3;
+              hexpand: true;
+
+              Gtk.Label name_label {
+                label: "Game name";
+                xalign: 0;
+                styles ["caption", "dim-label"]
+              }
+
+              Gtk.Entry name_entry {
+                hexpand: true;
+                valign: center;
+              }
+            }
+
+            Gtk.Box {
+              orientation: vertical;
+              spacing: 3;
+
+              Gtk.Label store_label {
+                label: "Steam app ID";
+                xalign: 0;
+                styles ["caption", "dim-label"]
+              }
+
+              Gtk.Entry store_entry {
+                input-purpose: digits;
+                width-chars: 12;
+                max-width-chars: 14;
+                valign: center;
+              }
+            }
+          }
         }
       }
 

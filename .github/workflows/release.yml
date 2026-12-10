@@ -35,8 +35,17 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: aarch64
     runs-on: ${{ matrix.runner }}
+    # GTK 4.22 and libadwaita 1.10 are required. Fedora ships them on both
+    # architectures, Arch images are x86_64 only so they cannot serve the
+    # aarch64 build.
+    container:
+      image: fedora:latest
     timeout-minutes: 30
     steps:
+      - name: Install the UI framework and build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gtk4-devel libadwaita-devel gettext git curl ca-certificates tar gzip zip
       - uses: actions/checkout@v7
       - name: Resolve version
         id: version
@@ -51,10 +60,6 @@ jobs:
         with:
           shared-key: linux-${{ matrix.arch }}-release
           cache-on-failure: true
-      - name: Install GTK development packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev gettext zip
       - name: Build Linux packages
         env:
           VERSION: ${{ steps.version.outputs.value }}

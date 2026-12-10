@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=nonsteam games
+Comment=Add non-Steam games to your Steam library with artwork
+Exec=nonsteam-games
+Icon=io.github.justadreamerfl.NonSteamGamesRs
+Terminal=false
+Categories=Game;Utility;
+StartupNotify=true
+StartupWMClass=nonsteam-games
