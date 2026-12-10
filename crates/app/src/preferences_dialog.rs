@@ -240,8 +240,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         }
     });
 
-    crate::track_dialog(dialog.upcast_ref());
-    dialog.present(Some(&refs.window));
+    crate::present_dialog("preferences", dialog.upcast_ref(), &refs.window);
 }
 
 fn set_switch(row: &adw::SwitchRow, updating: &Rc<Cell<bool>>, active: bool) {

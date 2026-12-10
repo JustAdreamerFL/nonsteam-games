@@ -422,8 +422,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     install_drop_targets(&executable_row, &apply_path, &executable_row);
 
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 420, 24);
-    crate::track_dialog(&dialog);
-    dialog.present(Some(&refs.window));
+    crate::present_dialog("add", &dialog, &refs.window);
 }
 
 fn build_review_page(

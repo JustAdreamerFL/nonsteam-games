@@ -254,8 +254,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // clip the last row; size it from the page's own natural height instead.
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 540, 24);
 
-    crate::track_dialog(&dialog);
-    dialog.present(Some(&refs.window));
+    crate::present_dialog("edit", &dialog, &refs.window);
 
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_VARIANTS").is_some() {
@@ -495,6 +494,5 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         24,
         artwork_ui::slots_grid_height(grid_width),
     );
-    crate::track_dialog(&dialog);
-    dialog.present(Some(&refs.window));
+    crate::present_dialog("variants", &dialog, &refs.window);
 }

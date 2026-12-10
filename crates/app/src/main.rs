@@ -46,34 +46,98 @@ pub(crate) fn ui_builder(name: &str) -> gtk::Builder {
     gtk::Builder::from_resource(&format!("{UI_PREFIX}/{name}.ui"))
 }
 
+struct DialogEntry {
+    /// What the dialog is for, so a second click on the same opener can find
+    /// the copy already on screen. `None` for alerts, which are never merged.
+    kind: Option<&'static str>,
+    handle: glib::WeakRef<adw::Dialog>,
+}
+
 thread_local! {
     /// Dialogs presented on the main window, oldest first. Ctrl+W closes the
     /// topmost one before it closes the window itself.
-    static DIALOG_STACK: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+    static DIALOG_STACK: RefCell<Vec<DialogEntry>> =
         const { RefCell::new(Vec::new()) };
 }
 
-/// Record a dialog so `Ctrl+W` can find and close it. Call right before
-/// presenting it, after the dialog is fully built.
-pub(crate) fn track_dialog(dialog: &adw::Dialog) {
-    let weak = glib::WeakRef::new();
-    weak.set(Some(dialog));
+fn push_dialog(kind: Option<&'static str>, dialog: &adw::Dialog) {
+    let handle = glib::WeakRef::new();
+    handle.set(Some(dialog));
+    {
+        // libadwaita keeps a closed dialog's widget alive while callbacks still
+        // hold it and leaves its visible flag set, so closing is what frees the
+        // slot: only this signal knows the dialog is really gone. Without it a
+        // closed dialog would keep blocking its opener and hijacking Ctrl+W.
+        let closed = handle.clone();
+        dialog.connect_closed(move |_| forget_dialog(&closed));
+    }
     DIALOG_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
-        stack.retain(|entry| entry.upgrade().is_some());
-        stack.push(weak);
+        stack.retain(|entry| entry.handle.upgrade().is_some());
+        stack.push(DialogEntry { kind, handle });
     });
 }
 
-/// Close the most recently presented dialog that is still visible. Returns
-/// false when no dialog is open, letting the caller close the window instead.
+fn forget_dialog(closed: &glib::WeakRef<adw::Dialog>) {
+    let Some(closed) = closed.upgrade() else {
+        DIALOG_STACK.with(|stack| stack.borrow_mut().retain(|e| e.handle.upgrade().is_some()));
+        return;
+    };
+    DIALOG_STACK.with(|stack| {
+        stack
+            .borrow_mut()
+            .retain(|entry| match entry.handle.upgrade() {
+                Some(open) => open != closed,
+                None => false,
+            });
+    });
+}
+
+/// True when a dialog of `kind` is already open.
+///
+/// A fast double click delivers both clicks before the first dialog has taken
+/// input, which used to build two dialogs and stack them. Every opener asks
+/// this first and drops the second click instead.
+pub(crate) fn dialog_open(kind: &str) -> bool {
+    DIALOG_STACK.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .any(|entry| entry.kind == Some(kind) && entry.handle.upgrade().is_some())
+    })
+}
+
+/// Track a dialog and present it on `parent`, unless one of the same kind is
+/// already open. Returns whether this call presented anything.
+pub(crate) fn present_dialog(
+    kind: &'static str,
+    dialog: &adw::Dialog,
+    parent: &impl IsA<gtk::Widget>,
+) -> bool {
+    if dialog_open(kind) {
+        return false;
+    }
+    push_dialog(Some(kind), dialog);
+    dialog.present(Some(parent));
+    true
+}
+
+/// Record a dialog so `Ctrl+W` can find and close it. Call right before
+/// presenting it, after the dialog is fully built. Alerts call this directly:
+/// they are already modal to their parent and need no click guard.
+pub(crate) fn track_dialog(dialog: &adw::Dialog) {
+    push_dialog(None, dialog);
+}
+
+/// Close the topmost dialog that is still open. Returns false when no dialog is
+/// open, letting the caller close the window instead. Closed dialogs drop out
+/// of the stack through their own `closed` signal, so the last entry is the one
+/// on top.
 fn close_top_dialog() -> bool {
     let target = DIALOG_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
         while let Some(entry) = stack.pop() {
-            if let Some(dialog) = entry.upgrade()
-                && dialog.is_visible()
-            {
+            if let Some(dialog) = entry.handle.upgrade() {
                 return Some(dialog);
             }
         }
@@ -264,7 +328,19 @@ fn build_ui(app: &adw::Application) {
     if std::env::var_os("NONSTEAM_TEST_OPEN_ADD").is_some() {
         let refs = refs.clone();
         glib::timeout_add_seconds_local_once(1, move || {
-            add_dialog::open_add_dialog(&refs);
+            let initial = std::env::var_os("NONSTEAM_TEST_ADD_EXE").map(std::path::PathBuf::from);
+            add_dialog::open_add_dialog_with(&refs, initial);
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DOUBLE_ADD").is_some() {
+        // Two clicks delivered in the same turn, the way a fast double click
+        // can reach the button before the new dialog has taken over input.
+        let add = add.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            add.emit_clicked();
+            add.emit_clicked();
         });
     }
 
@@ -341,15 +417,6 @@ fn build_ui(app: &adw::Application) {
             show_about(&refs);
         });
     }
-
-    #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TEST_OPEN_ADD").is_some() {
-        let refs = refs.clone();
-        glib::timeout_add_seconds_local_once(1, move || {
-            let initial = std::env::var_os("NONSTEAM_TEST_ADD_EXE").map(std::path::PathBuf::from);
-            add_dialog::open_add_dialog_with(&refs, initial);
-        });
-    }
 }
 
 pub(crate) fn rebuild_menu(refs: &UiRefs) {
@@ -382,8 +449,7 @@ fn show_about(refs: &UiRefs) {
         .issue_url("https://github.com/JustAdreamerFL/nonsteam-games/issues")
         .license_type(gtk::License::Gpl20)
         .build();
-    crate::track_dialog(about.upcast_ref());
-    about.present(Some(&refs.window));
+    crate::present_dialog("about", about.upcast_ref(), &refs.window);
 }
 
 fn show_shortcuts(refs: &UiRefs) {
@@ -417,8 +483,7 @@ fn show_shortcuts(refs: &UiRefs) {
         shortcut_row(&artwork, &title, accel);
     }
     ui_common::fit_dialog_to_content(dialog.upcast_ref(), refs.window.height(), 560, 24);
-    crate::track_dialog(dialog.upcast_ref());
-    dialog.present(Some(&refs.window));
+    crate::present_dialog("shortcuts", dialog.upcast_ref(), &refs.window);
 }
 
 fn shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
