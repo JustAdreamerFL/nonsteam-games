@@ -80,7 +80,7 @@ pub(crate) fn track_dialog(dialog: &adw::Dialog) {
                 .ok()
                 .and_then(|value| value.parse::<u64>().ok())
                 .unwrap_or(1000)
-                .max(50);
+                .max(20);
             let limit = if interval < 1000 { 200 } else { 12 };
             let mut samples = 0u32;
             glib::timeout_add_local(Duration::from_millis(interval), move || {
