@@ -58,6 +58,9 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                       <object class="GtkFlowBox" id="flow">
                         <property name="selection-mode">0</property>
                         <property name="homogeneous">true</property>
+                        <style>
+                          <class name="background"/>
+                        </style>
                         <property name="column-spacing">12</property>
                         <property name="row-spacing">12</property>
                         <property name="margin-top">18</property>
