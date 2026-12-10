@@ -1,0 +1,55 @@
+name: Version sync
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    # Nightly, so an untagged version bump cannot hide for long.
+    - cron: "30 5 * * *"
+
+concurrency:
+  group: version-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Version, tag and feed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Fetch tags and the feed branch
+        run: |
+          git fetch --tags --force origin
+          git fetch origin gh-pages:refs/remotes/origin/gh-pages
+      - name: Detect a version change in this push
+        if: github.event_name == 'push'
+        id: version
+        run: |
+          set -euo pipefail
+          before="${{ github.event.before }}"
+          if [ "$before" = "0000000000000000000000000000000000000000" ] ||
+             ! git diff --quiet "$before" "${{ github.sha }}" -- Cargo.toml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      # A push that raises the version must carry its tag. The tag arrives a
+      # few seconds after the branch push, so give it a short window.
+      - name: Require the tag after a version bump
+        if: github.event_name == 'push' && steps.version.outputs.changed == 'true'
+        run: python3 scripts/check-version-sync.py --tag-wait 180
+      # Ordinary pushes only warn while an older bump waits for its release.
+      - name: Warn when the version is still untagged
+        if: github.event_name == 'push' && steps.version.outputs.changed != 'true'
+        run: python3 scripts/check-version-sync.py --warn-only
+      # The nightly run also compares what the updater feed publishes.
+      - name: Compare against the published feed
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          git show origin/gh-pages:updates/latest.json > "$RUNNER_TEMP/latest.json"
+          python3 scripts/check-version-sync.py --feed "$RUNNER_TEMP/latest.json"
