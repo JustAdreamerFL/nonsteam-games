@@ -66,6 +66,11 @@ fn install_icons() {
 fn main() -> glib::ExitCode {
     i18n::init();
     register_resources();
+    // Open the display before GApplication registration. libadwaita creates
+    // its style manager from an application signal, and on Windows that can
+    // run before GtkApplication has opened the display, which crashes GTK in
+    // its display settings query.
+    let _ = gtk::init();
     update::check_for_updates();
     let app_id = if std::env::var_os("NONSTEAM_DEV").is_some() {
         format!("{APP_ID}.Devel")
@@ -161,6 +166,13 @@ fn build_ui(app: &adw::Application) {
         app.add_action(&quit_action);
     }
 
+    let close_window_action = gio::SimpleAction::new("close-window", None);
+    close_window_action.connect_activate({
+        let window = window.clone();
+        move |_, _| window.close()
+    });
+    window.add_action(&close_window_action);
+
     let preferences_action = gio::SimpleAction::new("preferences", None);
     preferences_action.connect_activate({
         let refs = refs.clone();
@@ -179,6 +191,7 @@ fn build_ui(app: &adw::Application) {
     app.set_accels_for_action("win.refresh", &["<Control>r"]);
     app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
     app.set_accels_for_action("win.preferences", &["<Control>comma"]);
+    app.set_accels_for_action("win.close-window", &["<Control>w"]);
     app.set_accels_for_action("app.quit", &["<Control>q"]);
 
     window.present();
@@ -343,6 +356,7 @@ fn show_shortcuts(refs: &UiRefs) {
         (tr("Refresh library"), "Ctrl+R"),
         (tr("Keyboard Shortcuts…"), "Ctrl+?"),
         (tr("Preferences"), "Ctrl+,"),
+        (tr("Close window"), "Ctrl+W"),
         (tr("Quit"), "Ctrl+Q"),
     ] {
         shortcut_row(&general, &title, accel);
