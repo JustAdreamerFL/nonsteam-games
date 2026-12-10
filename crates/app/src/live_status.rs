@@ -159,8 +159,9 @@ impl StatusRow {
             CefState::PortBusy => "error",
             CefState::Off => "dim-label",
         });
-        let needs_fix = matches!(state, CefState::NeedsRestart | CefState::PortBusy);
-        self.fix.set_visible(needs_fix);
+        // Restarting Steam cannot clear a port held by another program, so the
+        // button only appears when a restart is the actual fix.
+        self.fix.set_visible(state == CefState::NeedsRestart);
     }
 }
 
@@ -198,7 +199,7 @@ impl CefBanner {
         let title = match state {
             CefState::NeedsRestart => Some(tr("Live artwork needs a Steam restart")),
             CefState::PortBusy => Some(tr(
-                "Steam's debug port is busy. Live artwork is not working.",
+                "Live artwork is blocked: port 8080 is used by another program",
             )),
             _ => None,
         };
@@ -217,7 +218,7 @@ impl CefBanner {
                 "cef-banner-warning"
             },
         );
-        self.button.set_visible(true);
+        self.button.set_visible(state == CefState::NeedsRestart);
         self.revealer.set_reveal_child(true);
     }
 }
