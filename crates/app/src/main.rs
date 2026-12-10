@@ -7,6 +7,7 @@ use libadwaita::prelude::*;
 use nonsteam_core::paths;
 use nonsteam_core::{live_artwork, sgdb, steam};
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 mod add_dialog;
@@ -43,6 +44,48 @@ pub(crate) struct UiRefs {
 
 pub(crate) fn ui_builder(name: &str) -> gtk::Builder {
     gtk::Builder::from_resource(&format!("{UI_PREFIX}/{name}.ui"))
+}
+
+thread_local! {
+    /// Dialogs presented on the main window, oldest first. Ctrl+W closes the
+    /// topmost one before it closes the window itself.
+    static DIALOG_STACK: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// Record a dialog so `Ctrl+W` can find and close it. Call right before
+/// presenting it, after the dialog is fully built.
+pub(crate) fn track_dialog(dialog: &adw::Dialog) {
+    let weak = glib::WeakRef::new();
+    weak.set(Some(dialog));
+    DIALOG_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        stack.retain(|entry| entry.upgrade().is_some());
+        stack.push(weak);
+    });
+}
+
+/// Close the most recently presented dialog that is still visible. Returns
+/// false when no dialog is open, letting the caller close the window instead.
+fn close_top_dialog() -> bool {
+    let target = DIALOG_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        while let Some(entry) = stack.pop() {
+            if let Some(dialog) = entry.upgrade()
+                && dialog.is_visible()
+            {
+                return Some(dialog);
+            }
+        }
+        None
+    });
+    match target {
+        Some(dialog) => {
+            dialog.close();
+            true
+        }
+        None => false,
+    }
 }
 
 fn register_resources() {
@@ -169,7 +212,11 @@ fn build_ui(app: &adw::Application) {
     let close_window_action = gio::SimpleAction::new("close-window", None);
     close_window_action.connect_activate({
         let window = window.clone();
-        move |_, _| window.close()
+        move |_, _| {
+            if !close_top_dialog() {
+                window.close();
+            }
+        }
     });
     window.add_action(&close_window_action);
 
@@ -335,6 +382,7 @@ fn show_about(refs: &UiRefs) {
         .issue_url("https://github.com/JustAdreamerFL/nonsteam-games/issues")
         .license_type(gtk::License::Gpl20)
         .build();
+    crate::track_dialog(about.upcast_ref());
     about.present(Some(&refs.window));
 }
 
@@ -364,11 +412,12 @@ fn show_shortcuts(refs: &UiRefs) {
     for (title, accel) in [
         (tr("Previous / next variant"), "← / →"),
         (tr("Zoom in / out / reset"), "Ctrl++ / Ctrl+- / Ctrl+0"),
-        (tr("Close dialog"), "Esc"),
+        (tr("Close dialog"), "Esc / Ctrl+W"),
     ] {
         shortcut_row(&artwork, &title, accel);
     }
     ui_common::fit_dialog_to_content(dialog.upcast_ref(), refs.window.height(), 560, 24);
+    crate::track_dialog(dialog.upcast_ref());
     dialog.present(Some(&refs.window));
 }
 

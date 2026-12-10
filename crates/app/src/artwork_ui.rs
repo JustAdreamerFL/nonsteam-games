@@ -318,6 +318,7 @@ pub fn open_picker_dialog(
         picker_grid_height(key, items.len(), dialog.content_width())
     };
     ui_common::fit_dialog_to_content_reserving(&dialog, container_height, 700, 24, reserved);
+    crate::track_dialog(&dialog);
     dialog.present(Some(parent));
 }
 
@@ -531,6 +532,7 @@ fn open_preview_dialog(
             }
         }
     });
+    crate::track_dialog(&dialog);
     dialog.present(Some(parent));
 }
 

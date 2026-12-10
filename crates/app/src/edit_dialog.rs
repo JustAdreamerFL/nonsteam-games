@@ -254,6 +254,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // clip the last row; size it from the page's own natural height instead.
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 540, 24);
 
+    crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 
     #[cfg(debug_assertions)]
@@ -298,6 +299,7 @@ fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Di
             Err(error) => ui_common::toast(&refs.toast, &error),
         }
     });
+    crate::track_dialog(alert.upcast_ref());
     alert.present(Some(parent));
 }
 
@@ -493,5 +495,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         24,
         artwork_ui::slots_grid_height(grid_width),
     );
+    crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 }
