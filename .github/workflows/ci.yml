@@ -18,6 +18,8 @@ jobs:
   quality:
     name: Format, lint and test
     runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
     timeout-minutes: 20
     env:
       # Debug info is not needed by fmt, clippy or the tests, and dropping it
@@ -25,6 +27,13 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
+      # The app requires GTK 4.22 and libadwaita 1.10, which the Ubuntu 24.04
+      # image does not have. Fedora is used because it is the newest GNOME
+      # stack available as a multi arch container, the aarch64 job needs one.
+      - name: Install the UI framework and build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gtk4-devel libadwaita-devel gettext git curl ca-certificates tar gzip
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -33,18 +42,20 @@ jobs:
         with:
           shared-key: linux-x86_64-check
           cache-on-failure: true
-      - name: Install GTK development packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev gettext
       - name: Quality gate
         run: ./build.sh check
 
   release-build:
     name: Release build
     runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
     timeout-minutes: 25
     steps:
+      - name: Install the UI framework and build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gtk4-devel libadwaita-devel gettext git curl ca-certificates tar gzip
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
@@ -52,9 +63,5 @@ jobs:
           # Shared with the Linux release job so a tag run starts from a warm cache.
           shared-key: linux-x86_64-release
           cache-on-failure: true
-      - name: Install GTK development packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev gettext
       - name: Build release binaries
         run: cargo build --release -p nonsteam-games -p launcher -p updater
