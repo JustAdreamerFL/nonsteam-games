@@ -14,6 +14,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <property name="width-request">220</property>
     <property name="height-request">330</property>
     <property name="valign">1</property>
+    <property name="halign">3</property>
     <property name="has-frame">false</property>
     <child>
       <object class="GtkOverlay">

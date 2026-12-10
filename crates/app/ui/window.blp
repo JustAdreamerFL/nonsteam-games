@@ -37,7 +37,7 @@ Adw.ApplicationWindow window {
 
           Gtk.FlowBox flow {
             selection-mode: none;
-            homogeneous: false;
+            homogeneous: true;
             column-spacing: 12;
             row-spacing: 12;
             margin-top: 18;
@@ -45,9 +45,9 @@ Adw.ApplicationWindow window {
             margin-start: 18;
             margin-end: 18;
             min-children-per-line: 2;
-            max-children-per-line: 6;
+            max-children-per-line: 12;
             valign: start;
-            halign: start;
+            halign: fill;
           }
         }
 
