@@ -12,11 +12,13 @@ PREFIX=${MINGW_PREFIX:-/clang64}
 rm -rf "$OUT/win-installable" "$OUT/win-portable"
 mkdir -p "$OUT/win-installable/versions/$VERSION" "$OUT/win-portable"
 
-copy_runtime() {
-  local dir=$1 exe=$2
-  mkdir -p "$dir/share" "$dir/lib/gdk-pixbuf-2.0/2.10.0"
-  local dest="$dir/$(basename "$exe")"
-  [ "$exe" = "$dest" ] || cp "$exe" "$dest"
+say() { printf '[%3ss] %s\n' "$SECONDS" "$*"; }
+
+# Both trees ship the same executable, so the runtime DLL closure only has to
+# be walked once. ldd runs once per module and is the slowest part of staging.
+RUNTIME_DLLS=()
+collect_runtime_dlls() {
+  local exe=$1
   local -a queue=("$exe")
   local -A seen=()
   while [ ${#queue[@]} -gt 0 ]; do
@@ -30,9 +32,20 @@ copy_runtime() {
       base=$(basename "$dll")
       [ -n "${seen[$base]:-}" ] && continue
       seen[$base]=1
-      cp "$dll" "$dir/$base"
+      RUNTIME_DLLS+=("$dll")
       queue+=("$dll")
     done < <(ldd "$item" 2>/dev/null || true)
+  done
+}
+
+copy_runtime() {
+  local dir=$1 exe=$2
+  mkdir -p "$dir/share" "$dir/lib/gdk-pixbuf-2.0/2.10.0"
+  local dest="$dir/$(basename "$exe")"
+  [ "$exe" = "$dest" ] || cp "$exe" "$dest"
+  local dll
+  for dll in "${RUNTIME_DLLS[@]}"; do
+    cp "$dll" "$dir/"
   done
   cp -a "$PREFIX/share/glib-2.0" "$dir/share/" 2>/dev/null || true
   cp -a "$PREFIX/share/icons" "$dir/share/" 2>/dev/null || true
@@ -52,10 +65,14 @@ copy_locales() {
   fi
 }
 
+collect_runtime_dlls "$APP"
+say "runtime DLLs: ${#RUNTIME_DLLS[@]}"
+
 INSTALLED="$OUT/win-installable"
 mkdir -p "$INSTALLED/versions/$VERSION"
 cp "$APP" "$INSTALLED/versions/$VERSION/nonsteam-games.exe"
 copy_runtime "$INSTALLED/versions/$VERSION" "$INSTALLED/versions/$VERSION/nonsteam-games.exe"
+say "installable runtime staged"
 copy_locales "$INSTALLED"
 cp "$LAUNCHER" "$INSTALLED/launcher.exe"
 cp "$UPDATER" "$INSTALLED/updater.exe"
@@ -79,6 +96,7 @@ set GDK_PIXBUF_MODULE_FILE=%VDIR%\lib\gdk-pixbuf-2.0\2.10.0\loaders.cache
 start "" "%ROOT%\launcher.exe" --root "%ROOT%" --updater "%ROOT%\updater.exe" %*
 CMD
 sed -i "s/@@VERSION@@/$VERSION/" "$INSTALLED/nonsteam-games.cmd"
+say "installable tree ready"
 
 PORTABLE="$OUT/win-portable"
 copy_runtime "$PORTABLE" "$APP"
@@ -89,12 +107,14 @@ set DIR=%~dp0
 set PATH=%DIR%;%PATH%
 set XDG_DATA_DIRS=%DIR%\share
 set GDK_PIXBUF_MODULE_FILE=%DIR%\lib\gdk-pixbuf-2.0\2.10.0\loaders.cache
-start "" "%DIR%nonsteam-games.exe" %*
+start "" "%DIR%\nonsteam-games.exe" %*
 CMD
+say "portable tree ready"
 
 # The installable tree is packed by Inno Setup; only the portable layout is a
 # ZIP here.
 (cd "$OUT/win-portable" && zip -qr "../NonSteamGames-$VERSION-win64-portable.zip" .)
+say "portable zip written"
 if [ "${KEEP_WIN_STAGING:-0}" != "1" ]; then
   rm -rf "$OUT/win-installable" "$OUT/win-portable"
 fi
