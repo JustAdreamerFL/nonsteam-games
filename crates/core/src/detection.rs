@@ -370,10 +370,11 @@ fn steam_common_root(folder: &Path) -> Option<PathBuf> {
 
 pub fn find_game_root(exe_path: &Path) -> PathBuf {
     let abs = fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
-    let mut folder = abs
+    let direct = abs
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
+    let mut folder = direct.clone();
     if let Some(root) = steam_common_root(&folder) {
         return root;
     }
@@ -385,6 +386,13 @@ pub fn find_game_root(exe_path: &Path) -> PathBuf {
             break;
         }
         folder = parent.to_path_buf();
+    }
+    // A folder that directly holds the chosen executable and has a usable
+    // name is the game root. Without this a sparse game folder can lose to
+    // a parent that merely contains more folders (a repack collection).
+    let direct_name = last_name(&direct);
+    if folder == direct && !direct_name.is_empty() && !name_noise().contains(direct_name.as_str()) {
+        return folder;
     }
     while let Some(parent) = folder.parent() {
         if parent == folder {
@@ -419,21 +427,102 @@ fn clean_name(value: &str) -> String {
         .join(" ")
 }
 
+/// Readable name from an executable stem: `GodOfWarRagnarok` becomes
+/// `God Of War Ragnarok` so the Steam search gets separate words.
+fn camel_spaced(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 8);
+    let mut previous: Option<char> = None;
+    for ch in value.chars() {
+        if ch.is_uppercase()
+            && previous.is_some_and(|prev| prev.is_lowercase())
+            && !out.ends_with(' ')
+        {
+            out.push(' ');
+        }
+        out.push(ch);
+        previous = Some(ch);
+    }
+    clean_name(&out)
+}
+
+/// Split a file name into words on separators, digits and camel-case
+/// boundaries, so `GodOfWarRagnarok` and `God of War Ragnarok` give the
+/// same initials.
+fn split_words(value: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut previous: Option<char> = None;
+    for ch in value.chars() {
+        if !ch.is_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            previous = None;
+            continue;
+        }
+        if ch.is_uppercase()
+            && previous.is_some_and(|prev| prev.is_lowercase() || prev.is_ascii_digit())
+            && !current.is_empty()
+        {
+            words.push(std::mem::take(&mut current));
+        }
+        current.push(ch.to_ascii_lowercase());
+        previous = Some(ch);
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
+/// True when the folder name is just an abbreviation of the executable
+/// name, like `gow` for `God of War Ragnarok` or `hl2` for `Half-Life 2`.
+/// A trailing year or version on the folder (`gow2018`) is ignored.
+fn folder_is_abbreviation(folder: &str, stem: &str) -> bool {
+    let mut key: String = folder
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect();
+    while key.chars().last().is_some_and(|ch| ch.is_ascii_digit()) {
+        key.pop();
+    }
+    if key.is_empty() {
+        return false;
+    }
+    let words = split_words(stem);
+    if words.len() < 2 {
+        return false;
+    }
+    let initials: String = words
+        .iter()
+        .map(|word| word.chars().next().unwrap_or_default())
+        .collect();
+    initials.starts_with(&key)
+}
+
 pub fn guess_name(exe_path: &Path) -> String {
     let root = find_game_root(exe_path);
     let base = root
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_default();
-    if !base.is_empty() && !name_noise().contains(base.to_lowercase().as_str()) {
-        return clean_name(&base);
-    }
     let stem = exe_path
         .file_stem()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_default();
-    if !stem.is_empty() && !name_noise().contains(stem.to_lowercase().as_str()) {
-        return clean_name(&stem);
+    let base_usable = !base.is_empty() && !name_noise().contains(base.to_lowercase().as_str());
+    let stem_usable = !stem.is_empty() && !name_noise().contains(stem.to_lowercase().as_str());
+    if base_usable {
+        // A short folder like `gow` is worse for Steam search than the
+        // full executable name; keep the folder only when it is a title.
+        if stem_usable && folder_is_abbreviation(&base, &stem) {
+            return camel_spaced(&stem);
+        }
+        return clean_name(&base);
+    }
+    if stem_usable {
+        return camel_spaced(&stem);
     }
     stem
 }
@@ -494,6 +583,59 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("portal2.exe"), b"").unwrap();
         assert_eq!(detect_name(&root.join("portal2.exe")), "Portal 2");
+    }
+
+    #[test]
+    fn abbreviation_folder_yields_to_the_executable_name() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("gow");
+        fs::create_dir_all(&root).unwrap();
+        let exe = root.join("God of War Ragnarok.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(detect_name(&exe), "God of War Ragnarok");
+    }
+
+    #[test]
+    fn direct_executable_folder_wins_over_a_busy_parent() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let collection = temp.path().join("collection");
+        fs::create_dir_all(collection.join("gow")).unwrap();
+        fs::create_dir_all(collection.join("other")).unwrap();
+        fs::create_dir_all(collection.join("third")).unwrap();
+        let exe = collection.join("gow/God of War Ragnarok.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(find_game_root(&exe), collection.join("gow"));
+        assert_eq!(detect_name(&exe), "God of War Ragnarok");
+    }
+
+    #[test]
+    fn camel_case_executable_is_split_into_words() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("gow");
+        fs::create_dir_all(&root).unwrap();
+        let exe = root.join("GodOfWarRagnarok.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(detect_name(&exe), "God Of War Ragnarok");
+    }
+
+    #[test]
+    fn folder_year_does_not_stop_the_abbreviation_match() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("gow2018");
+        fs::create_dir_all(&root).unwrap();
+        let exe = root.join("God of War.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(detect_name(&exe), "God of War");
+    }
+
+    #[test]
+    fn title_folder_beats_the_executable() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("Doom");
+        fs::create_dir_all(&root).unwrap();
+        let exe = root.join("doom.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(detect_name(&exe), "Doom");
     }
 
     #[test]
