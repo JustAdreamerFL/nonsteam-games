@@ -6,3 +6,6 @@
 *.log
 *.zip
 .DS_Store
+
+# flatpak-builder work dir when the in-repo manifest is built
+.flatpak-builder/

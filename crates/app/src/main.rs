@@ -573,36 +573,6 @@ pub(crate) fn install_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(
         r#"
-        .cef-status-off {
-            background-color: alpha(currentColor, 0.06);
-        }
-        .cef-status-active {
-            background-color: alpha(@success_bg_color, 0.22);
-        }
-        .cef-status-warning {
-            background-color: alpha(@warning_bg_color, 0.24);
-        }
-        .cef-status-error {
-            background-color: alpha(@error_bg_color, 0.24);
-        }
-        .library-card {
-            padding: 0;
-            border-radius: 12px;
-            background: none;
-            border: none;
-            box-shadow: none;
-        }
-        flowboxchild {
-            padding: 0;
-        }
-        .library-card:focus {
-            outline: 2px solid @accent_color;
-            outline-offset: 2px;
-        }
-        .card-picture {
-            border-radius: 12px;
-            background: alpha(currentColor, 0.08);
-        }
         .card-caption {
             background-image: linear-gradient(to top, alpha(black, 0.92), alpha(black, 0.62) 55%, alpha(black, 0.0));
             border-radius: 0 0 12px 12px;
@@ -612,39 +582,15 @@ pub(crate) fn install_css() {
             color: white;
             font-weight: 600;
         }
-        .card-placeholder {
-            background: alpha(currentColor, 0.08);
+        /* Adwaita has no style class for a rounded picture, only its internal
+           tab thumbnail rule, so artwork wells and previews ask for the radius
+           and clip themselves with overflow. */
+        .rounded-art {
             border-radius: 12px;
         }
-        .art-well {
-            background: alpha(currentColor, 0.06);
-            border-radius: 10px;
-        }
-        .art-slot {
-            padding: 0;
-            border-radius: 12px;
-            background: alpha(currentColor, 0.05);
-        }
-        .art-slot:hover {
-            background: alpha(currentColor, 0.10);
-        }
-        .art-slot.selected {
-            outline: 2px solid @accent_color;
-        }
-        .art-preview {
-            background: alpha(currentColor, 0.06);
-            border-radius: 10px;
-        }
-        .edit-preview {
-            border-radius: 12px;
-            background: alpha(currentColor, 0.06);
-        }
-        .logo-art {
-            background: alpha(black, 0.65);
-        }
-        .status-error {
-            color: #c01c28;
-        }
+        /* Adwaita paints drop targets on buttons, entries and lists, but a
+           PreferencesGroup row gets no highlight, so the executable row keeps
+           its own. */
         .drop-active {
             outline: 2px solid @accent_color;
             outline-offset: -2px;
@@ -690,7 +636,6 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         placeholder.set_halign(gtk::Align::Center);
         placeholder.set_hexpand(true);
         placeholder.set_vexpand(true);
-        placeholder.add_css_class("card-placeholder");
         let icon = gtk::Image::from_icon_name("image-missing-symbolic");
         icon.set_pixel_size(48);
         icon.add_css_class("dim-label");

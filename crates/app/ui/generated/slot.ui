@@ -8,8 +8,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <requires lib="gtk" version="4.0"/>
   <object class="GtkButton" id="card">
     <style>
-      <class name="flat"/>
-      <class name="art-slot"/>
+      <class name="card"/>
     </style>
     <property name="width-request">190</property>
     <property name="height-request">210</property>
@@ -31,7 +30,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             <property name="vexpand">true</property>
             <property name="overflow">1</property>
             <style>
-              <class name="art-well"/>
+              <class name="rounded-art"/>
             </style>
             <child>
               <object class="GtkPicture" id="picture">

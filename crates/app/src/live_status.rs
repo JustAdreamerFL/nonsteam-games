@@ -103,29 +103,26 @@ fn icon_name(state: CefState) -> &'static str {
     }
 }
 
-/// CSS tone shared by the pill, the row tint and the banner.
-fn tone(state: CefState) -> &'static str {
+/// The stock Adwaita colour classes. `Off` has no tone, which leaves the row
+/// in the normal text colour.
+const TONES: [&str; 3] = ["success", "warning", "error"];
+
+fn tone(state: CefState) -> Option<&'static str> {
     match state {
-        CefState::Off => "off",
-        CefState::Active => "active",
-        CefState::NeedsRestart | CefState::SteamStopped => "warning",
-        CefState::PortBusy => "error",
+        CefState::Off => None,
+        CefState::Active => Some("success"),
+        CefState::NeedsRestart | CefState::SteamStopped => Some("warning"),
+        CefState::PortBusy => Some("error"),
     }
 }
 
-const ROW_TONES: [&str; 4] = [
-    "cef-status-off",
-    "cef-status-active",
-    "cef-status-warning",
-    "cef-status-error",
-];
-const ICON_TONES: [&str; 4] = ["success", "warning", "error", "dim-label"];
-
-fn retint(widget: &impl IsA<gtk::Widget>, classes: &[&str], wanted: &str) {
-    for class in classes {
+fn retint(widget: &impl IsA<gtk::Widget>, wanted: Option<&str>) {
+    for class in TONES {
         widget.remove_css_class(class);
     }
-    widget.add_css_class(wanted);
+    if let Some(wanted) = wanted {
+        widget.add_css_class(wanted);
+    }
 }
 
 /// The tinted status row inside the preferences expander.
@@ -145,20 +142,13 @@ impl StatusRow {
         self.row.set_title(&row_title(state));
         self.row.set_subtitle(&row_subtitle(state));
         self.icon.set_icon_name(Some(icon_name(state)));
-        retint(
-            &self.row,
-            &ROW_TONES,
-            &format!("cef-status-{}", tone(state)),
-        );
-        for class in ICON_TONES {
-            self.icon.remove_css_class(class);
+        // The row carries the state in the stock colour class, the icon only
+        // needs to dim when there is nothing to report.
+        retint(&self.row, tone(state));
+        self.icon.remove_css_class("dim-label");
+        if state == CefState::Off {
+            self.icon.add_css_class("dim-label");
         }
-        self.icon.add_css_class(match state {
-            CefState::Active => "success",
-            CefState::NeedsRestart | CefState::SteamStopped => "warning",
-            CefState::PortBusy => "error",
-            CefState::Off => "dim-label",
-        });
         // Restarting Steam cannot clear a port held by another program, so the
         // button only appears when a restart is the actual fix.
         self.fix.set_visible(state == CefState::NeedsRestart);

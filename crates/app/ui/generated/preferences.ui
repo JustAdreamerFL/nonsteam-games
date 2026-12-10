@@ -36,9 +36,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
               <object class="AdwActionRow" id="live_status">
                 <property name="title">Live artwork is off</property>
                 <property name="subtitle">Artwork is applied the next time Steam starts.</property>
-                <style>
-                  <class name="cef-status-off"/>
-                </style>
                 <child type="prefix">
                   <object class="GtkImage" id="cef_status_icon">
                     <property name="icon-name">dialog-information-symbolic</property>

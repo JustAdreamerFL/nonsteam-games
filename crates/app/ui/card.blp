@@ -2,11 +2,12 @@ using Gtk 4.0;
 using Adw 1;
 
 Gtk.Button card {
-  styles ["flat", "library-card"]
+  styles ["card"]
   width-request: 220;
   height-request: 330;
   valign: start;
   halign: center;
+  overflow: hidden;
   has-frame: false;
 
   Gtk.Overlay {

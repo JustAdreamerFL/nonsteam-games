@@ -499,9 +499,9 @@ fn open_preview_dialog(
     crate::present_dialog("artwork-preview", &dialog, parent);
 }
 
-fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::Button {
+fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {
     let builder = crate::ui_builder("picker-tile");
-    let button: gtk::Button = builder.object("tile").expect("picker tile");
+    let button: gtk::ToggleButton = builder.object("tile").expect("picker tile");
     let well: gtk::Box = builder.object("well").expect("picker well");
     let picture: gtk::Picture = builder.object("picture").expect("picker picture");
     let title: gtk::Label = builder.object("title_label").expect("picker title");
@@ -514,9 +514,9 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::Button {
     picture.set_hexpand(false);
     picture.set_vexpand(false);
 
-    if selected {
-        button.add_css_class("selected");
-    }
+    // A toggle in its checked state is how Adwaita marks the current choice,
+    // so the tile needs no style class of its own.
+    button.set_active(selected);
     title.set_label(&item.title);
     dims.set_label(&item.dimensions);
     picture.set_content_fit(if matches!(key, "portrait" | "logo" | "icon") {
@@ -525,7 +525,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::Button {
         gtk::ContentFit::Cover
     });
     if key == "logo" {
-        picture.add_css_class("logo-art");
+        picture.add_css_class("osd");
     }
     load_picture(&picture, &item.thumb);
     button

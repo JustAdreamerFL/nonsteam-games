@@ -39,7 +39,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <property name="content-fit">2</property>
                     <property name="can-shrink">true</property>
                     <style>
-                      <class name="edit-preview"/>
+                      <class name="rounded-art"/>
                     </style>
                   </object>
                 </child>

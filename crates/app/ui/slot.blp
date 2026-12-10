@@ -2,7 +2,7 @@ using Gtk 4.0;
 using Adw 1;
 
 Gtk.Button card {
-  styles ["flat", "art-slot"]
+  styles ["card"]
   width-request: 190;
   height-request: 210;
   tooltip-text: "Change artwork";
@@ -22,7 +22,7 @@ Gtk.Button card {
       valign: fill;
       vexpand: true;
       overflow: hidden;
-      styles ["art-well"]
+      styles ["rounded-art"]
 
       Gtk.Picture picture {
         hexpand: true;
