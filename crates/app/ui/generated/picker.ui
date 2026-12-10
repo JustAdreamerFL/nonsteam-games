@@ -9,7 +9,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <object class="AdwDialog" id="picker_dialog">
     <property name="title">Artwork</property>
     <property name="content-width">680</property>
-    <property name="content-height">700</property>
     <child>
       <object class="AdwToolbarView">
         <child type="top">
@@ -28,6 +27,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
               <object class="GtkScrolledWindow" id="picker_scroller">
                 <property name="vexpand">true</property>
                 <property name="hscrollbar-policy">2</property>
+                <property name="propagate-natural-height">true</property>
                 <child>
                   <object class="GtkFlowBox" id="picker_flow">
                     <property name="selection-mode">0</property>

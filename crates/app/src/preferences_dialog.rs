@@ -1,3 +1,4 @@
+use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -15,7 +16,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     let dialog: adw::PreferencesDialog = builder
         .object("preferences_dialog")
         .expect("preferences dialog");
-    dialog.set_content_height(900);
     let group: adw::PreferencesGroup = builder.object("sgdb_group").expect("sgdb group");
     let key_row: adw::ActionRow = builder.object("key_row").expect("key row");
     let setup: gtk::Button = builder.object("setup_button").expect("setup button");
@@ -56,6 +56,12 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
 
     live_expander.set_title(&tr("Use CEF live apply"));
     live_expander.set_subtitle(&tr("Expand to read the security warnings before enabling."));
+    // The warnings only take space while the row is open, so let the sheet
+    // follow that instead of keeping one height for both states.
+    live_expander.connect_expanded_notify({
+        let dialog = dialog.clone();
+        move |_| ui_common::fit_dialog_to_content_later(dialog.upcast_ref())
+    });
     warning_local.set_title(&tr("Local process access"));
     warning_local.set_subtitle(&tr(
         "While enabled, another program running as you can control Steam and read your session.",
@@ -183,6 +189,14 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
             setup_dialog::open_setup_dialog(&refs);
         }
     });
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_EXPAND_LIVE").is_some() {
+        let live_expander = live_expander.clone();
+        glib::timeout_add_seconds_local_once(3, move || {
+            live_expander.set_expanded(true);
+        });
+    }
 
     crate::present_dialog("preferences", dialog.upcast_ref(), &refs.window);
 }

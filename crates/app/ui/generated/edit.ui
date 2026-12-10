@@ -9,7 +9,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <object class="AdwDialog" id="edit_dialog">
     <property name="title">Edit Game</property>
     <property name="content-width">700</property>
-    <property name="content-height">540</property>
     <child>
       <object class="AdwToolbarView">
         <child type="top">
