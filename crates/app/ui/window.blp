@@ -30,35 +30,9 @@ Adw.ApplicationWindow window {
       Gtk.Box content_box {
         orientation: vertical;
 
-        Gtk.Revealer cef_banner_revealer {
-          reveal-child: false;
-          transition-type: slide_down;
-          transition-duration: 200;
-
-          child: Gtk.Box cef_banner {
-            orientation: horizontal;
-            spacing: 12;
-            styles ["cef-banner"]
-
-            Gtk.Image cef_banner_icon {
-              icon-name: "dialog-warning-symbolic";
-              valign: center;
-            }
-
-            Gtk.Label cef_banner_label {
-              label: "";
-              hexpand: true;
-              xalign: 0;
-              wrap: true;
-              styles ["heading"]
-            }
-
-            Gtk.Button cef_banner_button {
-              label: "Restart Steam";
-              valign: center;
-              visible: false;
-            }
-          };
+        Adw.Banner cef_banner {
+          title: "Live artwork needs a Steam restart";
+          revealed: false;
         }
 
         Gtk.ScrolledWindow scroller {

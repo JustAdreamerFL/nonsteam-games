@@ -3,7 +3,8 @@
 //! Two surfaces show the same state: the tinted status row at the top of the
 //! Live artwork group in Preferences, and the banner above the library. The
 //! banner is the loud one: it appears only when the user has to act, so a dead
-//! debug port cannot hide in a corner of a dialog.
+//! debug port cannot hide in a corner of a dialog, but it is the stock
+//! `Adw.Banner`, so the message carries the meaning instead of the colour.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -118,7 +119,6 @@ const ROW_TONES: [&str; 4] = [
     "cef-status-warning",
     "cef-status-error",
 ];
-const BANNER_TONES: [&str; 2] = ["cef-banner-warning", "cef-banner-error"];
 const ICON_TONES: [&str; 4] = ["success", "warning", "error", "dim-label"];
 
 fn retint(widget: &impl IsA<gtk::Widget>, classes: &[&str], wanted: &str) {
@@ -165,69 +165,34 @@ impl StatusRow {
     }
 }
 
-/// The strip above the library grid. A plain box instead of `Adw.Banner`
-/// because the banner paints its background on an inner node, so a CSS class
-/// on the widget cannot tint it (libadwaita 1.5 has no banner tone classes).
-#[derive(Clone)]
-pub struct CefBanner {
-    root: gtk::Box,
-    revealer: gtk::Revealer,
-    icon: gtk::Image,
-    label: gtk::Label,
-    pub button: gtk::Button,
-}
-
-impl CefBanner {
-    pub fn new(
-        revealer: gtk::Revealer,
-        root: gtk::Box,
-        icon: gtk::Image,
-        label: gtk::Label,
-        button: gtk::Button,
-    ) -> Self {
-        Self {
-            root,
-            revealer,
-            icon,
-            label,
-            button,
-        }
-    }
-
-    /// Keep the strip in step with the real state.
-    pub fn apply(&self, state: CefState) {
-        let title = match state {
-            CefState::NeedsRestart => Some(tr("Live artwork needs a Steam restart")),
-            CefState::PortBusy => Some(tr(
-                "Live artwork is blocked: port 8080 is used by another program",
-            )),
-            _ => None,
-        };
-        let Some(title) = title else {
-            self.revealer.set_reveal_child(false);
-            return;
-        };
-        self.label.set_label(&title);
-        self.icon.set_icon_name(Some(icon_name(state)));
-        retint(
-            &self.root,
-            &BANNER_TONES,
-            if state == CefState::PortBusy {
-                "cef-banner-error"
-            } else {
-                "cef-banner-warning"
-            },
-        );
-        self.button.set_visible(state == CefState::NeedsRestart);
-        self.revealer.set_reveal_child(true);
-    }
+/// Keep the library banner in step with the real state. The banner is the
+/// stock `Adw.Banner`: libadwaita 1.5 paints its background on an inner node,
+/// so its tone cannot be tinted from here and the text has to carry the
+/// difference between a blocked port and a missing debug port.
+pub fn apply_banner(banner: &adw::Banner, state: CefState) {
+    let (reveal, title, action) = match state {
+        CefState::NeedsRestart => (
+            true,
+            tr("Live artwork needs a Steam restart"),
+            Some(tr("Restart Steam")),
+        ),
+        CefState::PortBusy => (
+            true,
+            tr("Live artwork is blocked: port 8080 is used by another program"),
+            None,
+        ),
+        _ => (false, String::new(), None),
+    };
+    banner.set_title(&title);
+    banner.set_button_label(action.as_deref());
+    banner.set_revealed(reveal);
 }
 
 /// Re-probe and update the banner. The probe does HTTP, so it runs off the
 /// main loop.
 pub fn refresh_banner(refs: &Rc<UiRefs>) {
     let banner = refs.cef_banner.clone();
-    ui_common::run_async(detect, move |state| banner.apply(state));
+    ui_common::run_async(detect, move |state| apply_banner(&banner, state));
 }
 
 /// Keep the banner fresh while the window is on screen: Steam can be opened

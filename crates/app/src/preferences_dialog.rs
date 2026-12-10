@@ -201,6 +201,6 @@ fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow) {
     let banner = refs.cef_banner.clone();
     ui_common::run_async(live_status::detect, move |state| {
         status.set_state(state);
-        banner.apply(state);
+        live_status::apply_banner(&banner, state);
     });
 }
