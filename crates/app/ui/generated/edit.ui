@@ -139,6 +139,9 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                       <object class="GtkButton" id="reset_button">
                         <property name="label">Reset</property>
                         <property name="valign">3</property>
+                        <style>
+                          <class name="warning-action"/>
+                        </style>
                       </object>
                     </child>
                   </object>
