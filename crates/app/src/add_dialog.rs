@@ -474,6 +474,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     }
 
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 420, 24);
+    crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 }
 

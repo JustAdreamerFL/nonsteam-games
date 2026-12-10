@@ -167,6 +167,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
                 }
             }
         });
+        crate::track_dialog(alert.upcast_ref());
         alert.present(Some(&dialog));
     });
 
@@ -225,6 +226,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
                     },
                 );
             });
+            crate::track_dialog(alert.upcast_ref());
             alert.present(Some(&dialog));
         }
     });
@@ -238,6 +240,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         }
     });
 
+    crate::track_dialog(dialog.upcast_ref());
     dialog.present(Some(&refs.window));
 }
 

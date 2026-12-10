@@ -99,5 +99,6 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
         }
     });
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 360, 24);
+    crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 }
