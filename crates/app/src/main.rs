@@ -10,6 +10,7 @@ use nonsteam_core::{live_artwork, sgdb, steam};
 use std::rc::Rc;
 
 mod add_dialog;
+mod add_search;
 mod artwork_ui;
 mod edit_dialog;
 mod i18n;
@@ -431,6 +432,12 @@ pub(crate) fn install_css() {
         }
         .status-error {
             color: #c01c28;
+        }
+        .drop-active {
+            outline: 2px solid @accent_color;
+            outline-offset: -2px;
+            border-radius: 12px;
+            background-color: alpha(@accent_bg_color, 0.22);
         }
         "#,
     );

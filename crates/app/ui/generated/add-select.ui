@@ -23,7 +23,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <property name="content">
           <object class="AdwPreferencesPage">
             <child>
-              <object class="AdwPreferencesGroup">
+              <object class="AdwPreferencesGroup" id="executable_group">
                 <property name="title">Game executable</property>
                 <child>
                   <object class="AdwActionRow" id="executable_row">
@@ -33,6 +33,17 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                       <object class="GtkButton" id="choose_button">
                         <property name="label">Choose…</property>
                         <property name="valign">3</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwActionRow" id="drop_hint">
+                    <property name="title">Drag and drop</property>
+                    <property name="subtitle">You can also drop a game .exe here. It works the same as Choose…</property>
+                    <child type="prefix">
+                      <object class="GtkImage">
+                        <property name="icon-name">document-send-symbolic</property>
                       </object>
                     </child>
                   </object>
@@ -63,6 +74,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <object class="AdwEntryRow" id="appid_row">
                     <property name="title">Steam app ID</property>
                     <property name="input-purpose">2</property>
+                    <property name="show-apply-button">true</property>
                     <property name="visible">false</property>
                     <child type="suffix">
                       <object class="GtkButton" id="use_appid">

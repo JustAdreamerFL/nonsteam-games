@@ -14,7 +14,7 @@ Adw.NavigationPage select_page {
     }
 
     content: Adw.PreferencesPage {
-      Adw.PreferencesGroup {
+      Adw.PreferencesGroup executable_group {
         title: "Game executable";
 
         Adw.ActionRow executable_row {
@@ -25,6 +25,16 @@ Adw.NavigationPage select_page {
           Gtk.Button choose_button {
             label: "Choose…";
             valign: center;
+          }
+        }
+
+        Adw.ActionRow drop_hint {
+          title: "Drag and drop";
+          subtitle: "You can also drop a game .exe here. It works the same as Choose…";
+
+          [prefix]
+          Gtk.Image {
+            icon-name: "document-send-symbolic";
           }
         }
 
@@ -50,6 +60,7 @@ Adw.NavigationPage select_page {
         Adw.EntryRow appid_row {
           title: "Steam app ID";
           input-purpose: digits;
+          show-apply-button: true;
           visible: false;
 
           [suffix]

@@ -1,0 +1,33 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.NavigationPage search_page {
+  title: "Search Steam";
+  tag: "add-search";
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle search_title {
+        title: "Search Steam";
+      };
+    }
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup search_group {
+        title: "Search Steam";
+        description: "Type a game name and press Enter to search the Steam store.";
+
+        Adw.EntryRow query_row {
+          title: "Game name";
+          show-apply-button: true;
+        }
+      }
+
+      Adw.PreferencesGroup results_group {
+        title: "Results";
+        visible: false;
+      }
+    };
+  }
+}
