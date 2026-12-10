@@ -113,94 +113,55 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
     overlay.add_toast(adw::Toast::new(text));
 }
 
-/// Height for a dialog that should fit its content: the content's natural
-/// height plus `padding` is the cap, the container (window or parent dialog)
-/// is the upper bound, and `base` keeps small dialogs from shrinking below
-/// their design size.
-pub fn dialog_height_for_content(
-    container_height: i32,
-    base: i32,
-    content_natural: i32,
-    padding: i32,
-) -> i32 {
-    let available = if container_height > 0 {
-        container_height - 96
-    } else {
-        base
-    };
-    (content_natural + padding)
-        .max(base)
-        .min(available.max(base))
-}
-
-/// Natural height the dialog content asks for at the dialog's width.
-pub fn dialog_content_natural(dialog: &adw::Dialog) -> i32 {
-    let width = dialog.content_width();
-    dialog
-        .child()
-        .map(|child| child.measure(gtk::Orientation::Vertical, width).1)
-        .unwrap_or(0)
-}
-
-/// Size a dialog from what its own content needs instead of a fixed number:
-/// measures the content at the dialog's width and applies the dynamic cap.
-pub fn fit_dialog_to_content(dialog: &adw::Dialog, container_height: i32, base: i32, padding: i32) {
-    fit_dialog_to_content_reserving(dialog, container_height, base, padding, 0);
-}
-
-/// Like [`fit_dialog_to_content`], but reserves `reserved_height` for content
-/// that arrives later (asynchronously loaded grids), so the dialog opens at
-/// its final size instead of resizing once the data lands.
-pub fn fit_dialog_to_content_reserving(
-    dialog: &adw::Dialog,
-    container_height: i32,
-    base: i32,
-    padding: i32,
-    reserved_height: i32,
-) {
-    let natural = dialog_content_natural(dialog) + reserved_height;
-    let height = dialog_height_for_content(container_height, base, natural, padding);
-    let current = dialog.content_height();
-    if dialog.is_mapped() && (height - current).abs() >= 8 {
-        animate_dialog_height(dialog, current, height);
-    } else {
-        dialog.set_content_height(height);
+/// Let libadwaita size a dialog from what it currently contains: the dialog
+/// keeps its `content-width` and takes the natural height of its child, capped
+/// by the space it is presented in. Call it again after the content changes
+/// (async artwork, an expanded row, a page that grew) so the sheet follows the
+/// content instead of a fixed number with a guessed floor.
+pub fn fit_dialog_to_content(dialog: &adw::Dialog) {
+    dialog.set_content_height(-1);
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!(
+            "DIALOG-FIT title={:?} content_h={} child_h={}",
+            dialog.title().to_string(),
+            dialog.content_height(),
+            dialog.child().map(|child| child.height()).unwrap_or(0)
+        );
     }
 }
 
-/// Ease a presented dialog to its new height instead of snapping when the
-/// content arrives asynchronously (artwork grids, review pages).
-fn animate_dialog_height(dialog: &adw::Dialog, from: i32, to: i32) {
-    const STEPS: u32 = 10;
-    let dialog = dialog.clone();
-    let mut step = 0u32;
-    glib::timeout_add_local(Duration::from_millis(16), move || {
-        step += 1;
-        let t = step as f64 / STEPS as f64;
-        let eased = 1.0 - (1.0 - t).powi(3);
-        dialog.set_content_height((from as f64 + (to - from) as f64 * eased).round() as i32);
-        if step >= STEPS {
+/// Fit a dialog whose content changed after it was shown. Adw.Dialog measures
+/// its child once, so content that lands later (artwork cards, a group that
+/// became visible, a page the flow returned to) only reports its real natural
+/// height after the following layout passes. Fit right away, then re-fit while
+/// the content settles: the watch stops as soon as three checks in a row agree,
+/// so it costs nothing once the dialog is stable.
+pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
+    fit_dialog_to_content(dialog);
+    let watched = dialog.clone();
+    let mut settled = 0u32;
+    let mut checks = 0u32;
+    glib::timeout_add_local(Duration::from_millis(120), move || {
+        checks += 1;
+        let natural = watched
+            .child()
+            .map(|child| {
+                child
+                    .measure(gtk::Orientation::Vertical, watched.content_width())
+                    .1
+            })
+            .unwrap_or(0);
+        if (natural - watched.content_height()).abs() > 2 {
+            fit_dialog_to_content(&watched);
+            settled = 0;
+        } else {
+            settled += 1;
+        }
+        if settled >= 3 || checks >= 25 {
             glib::ControlFlow::Break
         } else {
             glib::ControlFlow::Continue
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::dialog_height_for_content;
-
-    #[test]
-    fn dialog_height_fits_content_within_the_window() {
-        // Content shorter than the base keeps the base.
-        assert_eq!(dialog_height_for_content(0, 540, 300, 24), 540);
-        // Content plus padding wins over the base.
-        assert_eq!(dialog_height_for_content(1150, 540, 690, 24), 714);
-        // A small window bounds the dialog instead of the content.
-        assert_eq!(dialog_height_for_content(600, 540, 690, 24), 540);
-        assert_eq!(dialog_height_for_content(700, 540, 690, 24), 604);
-        // A huge window does not inflate a short dialog.
-        assert_eq!(dialog_height_for_content(2000, 540, 400, 24), 540);
-    }
 }

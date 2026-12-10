@@ -9,7 +9,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <object class="AdwDialog" id="setup_dialog">
     <property name="title">SteamGridDB artwork</property>
     <property name="content-width">520</property>
-    <property name="content-height">360</property>
     <child>
       <object class="AdwToolbarView">
         <child type="top">

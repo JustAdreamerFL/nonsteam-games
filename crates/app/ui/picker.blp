@@ -4,7 +4,6 @@ using Adw 1;
 Adw.Dialog picker_dialog {
   title: "Artwork";
   content-width: 680;
-  content-height: 700;
 
   Adw.ToolbarView {
     [top]
@@ -20,6 +19,7 @@ Adw.Dialog picker_dialog {
       Gtk.ScrolledWindow picker_scroller {
         vexpand: true;
         hscrollbar-policy: never;
+        propagate-natural-height: true;
 
         Gtk.FlowBox picker_flow {
           selection-mode: none;

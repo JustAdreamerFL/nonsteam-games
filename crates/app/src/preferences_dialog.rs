@@ -16,7 +16,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     let dialog: adw::PreferencesDialog = builder
         .object("preferences_dialog")
         .expect("preferences dialog");
-    dialog.set_content_height(900);
     let group: adw::PreferencesGroup = builder.object("sgdb_group").expect("sgdb group");
     let key_row: adw::ActionRow = builder.object("key_row").expect("key row");
     let setup: gtk::Button = builder.object("setup_button").expect("setup button");
@@ -58,6 +57,12 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
 
     live_expander.set_title(&tr("Use CEF live apply"));
     live_expander.set_subtitle(&tr("Expand to read the security warnings before enabling."));
+    // The warnings only take space while the row is open, so let the sheet
+    // follow that instead of keeping one height for both states.
+    live_expander.connect_expanded_notify({
+        let dialog = dialog.clone();
+        move |_| ui_common::fit_dialog_to_content_later(dialog.upcast_ref())
+    });
     restart_row.set_title(&tr("Restart Steam"));
     restart_row.set_subtitle(&tr(
         "Closes running games. Use this after changing the setting above.",

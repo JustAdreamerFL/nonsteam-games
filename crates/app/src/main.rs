@@ -9,6 +9,7 @@ use nonsteam_core::{live_artwork, sgdb, steam};
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 mod add_dialog;
 mod add_search;
@@ -63,6 +64,47 @@ pub(crate) fn track_dialog(dialog: &adw::Dialog) {
         stack.retain(|entry| entry.upgrade().is_some());
         stack.push(weak);
     });
+
+    // Debug harness: sample the size each dialog ends up with, next to the
+    // natural height its own content asks for. Used to verify that dialogs are
+    // sized by libadwaita instead of a fixed number.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        let title = dialog.title().to_string();
+        dialog.connect_map(move |dialog| {
+            let dialog = dialog.clone();
+            let title = title.clone();
+            let mut samples = 0u32;
+            glib::timeout_add_local(Duration::from_millis(1000), move || {
+                samples += 1;
+                let natural = dialog
+                    .child()
+                    .map(|child| {
+                        child
+                            .measure(gtk::Orientation::Vertical, dialog.content_width())
+                            .1
+                    })
+                    .unwrap_or(0);
+                let (child_w, child_h) = dialog
+                    .child()
+                    .map(|child| (child.width(), child.height()))
+                    .unwrap_or((0, 0));
+                println!(
+                    "DIALOG-METRICS sample={samples} title={title:?} w={} h={} content_w={} content_h={} follows={} child_natural_h={natural} child_w={child_w} child_h={child_h}",
+                    dialog.width(),
+                    dialog.height(),
+                    dialog.content_width(),
+                    dialog.content_height(),
+                    dialog.follows_content_size()
+                );
+                if samples >= 12 {
+                    glib::ControlFlow::Break
+                } else {
+                    glib::ControlFlow::Continue
+                }
+            });
+        });
+    }
 }
 
 /// Close the most recently presented dialog that is still visible. Returns
@@ -416,7 +458,6 @@ fn show_shortcuts(refs: &UiRefs) {
     ] {
         shortcut_row(&artwork, &title, accel);
     }
-    ui_common::fit_dialog_to_content(dialog.upcast_ref(), refs.window.height(), 560, 24);
     crate::track_dialog(dialog.upcast_ref());
     dialog.present(Some(&refs.window));
 }

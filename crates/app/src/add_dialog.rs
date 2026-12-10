@@ -79,10 +79,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     navigation.push(&select_page);
     navigation.connect_popped({
         let dialog = dialog.clone();
-        let window_height = refs.window.height();
         move |_, _| {
             dialog.set_title(&tr("Add Game"));
-            ui_common::fit_dialog_to_content(&dialog, window_height, 420, 24);
+            ui_common::fit_dialog_to_content_later(&dialog);
         }
     });
 
@@ -124,7 +123,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let appid_row = appid_row.clone();
         let updating = updating.clone();
         let dialog = dialog.clone();
-        let window_height = refs.window.height();
         Rc::new(move || {
             let term = name_row.text().trim().to_string();
             match_group.set_visible(true);
@@ -146,7 +144,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             match_combo.set_model(Some(&gtk::StringList::new(&[placeholder.as_str()])));
             match_combo.set_selected(0);
             updating.set(false);
-            ui_common::fit_dialog_to_content(&dialog, window_height, 420, 24);
             let state = state.clone();
             let match_group = match_group.clone();
             let match_combo = match_combo.clone();
@@ -195,7 +192,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             )));
                         }
                     }
-                    ui_common::fit_dialog_to_content(&dialog_for_done, window_height, 420, 24);
+                    ui_common::fit_dialog_to_content_later(&dialog_for_done);
                 },
             );
         })
@@ -421,7 +418,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     install_drop_targets(&drop_hint, &apply_path, &executable_row);
     install_drop_targets(&executable_row, &apply_path, &executable_row);
 
-    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 420, 24);
     crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 }
@@ -458,7 +454,6 @@ fn build_review_page(
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let holder: RebuildHolder = Rc::new(RefCell::new(None));
-    let container_height = refs.window.height();
     let rebuild: Rebuild = {
         let choices = choices.clone();
         let catalog = catalog.clone();
@@ -499,7 +494,6 @@ fn build_review_page(
                         });
                         artwork_ui::open_picker_dialog(
                             &parent,
-                            container_height,
                             &key,
                             &catalog,
                             current.as_deref(),
@@ -509,7 +503,7 @@ fn build_review_page(
                 });
                 slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
             }
-            ui_common::fit_dialog_to_content(&parent, container_height, 560, 24);
+            ui_common::fit_dialog_to_content_later(&parent);
         })
     };
     *holder.borrow_mut() = Some(rebuild.clone());
@@ -558,7 +552,6 @@ fn build_review_page(
                     let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
                     artwork_ui::open_picker_dialog(
                         &parent,
-                        container_height,
                         "portrait",
                         &catalog_value,
                         None,

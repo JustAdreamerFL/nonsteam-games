@@ -250,10 +250,6 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     }
 
-    // A fixed 540 px card wastes a maximized window, and a guessed cap can
-    // clip the last row; size it from the page's own natural height instead.
-    ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 540, 24);
-
     crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 
@@ -322,7 +318,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
-    let container_height = refs.window.height();
     let status_for_load = status.clone();
     let game_for_load = game.clone();
     let catalog_for_load = catalog.clone();
@@ -380,7 +375,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                             };
                             artwork_ui::open_picker_dialog(
                                 &parent,
-                                container_height,
                                 &key,
                                 &catalog,
                                 current.as_deref(),
@@ -392,7 +386,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 }
                 status.set_label("");
                 apply.set_sensitive(false);
-                ui_common::fit_dialog_to_content(&parent, container_height, 640, 24);
+                ui_common::fit_dialog_to_content_later(&parent);
                 #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
                     let parent = parent.clone();
@@ -401,7 +395,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
                         artwork_ui::open_picker_dialog(
                             &parent,
-                            container_height,
                             "portrait",
                             &catalog_value,
                             None,
@@ -485,16 +478,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
 
-    // The grid's final size is known before the catalogue loads (fixed slot
-    // count, uniform cards), so reserve it now and avoid any resize later.
-    let grid_width = dialog.content_width() - 48;
-    ui_common::fit_dialog_to_content_reserving(
-        &dialog,
-        container_height,
-        640,
-        24,
-        artwork_ui::slots_grid_height(grid_width),
-    );
     crate::track_dialog(&dialog);
     dialog.present(Some(&refs.window));
 }
