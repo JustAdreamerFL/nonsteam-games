@@ -329,6 +329,60 @@ pub fn steam_search(query: &str, limit: usize, games_only: bool) -> Result<Vec<S
     Ok(items.into_iter().take(limit).collect())
 }
 
+/// Full store search used by the manual Steam search page. It asks the store
+/// search for many games first and only falls back to the small suggestion API
+/// when that endpoint fails.
+pub fn search_store(query: &str, limit: usize) -> Result<Vec<SearchResult>> {
+    let limit = limit.max(1);
+    if let Ok(items) = search_games_raw(query, (limit * 2).max(30))
+        && !items.is_empty()
+    {
+        return Ok(items.into_iter().take(limit).collect());
+    }
+    let items = search(query)?;
+    Ok(items.into_iter().take(limit).collect())
+}
+
+/// Look up a Steam app by ID so a manually entered app ID can show the real
+/// game name instead of a bare number.
+pub fn app_details(appid: u64) -> Option<SearchResult> {
+    let value = get_json_query(
+        DETAILS_URL,
+        &[
+            ("appids", appid.to_string()),
+            ("l", "english".to_string()),
+            ("cc", "us".to_string()),
+        ],
+    )
+    .ok()?;
+    let entry = value.get(appid.to_string())?;
+    if entry.get("success").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let data = entry.get("data")?;
+    let name = data.get("name").and_then(Value::as_str)?.to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let kind = data
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("game")
+        .to_string();
+    let tiny_image = data
+        .get("header_image")
+        .or_else(|| data.get("capsule_image"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    Some(SearchResult {
+        id: appid,
+        name,
+        tiny_image,
+        kind,
+    })
+}
+
 pub fn find_steam_game(name: &str) -> Option<SearchResult> {
     let mut names = vec![name.to_string()];
     let cleaned = Regex::new(r"(?i)^(test|zzz|debug|demo)\s*[-:]\s*")

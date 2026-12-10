@@ -1,0 +1,146 @@
+//! Full Steam store search used when the automatic match is wrong.
+
+use gtk::prelude::*;
+use libadwaita as adw;
+use libadwaita::prelude::*;
+use nonsteam_core::artwork;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use crate::i18n::tr;
+use crate::ui_builder;
+use crate::ui_common;
+
+pub fn build_search_page(
+    initial_query: &str,
+    on_pick: Rc<dyn Fn(artwork::SearchResult)>,
+) -> adw::NavigationPage {
+    let builder = ui_builder("add-search");
+    let page: adw::NavigationPage = builder.object("search_page").expect("search page");
+    let search_title: adw::WindowTitle = builder.object("search_title").expect("search title");
+    let search_group: adw::PreferencesGroup = builder.object("search_group").expect("search group");
+    let query_row: adw::EntryRow = builder.object("query_row").expect("query row");
+    let results_group: adw::PreferencesGroup =
+        builder.object("results_group").expect("results group");
+
+    page.set_title(&tr("Search Steam"));
+    search_title.set_title(&tr("Search Steam"));
+    search_group.set_title(&tr("Search Steam"));
+    search_group.set_description(Some(&tr(
+        "Type a game name and press Enter to search the Steam store.",
+    )));
+    query_row.set_title(&tr("Game name"));
+    results_group.set_title(&tr("Results"));
+
+    let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
+    let generation = Rc::new(Cell::new(0u64));
+
+    let run_search: Rc<dyn Fn()> = {
+        let query_row = query_row.clone();
+        let results_group = results_group.clone();
+        let rows = rows.clone();
+        let generation = generation.clone();
+        let on_pick = on_pick.clone();
+        Rc::new(move || {
+            let query = query_row.text().trim().to_string();
+            if query.is_empty() {
+                return;
+            }
+            let current = generation.get() + 1;
+            generation.set(current);
+            results_group.set_visible(true);
+            results_group.set_description(Some(&tr("Searching Steam…")));
+            for row in rows.borrow_mut().drain(..) {
+                results_group.remove(&row);
+            }
+            let results_group = results_group.clone();
+            let rows = rows.clone();
+            let generation = generation.clone();
+            let on_pick = on_pick.clone();
+            ui_common::run_async(
+                move || artwork::search_store(&query, 40),
+                move |result| {
+                    if generation.get() != current {
+                        return;
+                    }
+                    for row in rows.borrow_mut().drain(..) {
+                        results_group.remove(&row);
+                    }
+                    match result {
+                        Ok(items) if items.is_empty() => {
+                            results_group
+                                .set_description(Some(&tr("No results. Try a different name.")));
+                        }
+                        Ok(items) => {
+                            results_group.set_description(Some(&tr(
+                                "Pick the game that matches your executable.",
+                            )));
+                            for item in items {
+                                let row = result_row(&item, on_pick.clone());
+                                results_group.add(&row);
+                                rows.borrow_mut().push(row);
+                            }
+                        }
+                        Err(error) => {
+                            results_group.set_description(Some(&format!(
+                                "{}: {error}",
+                                tr("Search failed")
+                            )));
+                        }
+                    }
+                },
+            );
+        })
+    };
+
+    query_row.connect_apply({
+        let run_search = run_search.clone();
+        move |_| run_search()
+    });
+
+    if !initial_query.trim().is_empty() {
+        query_row.set_text(initial_query);
+        let run_search = run_search.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+            run_search()
+        });
+    }
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(250), {
+        let query_row = query_row.clone();
+        move || {
+            query_row.grab_focus();
+        }
+    });
+
+    page
+}
+
+fn result_row(
+    item: &artwork::SearchResult,
+    on_pick: Rc<dyn Fn(artwork::SearchResult)>,
+) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(&item.name)
+        .subtitle(format!(
+            "{} {} · {}",
+            tr("Steam app ID"),
+            item.id,
+            item.kind
+        ))
+        .activatable(true)
+        .build();
+    if !item.tiny_image.is_empty() {
+        let image = gtk::Image::new();
+        image.set_pixel_size(40);
+        image.set_size_request(40, 40);
+        row.add_prefix(&image);
+        ui_common::load_texture_async(item.tiny_image.clone(), move |texture| {
+            if let Some(texture) = texture {
+                image.set_paintable(Some(&texture));
+            }
+        });
+    }
+    let item = item.clone();
+    row.connect_activated(move |_| on_pick(item.clone()));
+    row
+}

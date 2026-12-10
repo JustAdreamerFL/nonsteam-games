@@ -1,10 +1,11 @@
+use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::{artwork, detection, paths, steam};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -12,10 +13,11 @@ use std::rc::Rc;
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::tr;
 use crate::ui_common;
-use crate::{UiRefs, library, ui_builder};
+use crate::{UiRefs, add_search, library, ui_builder};
 
 type Rebuild = Rc<dyn Fn()>;
 type RebuildHolder = Rc<RefCell<Option<Rebuild>>>;
+type DisplayMatch = Rc<dyn Fn(artwork::SearchResult, &str, bool)>;
 
 #[derive(Default, Clone)]
 struct AddState {
@@ -23,6 +25,7 @@ struct AddState {
     name: String,
     results: Vec<artwork::SearchResult>,
     selected: Option<artwork::SearchResult>,
+    overridden: bool,
 }
 
 pub fn open_add_dialog(refs: &Rc<UiRefs>) {
@@ -37,6 +40,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let builder = ui_builder("add-select");
     let select_page: adw::NavigationPage = builder.object("select_page").expect("select page");
     let executable_row: adw::ActionRow = builder.object("executable_row").expect("executable row");
+    let drop_hint: adw::ActionRow = builder.object("drop_hint").expect("drop hint");
     let choose_button: gtk::Button = builder.object("choose_button").expect("choose button");
     let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
     let match_group: adw::PreferencesGroup = builder.object("match_group").expect("match group");
@@ -50,6 +54,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     select_page.set_title(&tr("Add Game"));
     executable_row.set_title(&tr("Game executable"));
     executable_row.set_subtitle(&tr("Choose the game executable first."));
+    drop_hint.set_title(&tr("Drag and drop"));
+    drop_hint.set_subtitle(&tr(
+        "You can also drop a game .exe here. It works the same as Choose…",
+    ));
     choose_button.set_label(&tr("Choose…"));
     name_row.set_title(&tr("Game name"));
     match_group.set_title(&tr("Steam match"));
@@ -79,60 +87,48 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     });
 
     let state = Rc::new(RefCell::new(AddState::default()));
+    let updating = Rc::new(Cell::new(false));
 
-    choose_button.connect_clicked({
-        let parent_window = refs.window.clone();
+    // Display one explicit match: a pick from the Steam search page or a
+    // manually overridden Steam app ID.
+    let display_match: DisplayMatch = {
         let state = state.clone();
-        let executable_row = executable_row.clone();
-        let name_row = name_row.clone();
-        let search_button = search_button.clone();
-        move |_| {
-            let chooser = gtk::FileDialog::builder()
-                .title(tr("Select the game executable"))
-                .build();
-            let state = state.clone();
-            let executable_row = executable_row.clone();
-            let name_row = name_row.clone();
-            let search_button = search_button.clone();
-            chooser.open(
-                Some(&parent_window),
-                None::<&gio::Cancellable>,
-                move |result| {
-                    let Ok(file) = result else {
-                        return;
-                    };
-                    let Some(path) = file.path() else {
-                        return;
-                    };
-                    let detected = detection::detect_name(&path);
-                    executable_row.set_subtitle(&path.to_string_lossy());
-                    {
-                        let mut state_value = state.borrow_mut();
-                        state_value.path = Some(path);
-                        state_value.name = detected.clone();
-                    }
-                    name_row.set_sensitive(true);
-                    search_button.set_sensitive(true);
-                    name_row.set_text(&detected);
-                    search_button.emit_clicked();
-                },
-            );
-        }
-    });
+        let match_combo = match_combo.clone();
+        let match_group = match_group.clone();
+        let appid_row = appid_row.clone();
+        let updating = updating.clone();
+        Rc::new(move |picked, subtitle, overridden| {
+            appid_row.set_text(&picked.id.to_string());
+            updating.set(true);
+            match_combo.set_model(Some(&gtk::StringList::new(&[picked.name.as_str()])));
+            match_combo.set_selected(0);
+            match_combo.set_sensitive(true);
+            updating.set(false);
+            match_combo.set_subtitle(subtitle);
+            match_group.set_visible(true);
+            match_group.set_description(Some(subtitle));
+            let mut value = state.borrow_mut();
+            value.results.clear();
+            value.selected = Some(picked);
+            value.overridden = overridden;
+        })
+    };
 
-    search_button.connect_clicked({
+    // The quick automatic suggestion pass. The full store search lives on its
+    // own page and is opened by the Search Steam button.
+    let run_auto_search: Rc<dyn Fn()> = {
         let state = state.clone();
         let match_group = match_group.clone();
         let match_combo = match_combo.clone();
         let name_row = name_row.clone();
         let appid_row = appid_row.clone();
-        let search_button = search_button.clone();
+        let updating = updating.clone();
         let dialog = dialog.clone();
         let window_height = refs.window.height();
-        move |_| {
+        Rc::new(move || {
+            let term = name_row.text().trim().to_string();
             match_group.set_visible(true);
             appid_row.set_visible(true);
-            let term = name_row.text().trim().to_string();
             if term.is_empty() {
                 match_group.set_description(Some(&tr("Enter a game name first.")));
                 return;
@@ -143,42 +139,53 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 let mut value = state.borrow_mut();
                 value.results.clear();
                 value.selected = None;
+                value.overridden = false;
             }
             let placeholder = tr("Search to find a match");
+            updating.set(true);
             match_combo.set_model(Some(&gtk::StringList::new(&[placeholder.as_str()])));
             match_combo.set_selected(0);
-            search_button.set_sensitive(false);
+            updating.set(false);
             ui_common::fit_dialog_to_content(&dialog, window_height, 420, 24);
             let state = state.clone();
             let match_group = match_group.clone();
             let match_combo = match_combo.clone();
-            let search_button = search_button.clone();
+            let appid_row = appid_row.clone();
+            let updating = updating.clone();
             let dialog_for_done = dialog.clone();
             ui_common::run_async(
                 move || artwork::steam_search(&term, 8, true),
                 move |result| {
-                    search_button.set_sensitive(true);
                     match result {
+                        Ok(results) if results.is_empty() => {
+                            state.borrow_mut().results.clear();
+                            state.borrow_mut().selected = None;
+                            match_group.set_description(Some(&tr(
+                                "No Steam match. Generated artwork will be used. You can search Steam or enter an app ID.",
+                            )));
+                        }
                         Ok(results) => {
-                            let names: Vec<String> =
-                                results.iter().map(|item| item.name.clone()).collect();
+                            let names: Vec<String> = results
+                                .iter()
+                                .map(|item| format!("{} ({})", item.name, item.id))
+                                .collect();
                             let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                            updating.set(true);
                             match_combo.set_model(Some(&gtk::StringList::new(&name_refs)));
-                            match_combo.set_sensitive(!results.is_empty());
-                            if results.is_empty() {
-                                state.borrow_mut().results.clear();
-                                state.borrow_mut().selected = None;
-                                match_group.set_description(Some(&tr(
-                                    "No Steam match. Generated artwork will be used.",
-                                )));
-                            } else {
-                                match_combo.set_selected(0);
-                                state.borrow_mut().selected = Some(results[0].clone());
-                                state.borrow_mut().results = results;
-                                match_group.set_description(Some(&tr(
-                                    "Select the matching game, then continue.",
-                                )));
-                            }
+                            match_combo.set_selected(0);
+                            match_combo.set_sensitive(true);
+                            updating.set(false);
+                            let first = results[0].clone();
+                            appid_row.set_text(&first.id.to_string());
+                            match_combo.set_subtitle(&tr(
+                                "Automatic suggestion. Use Search Steam or the app ID to change it.",
+                            ));
+                            match_group.set_description(Some(&tr(
+                                "Select the matching game, or search Steam for more.",
+                            )));
+                            let mut value = state.borrow_mut();
+                            value.selected = Some(first);
+                            value.results = results;
                         }
                         Err(error) => {
                             state.borrow_mut().selected = None;
@@ -191,25 +198,107 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                     ui_common::fit_dialog_to_content(&dialog_for_done, window_height, 420, 24);
                 },
             );
+        })
+    };
+
+    let apply_path: Rc<dyn Fn(PathBuf)> = {
+        let state = state.clone();
+        let executable_row = executable_row.clone();
+        let name_row = name_row.clone();
+        let search_button = search_button.clone();
+        let appid_row = appid_row.clone();
+        let run_auto_search = run_auto_search.clone();
+        Rc::new(move |path| {
+            let detected = detection::detect_name(&path);
+            executable_row.set_subtitle(&path.to_string_lossy());
+            {
+                let mut value = state.borrow_mut();
+                value.path = Some(path);
+                value.name = detected.clone();
+                value.results.clear();
+                value.selected = None;
+                value.overridden = false;
+            }
+            name_row.set_sensitive(true);
+            search_button.set_sensitive(true);
+            appid_row.set_visible(true);
+            name_row.set_text(&detected);
+            run_auto_search();
+        })
+    };
+
+    choose_button.connect_clicked({
+        let parent_window = refs.window.clone();
+        let apply_path = apply_path.clone();
+        move |_| {
+            let chooser = gtk::FileDialog::builder()
+                .title(tr("Select the game executable"))
+                .build();
+            let apply_path = apply_path.clone();
+            chooser.open(
+                Some(&parent_window),
+                None::<&gio::Cancellable>,
+                move |result| {
+                    let Ok(file) = result else {
+                        return;
+                    };
+                    if let Some(path) = file.path() {
+                        apply_path(path);
+                    }
+                },
+            );
+        }
+    });
+
+    search_button.connect_clicked({
+        let navigation = navigation.clone();
+        let dialog = dialog.clone();
+        let name_row = name_row.clone();
+        let display_match = display_match.clone();
+        move |_| {
+            let query = name_row.text().trim().to_string();
+            let navigation_for_pick = navigation.clone();
+            let display_match = display_match.clone();
+            let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
+                let subtitle = tr("Selected from Steam search.");
+                display_match(picked, &subtitle, false);
+                navigation_for_pick.pop();
+            });
+            let page = add_search::build_search_page(&query, on_pick);
+            dialog.set_title(&tr("Search Steam"));
+            navigation.push(&page);
         }
     });
 
     match_combo.connect_selected_notify({
         let state = state.clone();
+        let appid_row = appid_row.clone();
+        let match_combo = match_combo.clone();
+        let updating = updating.clone();
         move |combo| {
-            let mut value = state.borrow_mut();
-            if let Some(result) = value.results.get(combo.selected() as usize).cloned() {
-                value.selected = Some(result);
+            if updating.get() {
+                return;
+            }
+            let selected = state
+                .borrow()
+                .results
+                .get(combo.selected() as usize)
+                .cloned();
+            if let Some(result) = selected {
+                state.borrow_mut().selected = Some(result.clone());
+                state.borrow_mut().overridden = false;
+                appid_row.set_text(&result.id.to_string());
+                match_combo.set_subtitle(&tr("Selected suggestion."));
             }
         }
     });
 
-    use_appid.connect_clicked({
-        let state = state.clone();
+    let apply_appid: Rc<dyn Fn()> = {
         let appid_row = appid_row.clone();
         let name_row = name_row.clone();
         let match_group = match_group.clone();
-        move |_| {
+        let display_match = display_match.clone();
+        Rc::new(move || {
             let raw = appid_row.text().trim().to_string();
             let Ok(id) = raw.parse::<u64>() else {
                 match_group.set_description(Some(&tr("Enter a numeric Steam app ID.")));
@@ -219,19 +308,58 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 match_group.set_description(Some(&tr("Enter a numeric Steam app ID.")));
                 return;
             }
-            let name = name_row.text().trim().to_string();
-            let name = if name.is_empty() {
-                id.to_string()
-            } else {
-                name
+            match_group.set_visible(true);
+            match_group.set_description(Some(&tr("Looking up the Steam app ID…")));
+            let fallback_name = name_row.text().trim().to_string();
+            let display_match = display_match.clone();
+            let match_group = match_group.clone();
+            ui_common::run_async(
+                move || artwork::app_details(id),
+                move |details| {
+                    let picked = details.unwrap_or_else(|| artwork::SearchResult {
+                        id,
+                        name: if fallback_name.is_empty() {
+                            id.to_string()
+                        } else {
+                            fallback_name
+                        },
+                        tiny_image: String::new(),
+                        kind: "game".to_string(),
+                    });
+                    let subtitle = tr("Overridden by Steam app ID.");
+                    display_match(picked, &subtitle, true);
+                    match_group.set_description(Some(&tr(
+                        "Matching game overridden by the Steam app ID.",
+                    )));
+                },
+            );
+        })
+    };
+
+    use_appid.connect_clicked({
+        let apply_appid = apply_appid.clone();
+        move |_| apply_appid()
+    });
+
+    appid_row.connect_apply({
+        let apply_appid = apply_appid.clone();
+        move |_| apply_appid()
+    });
+
+    appid_row.connect_changed({
+        let state = state.clone();
+        let match_combo = match_combo.clone();
+        move |row| {
+            let value = state.borrow();
+            let Some(selected) = value.selected.as_ref() else {
+                return;
             };
-            state.borrow_mut().selected = Some(artwork::SearchResult {
-                id,
-                name: name.clone(),
-                tiny_image: String::new(),
-                kind: "game".to_string(),
-            });
-            match_group.set_description(Some(&format!("{}: {id}", tr("Steam app ID"))));
+            let text = row.text().trim().to_string();
+            if text != selected.id.to_string() {
+                match_combo.set_subtitle(&tr("App ID changed. Press Use to override."));
+            } else if value.overridden {
+                match_combo.set_subtitle(&tr("Overridden by Steam app ID."));
+            }
         }
     });
 
@@ -275,20 +403,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     });
 
     if let Some(path) = initial_path {
-        let detected = detection::detect_name(&path);
-        executable_row.set_subtitle(&path.to_string_lossy());
-        {
-            let mut state_value = state.borrow_mut();
-            state_value.path = Some(path);
-            state_value.name = detected.clone();
-        }
-        name_row.set_sensitive(true);
-        search_button.set_sensitive(true);
-        name_row.set_text(&detected);
-        let search_button = search_button.clone();
-        glib::timeout_add_seconds_local_once(1, move || {
-            search_button.emit_clicked();
-        });
+        apply_path(path);
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_CONTINUE").is_some() {
             let continue_button = continue_button.clone();
@@ -296,6 +411,66 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 continue_button.emit_clicked();
             });
         }
+    }
+
+    // Drag and drop: a file dropped anywhere on the page takes the same path as
+    // the Choose button. The executable row highlights while the drag hovers.
+    {
+        let file_target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        file_target.connect_enter({
+            let executable_row = executable_row.clone();
+            move |_, _, _| {
+                executable_row.add_css_class("drop-active");
+                gdk::DragAction::COPY
+            }
+        });
+        file_target.connect_leave({
+            let executable_row = executable_row.clone();
+            move |_| executable_row.remove_css_class("drop-active")
+        });
+        file_target.connect_drop({
+            let executable_row = executable_row.clone();
+            let apply_path = apply_path.clone();
+            move |_, value, _, _| {
+                executable_row.remove_css_class("drop-active");
+                if let Some(path) = drop_path(value)
+                    && path.is_file()
+                {
+                    apply_path(path);
+                    return true;
+                }
+                false
+            }
+        });
+        select_page.add_controller(file_target);
+
+        let uri_target = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
+        uri_target.connect_enter({
+            let executable_row = executable_row.clone();
+            move |_, _, _| {
+                executable_row.add_css_class("drop-active");
+                gdk::DragAction::COPY
+            }
+        });
+        uri_target.connect_leave({
+            let executable_row = executable_row.clone();
+            move |_| executable_row.remove_css_class("drop-active")
+        });
+        uri_target.connect_drop({
+            let executable_row = executable_row.clone();
+            let apply_path = apply_path.clone();
+            move |_, value, _, _| {
+                executable_row.remove_css_class("drop-active");
+                if let Some(path) = drop_path(value)
+                    && path.is_file()
+                {
+                    apply_path(path);
+                    return true;
+                }
+                false
+            }
+        });
+        select_page.add_controller(uri_target);
     }
 
     ui_common::fit_dialog_to_content(&dialog, refs.window.height(), 420, 24);
@@ -525,4 +700,49 @@ fn build_review_page(
     });
 
     page
+}
+
+fn drop_path(value: &glib::Value) -> Option<PathBuf> {
+    if let Ok(list) = value.get::<gdk::FileList>()
+        && let Some(file) = list.files().first()
+    {
+        return file.path();
+    }
+    if let Ok(text) = value.get::<String>() {
+        return path_from_uri_list(&text);
+    }
+    None
+}
+
+fn path_from_uri_list(text: &str) -> Option<PathBuf> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Ok((path, _)) = glib::filename_from_uri(line) {
+            return Some(path);
+        }
+        return Some(PathBuf::from(line));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_from_uri_list;
+    use std::path::PathBuf;
+
+    #[test]
+    fn parses_uri_list_drops() {
+        assert_eq!(
+            path_from_uri_list("file:///tmp/game.exe\n"),
+            Some(PathBuf::from("/tmp/game.exe"))
+        );
+        assert_eq!(
+            path_from_uri_list("# comment\nfile:///tmp/other.exe"),
+            Some(PathBuf::from("/tmp/other.exe"))
+        );
+        assert_eq!(path_from_uri_list(""), None);
+    }
 }

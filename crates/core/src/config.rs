@@ -125,6 +125,8 @@ pub fn restrict_permissions(path: &std::path::Path) -> std::io::Result<()> {
         perms.set_mode(0o600);
         fs::set_permissions(path, perms)?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
