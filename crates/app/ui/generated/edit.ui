@@ -140,7 +140,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <property name="label">Reset</property>
                         <property name="valign">3</property>
                         <style>
-                          <class name="warning-action"/>
+                          <class name="warning"/>
                         </style>
                       </object>
                     </child>

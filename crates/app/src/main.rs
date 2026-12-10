@@ -651,18 +651,6 @@ pub(crate) fn install_css() {
             border-radius: 12px;
             background-color: alpha(@accent_bg_color, 0.22);
         }
-        .warning-action {
-            background-color: alpha(@warning_color, 0.16);
-            border: 1px solid alpha(@warning_color, 0.55);
-            color: @warning_color;
-            font-weight: 600;
-        }
-        .warning-action:hover {
-            background-color: alpha(@warning_color, 0.26);
-        }
-        .warning-action:active {
-            background-color: alpha(@warning_color, 0.36);
-        }
         "#,
     );
     gtk::style_context_add_provider_for_display(
