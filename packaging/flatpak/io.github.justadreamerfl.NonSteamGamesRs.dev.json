@@ -1,0 +1,56 @@
+{
+  "app-id": "io.github.justadreamerfl.NonSteamGamesRs",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "nonsteam-games",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "finish-args": [
+    "--share=ipc",
+    "--socket=x11",
+    "--socket=wayland",
+    "--device=dri",
+    "--filesystem=home",
+    "--env=NONSTEAM_LOCALE_DIR=/app/share/locale"
+  ],
+  "build-options": {
+    "append-path": "/usr/lib/sdk/rust-stable/bin",
+    "env": {
+      "CARGO_HOME": "/run/build/nonsteam-games/cargo-home",
+      "CARGO_PROFILE_DEV_DEBUG": "0"
+    }
+  },
+  "modules": [
+    {
+      "name": "nonsteam-games",
+      "buildsystem": "simple",
+      "build-options": {
+        "build-args": [
+          "--share=network"
+        ]
+      },
+      "build-commands": [
+        "cargo build --locked -j 3",
+        "install -Dm755 target/debug/nonsteam-games /app/bin/nonsteam-games",
+        "install -Dm644 packaging/flatpak/io.github.justadreamerfl.NonSteamGamesRs.desktop /app/share/applications/io.github.justadreamerfl.NonSteamGamesRs.desktop",
+        "install -Dm644 crates/app/icons/nonsteam-games.svg /app/share/icons/hicolor/scalable/apps/io.github.justadreamerfl.NonSteamGamesRs.svg",
+        "install -Dm644 target/debug/share/locale/sk/LC_MESSAGES/nonsteam-games.mo /app/share/locale/sk/LC_MESSAGES/nonsteam-games.mo"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "../..",
+          "skip": [
+            ".git",
+            "target",
+            "dist",
+            "vendor",
+            ".flatpak-build"
+          ]
+        }
+      ]
+    }
+  ]
+}
