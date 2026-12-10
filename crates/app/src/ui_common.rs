@@ -194,15 +194,30 @@ fn log_dialog_fit(_dialog: &adw::Dialog, _target: i32, _animated: bool) {}
 /// of jumping. AdwAnimation skips the whole thing and sets the end value when
 /// the user turned animations off or the dialog is not mapped, which is
 /// exactly the reduced motion behaviour we want.
-fn animate_dialog_height(dialog: &adw::Dialog, from: i32, to: i32) {
+fn animate_dialog_height(
+    dialog: &adw::Dialog,
+    from: i32,
+    to: i32,
+    duration_ms: u32,
+    easing: adw::Easing,
+) {
     stop_height_animation(dialog);
     let target = adw::CallbackAnimationTarget::new({
         let dialog = dialog.clone();
-        move |value| dialog.set_content_height(value.round() as i32)
+        move |value| {
+            dialog.set_content_height(value.round() as i32);
+            #[cfg(debug_assertions)]
+            if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+                println!(
+                    "DIALOG-FRAME t_ms={} h={}",
+                    glib::monotonic_time() / 1000,
+                    value.round()
+                );
+            }
+        }
     });
-    let animation =
-        adw::TimedAnimation::new(dialog, from as f64, to as f64, HEIGHT_ANIMATION_MS, target);
-    animation.set_easing(adw::Easing::EaseOutCubic);
+    let animation = adw::TimedAnimation::new(dialog, from as f64, to as f64, duration_ms, target);
+    animation.set_easing(easing);
     animation.play();
     let weak = glib::WeakRef::new();
     weak.set(Some(dialog));
@@ -245,27 +260,56 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     });
 }
 
-/// Send a running height animation to a new end value instead of starting a
-/// second animation: the sheet keeps moving on the curve it is already on and
-/// the change costs no extra time.
+/// Send a running height animation to a new end value. Changing the end value of
+/// a timed animation in flight makes the sheet jump, because the animation
+/// recomputes its value from the original start: being part way along the
+/// curve, a larger target moves it by tens of pixels at once. Instead, the
+/// running animation is replaced by one that starts where the sheet is right
+/// now and keeps only the time the old one had left, which is continuous and
+/// takes no extra time.
 fn retarget_height_animation(dialog: &adw::Dialog, to: i32) -> bool {
-    HEIGHT_ANIMATIONS.with(|slot| {
+    let running = HEIGHT_ANIMATIONS.with(|slot| {
         let animations = slot.borrow();
-        let Some((_, animation)) = animations
+        animations
             .iter()
             .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
-        else {
-            return false;
-        };
-        if animation.state() != adw::AnimationState::Playing {
-            return false;
-        }
-        if (animation.value_to() - to as f64).abs() > 2.0 {
-            animation.set_value_to(to as f64);
-        }
+            .filter(|(_, animation)| animation.state() == adw::AnimationState::Playing)
+            .map(|(_, animation)| {
+                (
+                    animation.value_from(),
+                    animation.value_to(),
+                    animation.duration(),
+                    animation.value(),
+                )
+            })
+    });
+    let Some((from, to_old, duration, current)) = running else {
+        return false;
+    };
+    if (to_old - to as f64).abs() <= 2.0 {
         log_dialog_fit(dialog, to, true);
-        true
-    })
+        return true;
+    }
+    let travelled = if (to_old - from).abs() < 1.0 {
+        1.0
+    } else {
+        ((current - from) / (to_old - from)).clamp(0.0, 1.0)
+    };
+    // Never squeeze the correction into the last few milliseconds of the old
+    // animation: a long distance covered in 60 ms reads as a jump. A retarget
+    // gets a real animation of its own, starting from where the sheet is.
+    let remaining = ((duration as f64) * (1.0 - travelled)).clamp(150.0, duration as f64) as u32;
+    // A correction continues a movement that is already under way, so it uses
+    // ease-out: the sheet keeps its momentum instead of slowing to a halt and
+    // starting again, which is what ease-in-out would do mid flight.
+    animate_dialog_height(
+        dialog,
+        current.round() as i32,
+        to,
+        remaining,
+        adw::Easing::EaseOutCubic,
+    );
+    true
 }
 
 /// Move a dialog to the height its content needs, animating when the change is
@@ -280,7 +324,13 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
     }
     let current = dialog.content_height();
     if dialog.is_mapped() && (natural - current).abs() >= HEIGHT_ANIMATION_MIN_DELTA {
-        animate_dialog_height(dialog, current, natural);
+        animate_dialog_height(
+            dialog,
+            current,
+            natural,
+            HEIGHT_ANIMATION_MS,
+            adw::Easing::EaseInOutCubic,
+        );
     } else {
         dialog.set_content_height(-1);
         log_dialog_fit(dialog, dialog.content_height(), false);
