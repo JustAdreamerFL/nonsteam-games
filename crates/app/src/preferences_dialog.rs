@@ -246,6 +246,14 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     });
 
     crate::track_dialog(dialog.upcast_ref());
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_EXPAND_LIVE").is_some() {
+        let live_expander = live_expander.clone();
+        glib::timeout_add_seconds_local_once(3, move || {
+            live_expander.set_expanded(true);
+        });
+    }
+
     dialog.present(Some(&refs.window));
 }
 
