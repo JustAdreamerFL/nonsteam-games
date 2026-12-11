@@ -21,6 +21,14 @@ Adw.Dialog variant_dialog {
         }
 
         Adw.PreferencesGroup {
+          Gtk.Box loading_box {
+            halign: center;
+            valign: center;
+            margin-top: 18;
+            margin-bottom: 18;
+            visible: false;
+          }
+
           Gtk.Grid slots_grid {
             column-homogeneous: true;
             column-spacing: 10;
@@ -31,12 +39,6 @@ Adw.Dialog variant_dialog {
         }
       }
 
-      [overlay]
-      Gtk.Box loading_box {
-        halign: center;
-        valign: center;
-        visible: false;
-      }
     };
 
     [bottom]

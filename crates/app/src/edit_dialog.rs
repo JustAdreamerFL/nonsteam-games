@@ -369,7 +369,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let choices_for_load = choices.clone();
     let dialog_for_load = dialog.clone();
     let load: Rc<dyn Fn()> = Rc::new(move || {
-        status_for_load.set_label("");
+        status_for_load.set_label(&tr("Loading artwork…"));
         spinner_for_load.set_visible(true);
         loading_box_for_load.set_visible(true);
         let game = game_for_load.clone();
@@ -460,6 +460,15 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
     load();
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_VARIANT_LOADING").is_some() {
+        let spinner = spinner.clone();
+        let loading_box = loading_box.clone();
+        gtk::glib::timeout_add_seconds_local_once(3, move || {
+            loading_box.set_visible(true);
+            spinner.set_visible(true);
+        });
+    }
 
     let apply_for_click = apply.clone();
     let choices_for_click = choices.clone();
