@@ -597,6 +597,11 @@ pub(crate) fn install_css() {
             border-radius: 12px;
             background-color: alpha(@accent_bg_color, 0.22);
         }
+        .drop-overlay {
+            background-color: alpha(@window_bg_color, 0.97);
+            border: 2px dashed alpha(@accent_color, 0.85);
+            border-radius: 12px;
+        }
         "#,
     );
     gtk::style_context_add_provider_for_display(

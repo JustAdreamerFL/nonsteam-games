@@ -36,6 +36,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let dialog_builder = ui_builder("add-dialog");
     let dialog: adw::Dialog = dialog_builder.object("add_dialog").expect("add dialog");
     let navigation: adw::NavigationView = dialog_builder.object("navigation").expect("navigation");
+    let drop_overlay: gtk::Box = dialog_builder.object("drop_overlay").expect("drop overlay");
+    let drop_title: gtk::Label = dialog_builder.object("drop_title").expect("drop title");
+    let drop_subtitle: gtk::Label = dialog_builder
+        .object("drop_subtitle")
+        .expect("drop subtitle");
 
     let builder = ui_builder("add-select");
     let select_page: adw::NavigationPage = builder.object("select_page").expect("select page");
@@ -60,6 +65,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         "You can also drop a game .exe here. It works the same as Choose…",
     ));
     choose_button.set_label(&tr("Choose…"));
+    drop_title.set_label(&tr("Drop the game .exe here"));
+    drop_subtitle.set_label(&tr(
+        "It will be used exactly like a file chosen with Choose….",
+    ));
     name_row.set_title(&tr("Game name"));
     match_group.set_title(&tr("Steam match"));
     match_row.set_title(&tr("Matching game"));
@@ -410,13 +419,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     }
 
-    // Drag and drop: a file dropped anywhere on the page takes the same path as
-    // the Choose button. The executable row highlights while the drag hovers.
-    // Targets are installed on the page and on the rows under the pointer so
-    // the drop is caught no matter which child widget is hit-tested.
-    install_drop_targets(&select_page, &apply_path, &executable_row);
-    install_drop_targets(&drop_hint, &apply_path, &executable_row);
-    install_drop_targets(&executable_row, &apply_path, &executable_row);
+    // Drag and drop: the whole sheet is the drop area, on every page of the
+    // navigation. The overlay layer covers the content while a drag hovers.
+    // One drop area for the whole sheet, on every page of the navigation.
+    if let Some(root) = dialog.child() {
+        install_drop_targets(&root, &apply_path, &drop_overlay, false);
+    }
+    // Once the overlay covers the sheet it owns the drop, so a file released
+    // over an entry cannot be pasted into it as text.
+    install_drop_targets(&drop_overlay, &apply_path, &drop_overlay, true);
 
     // Debug harness: take the executable path while the dialog is already on
     // screen, which is what choosing a file does interactively.
@@ -430,6 +441,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     }
 
     crate::present_dialog("add", &dialog, &refs.window);
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_SHOW_DROP").is_some() {
+        let overlay = drop_overlay.clone();
+        glib::timeout_add_seconds_local_once(2, move || overlay.set_visible(true));
+    }
 }
 
 fn build_review_page(
@@ -709,27 +725,31 @@ fn build_match_page(
 fn install_drop_targets(
     widget: &impl IsA<gtk::Widget>,
     apply_path: &Rc<dyn Fn(PathBuf)>,
-    executable_row: &adw::ActionRow,
+    overlay: &gtk::Box,
+    hide_on_leave: bool,
 ) {
     let actions = gdk::DragAction::COPY | gdk::DragAction::MOVE;
     for content_type in [gdk::FileList::static_type(), glib::Type::STRING] {
         let target = gtk::DropTarget::new(content_type, actions);
+        target.connect_accept(|_, _| true);
         target.connect_enter({
-            let row = executable_row.clone();
+            let overlay = overlay.clone();
             move |_, _, _| {
-                row.add_css_class("drop-active");
+                overlay.set_visible(true);
                 gdk::DragAction::COPY
             }
         });
-        target.connect_leave({
-            let row = executable_row.clone();
-            move |_| row.remove_css_class("drop-active")
-        });
+        if hide_on_leave {
+            target.connect_leave({
+                let overlay = overlay.clone();
+                move |_| overlay.set_visible(false)
+            });
+        }
         target.connect_drop({
-            let row = executable_row.clone();
+            let overlay = overlay.clone();
             let apply_path = apply_path.clone();
             move |_, value, _, _| {
-                row.remove_css_class("drop-active");
+                overlay.set_visible(false);
                 if let Some(path) = drop_path(value)
                     && path.is_file()
                 {
