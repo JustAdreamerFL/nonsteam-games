@@ -189,10 +189,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                         }
                         Err(error) => {
                             state.borrow_mut().selected = None;
-                            match_group.set_description(Some(&format!(
+                            match_group.set_description(Some(&glib::markup_escape_text(&format!(
                                 "{}: {error}",
                                 tr("Search failed")
-                            )));
+                            ))));
                         }
                     }
                     ui_common::fit_dialog_to_content_later(&dialog_for_done);

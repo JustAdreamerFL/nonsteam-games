@@ -1,5 +1,6 @@
 //! Full Steam store search used when the automatic match is wrong.
 
+use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -82,9 +83,8 @@ pub fn build_search_page(
                             }
                         }
                         Err(error) => {
-                            results_group.set_description(Some(&format!(
-                                "{}: {error}",
-                                tr("Search failed")
+                            results_group.set_description(Some(&glib::markup_escape_text(
+                                &format!("{}: {error}", tr("Search failed")),
                             )));
                         }
                     }
