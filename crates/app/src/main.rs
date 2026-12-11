@@ -61,6 +61,40 @@ thread_local! {
     /// topmost one before it closes the window itself.
     static DIALOG_STACK: RefCell<Vec<DialogEntry>> =
         const { RefCell::new(Vec::new()) };
+    /// Cards with a hover fade still in flight, so a fast in and out retargets
+    /// the same card instead of stacking two animations on it.
+    static HOVER_ANIMATIONS: RefCell<Vec<(glib::WeakRef<gtk::Widget>, adw::TimedAnimation)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+const HOVER_OPACITY: f64 = 0.86;
+const HOVER_ANIMATION_MS: u32 = 140;
+
+/// Fade a card artwork to `to` from wherever it is now, so leaving mid-fade
+/// continues from the current frame instead of jumping back to full opacity.
+fn animate_card_opacity(widget: &gtk::Widget, to: f64) {
+    HOVER_ANIMATIONS.with(|slot| {
+        let mut animations = slot.borrow_mut();
+        animations.retain(|(watched, animation)| {
+            watched.upgrade().is_some() && animation.state() == adw::AnimationState::Playing
+        });
+        if let Some((_, previous)) = animations
+            .iter()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(widget))
+        {
+            previous.pause();
+        }
+        animations.retain(|(watched, _)| watched.upgrade().as_ref() != Some(widget));
+
+        let target = adw::PropertyAnimationTarget::new(widget, "opacity");
+        let animation =
+            adw::TimedAnimation::new(widget, widget.opacity(), to, HOVER_ANIMATION_MS, target);
+        animation.set_easing(adw::Easing::EaseOutCubic);
+        animation.play();
+        let watched = glib::WeakRef::new();
+        watched.set(Some(widget));
+        animations.push((watched, animation));
+    });
 }
 
 fn push_dialog(kind: Option<&'static str>, dialog: &adw::Dialog) {
@@ -803,11 +837,11 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         let motion = gtk::EventControllerMotion::new();
         let picture_for_enter = tilt.clone();
         motion.connect_enter(move |_, _, _| {
-            picture_for_enter.set_opacity(0.86);
+            animate_card_opacity(picture_for_enter.upcast_ref(), HOVER_OPACITY);
         });
         let picture_for_leave = tilt.clone();
         motion.connect_leave(move |_| {
-            picture_for_leave.set_opacity(1.0);
+            animate_card_opacity(picture_for_leave.upcast_ref(), 1.0);
         });
         card.add_controller(motion);
     }
