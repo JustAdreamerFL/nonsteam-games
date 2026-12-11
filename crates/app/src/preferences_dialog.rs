@@ -199,6 +199,10 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
     }
 
     crate::present_dialog("preferences", dialog.upcast_ref(), &refs.window);
+    // The status row and the expander can change height after the sheet is
+    // shown, so keep fitting while the content settles. Without this the sheet
+    // opens at its pre-settle height and the last row needs a scroll.
+    ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
 }
 
 fn set_switch(row: &adw::SwitchRow, updating: &Rc<Cell<bool>>, active: bool) {
