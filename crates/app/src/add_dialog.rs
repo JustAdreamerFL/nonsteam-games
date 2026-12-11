@@ -117,6 +117,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let change_match = change_match.clone();
         let name_row = name_row.clone();
         let appid_row = appid_row.clone();
+        #[cfg(debug_assertions)]
         let navigation = navigation.clone();
         let dialog = dialog.clone();
         Rc::new(move || {
@@ -144,6 +145,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let match_row = match_row.clone();
             let change_match = change_match.clone();
             let appid_row = appid_row.clone();
+            #[cfg(debug_assertions)]
             let navigation = navigation.clone();
             let dialog_for_done = dialog.clone();
             ui_common::run_async(

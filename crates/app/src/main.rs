@@ -9,6 +9,7 @@ use nonsteam_core::{live_artwork, sgdb, steam};
 
 use std::cell::RefCell;
 use std::rc::Rc;
+#[cfg(debug_assertions)]
 use std::time::Duration;
 
 mod add_dialog;
