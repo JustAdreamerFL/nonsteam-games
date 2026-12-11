@@ -1,3 +1,4 @@
+use std::collections::{BTreeSet, HashMap};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,132 @@ fn main() {
     assert!(status.success(), "glib-compile-resources failed");
 
     compile_locales(&manifest_dir, &out_dir);
+    emit_about_metadata(&manifest_dir);
+}
+
+/// Record what this binary was built from, so the About dialog can show the
+/// runtime stack and, for a real build, the exact commit.
+fn emit_about_metadata(manifest_dir: &Path) {
+    let git = |args: &[&str]| -> Option<String> {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(manifest_dir)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+
+    let commit = git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_else(|| "unknown".into());
+    let tag = git(&["describe", "--tags", "--exact-match"]).unwrap_or_default();
+    let date = git(&["log", "-1", "--format=%cs"]).unwrap_or_default();
+    let dirty = git(&["status", "--porcelain"])
+        .map(|text| !text.is_empty())
+        .unwrap_or(true);
+    let profile = env::var("PROFILE").unwrap_or_default();
+    // A debug build, or a release built from a dirty tree, is a local build:
+    // its commit does not describe the binary that is running.
+    let local = dirty || profile != "release";
+    let rust = Command::new(env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
+        .arg("--version")
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_default();
+
+    println!("cargo:rustc-env=NONSTEAM_BUILD_COMMIT={commit}");
+    println!("cargo:rustc-env=NONSTEAM_BUILD_TAG={tag}");
+    println!("cargo:rustc-env=NONSTEAM_BUILD_DATE={date}");
+    println!(
+        "cargo:rustc-env=NONSTEAM_BUILD_LOCAL={}",
+        if local { "1" } else { "0" }
+    );
+    println!("cargo:rustc-env=NONSTEAM_BUILD_RUST={rust}");
+    println!(
+        "cargo:rustc-env=NONSTEAM_LIBRARIES={}",
+        direct_libraries(manifest_dir)
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest_dir.join("../../Cargo.lock").display()
+    );
+}
+
+/// Direct dependencies of the three shipped crates, with the versions Cargo
+/// locked for this build. libadwaita and GTK come first so the UI stack leads.
+fn direct_libraries(manifest_dir: &Path) -> String {
+    let Ok(lock) = fs::read_to_string(manifest_dir.join("../../Cargo.lock")) else {
+        return String::new();
+    };
+    let mut versions: HashMap<String, String> = HashMap::new();
+    let mut direct: BTreeSet<String> = BTreeSet::new();
+
+    for block in lock.split("[[package]]").skip(1) {
+        let name = lock_field(block, "name");
+        let version = lock_field(block, "version");
+        if let (Some(name), Some(version)) = (name.clone(), version) {
+            versions.insert(name, version);
+        }
+        if !matches!(
+            name.as_deref(),
+            Some("nonsteam-games" | "nonsteam-core" | "updater")
+        ) {
+            continue;
+        }
+        let mut in_dependencies = false;
+        for line in block.lines() {
+            let line = line.trim();
+            if line.starts_with("dependencies = [") {
+                in_dependencies = true;
+                continue;
+            }
+            if in_dependencies {
+                if line.starts_with(']') {
+                    break;
+                }
+                let entry = line.trim_matches(|c: char| c == '"' || c == ',' || c == ' ');
+                if let Some(package) = entry.split_whitespace().next() {
+                    direct.insert(package.to_string());
+                }
+            }
+        }
+    }
+
+    let mut items: Vec<(String, String)> = direct
+        .into_iter()
+        .filter(|name| !matches!(name.as_str(), "nonsteam-core" | "updater"))
+        .filter_map(|name| {
+            versions
+                .get(&name)
+                .map(|version| (name.clone(), version.clone()))
+        })
+        .collect();
+    let rank = |name: &str| match name {
+        "libadwaita" => 0,
+        "gtk4" => 1,
+        _ => 2,
+    };
+    items.sort_by(|a, b| {
+        rank(&a.0)
+            .cmp(&rank(&b.0))
+            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+    });
+    items
+        .iter()
+        .map(|(name, version)| format!("{name}={version}"))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn lock_field(block: &str, field: &str) -> Option<String> {
+    block.lines().find_map(|line| {
+        let line = line.trim();
+        let rest = line.strip_prefix(&format!("{field} = "))?;
+        Some(rest.trim_matches('"').to_string())
+    })
 }
 
 fn compile_locales(manifest_dir: &Path, out_dir: &Path) {

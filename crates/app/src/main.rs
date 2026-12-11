@@ -497,17 +497,162 @@ fn build_menu() -> gio::Menu {
 }
 
 fn show_about(refs: &UiRefs) {
-    let about = adw::AboutDialog::builder()
-        .application_name("nonsteam games")
-        .application_icon(APP_ICON)
-        .developer_name("JustAdreamerFL")
-        .developers(["JustAdreamerFL"])
-        .version(env!("CARGO_PKG_VERSION"))
-        .website("https://github.com/JustAdreamerFL/nonsteam-games")
-        .issue_url("https://github.com/JustAdreamerFL/nonsteam-games/issues")
-        .license_type(gtk::License::Gpl20)
+    let dialog = adw::Dialog::builder()
+        .title(&tr("About nonsteam games"))
+        .content_width(460)
         .build();
-    crate::present_dialog("about", about.upcast_ref(), &refs.window);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let page = adw::PreferencesPage::new();
+
+    let hero_group = adw::PreferencesGroup::new();
+    let hero = adw::ActionRow::builder()
+        .title("nonsteam games")
+        .subtitle(format!("{} · JustAdreamerFL", env!("CARGO_PKG_VERSION")))
+        .build();
+    let icon = gtk::Image::from_icon_name(APP_ICON);
+    icon.set_pixel_size(48);
+    hero.add_prefix(&icon);
+    hero_group.add(&hero);
+    page.add(&hero_group);
+
+    let built_group = adw::PreferencesGroup::builder()
+        .title(&tr("Built with"))
+        .build();
+    built_group.add(&info_row(
+        tr("libadwaita"),
+        &format!(
+            "{}.{}.{}",
+            adw::major_version(),
+            adw::minor_version(),
+            adw::micro_version()
+        ),
+    ));
+    built_group.add(&info_row(
+        tr("GTK"),
+        &format!(
+            "{}.{}.{}",
+            gtk::major_version(),
+            gtk::minor_version(),
+            gtk::micro_version()
+        ),
+    ));
+    if let Some(runtime) = flatpak_runtime() {
+        built_group.add(&info_row(tr("Flatpak runtime"), &runtime));
+    }
+    let rust = env!("NONSTEAM_BUILD_RUST");
+    if !rust.is_empty() {
+        built_group.add(&info_row(tr("Rust"), rust));
+    }
+    built_group.add(&build_row());
+    page.add(&built_group);
+
+    let libraries: Vec<(&str, &str)> = env!("NONSTEAM_LIBRARIES")
+        .split('|')
+        .filter_map(|entry| entry.split_once('='))
+        .collect();
+    if !libraries.is_empty() {
+        let libraries_group = adw::PreferencesGroup::builder()
+            .title(&tr("Libraries"))
+            .build();
+        let expander = adw::ExpanderRow::builder()
+            .title(&tr("Direct dependencies"))
+            .subtitle(&tr_args(
+                "{count} libraries",
+                &[("count", &libraries.len().to_string())],
+            ))
+            .build();
+        for (name, version) in libraries {
+            expander.add_row(&version_row(name, version));
+        }
+        libraries_group.add(&expander);
+        page.add(&libraries_group);
+    }
+
+    let links_group = adw::PreferencesGroup::new();
+    links_group.add(&link_row(
+        tr("Website"),
+        "https://github.com/JustAdreamerFL/nonsteam-games",
+    ));
+    links_group.add(&link_row(
+        tr("Report an issue"),
+        "https://github.com/JustAdreamerFL/nonsteam-games/issues",
+    ));
+    links_group.add(&info_row(tr("License"), "GPL-2.0-only"));
+    page.add(&links_group);
+
+    toolbar.set_content(Some(&page));
+    dialog.set_child(Some(&toolbar));
+    present_dialog("about", dialog.upcast_ref(), &refs.window);
+    ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
+}
+
+fn info_row(title: String, value: &str) -> adw::ActionRow {
+    adw::ActionRow::builder()
+        .title(&title)
+        .subtitle(value)
+        .build()
+}
+
+fn version_row(name: &str, version: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder().title(name).build();
+    let label = gtk::Label::new(Some(version));
+    label.add_css_class("dim-label");
+    label.set_selectable(true);
+    row.add_suffix(&label);
+    row
+}
+
+fn build_row() -> adw::ActionRow {
+    let local = env!("NONSTEAM_BUILD_LOCAL") == "1";
+    let subtitle = if local {
+        tr("Local build")
+    } else {
+        let commit = env!("NONSTEAM_BUILD_COMMIT");
+        let tag = env!("NONSTEAM_BUILD_TAG");
+        let date = env!("NONSTEAM_BUILD_DATE");
+        let mut text = if tag.is_empty() {
+            format!("commit {commit}")
+        } else {
+            format!("{tag} · commit {commit}")
+        };
+        if !date.is_empty() {
+            text.push_str(" · ");
+            text.push_str(date);
+        }
+        text
+    };
+    adw::ActionRow::builder()
+        .title(&tr("Build"))
+        .subtitle(&subtitle)
+        .build()
+}
+
+/// The Flatpak runtime this binary runs on, read from the sandbox metadata.
+fn flatpak_runtime() -> Option<String> {
+    let info = std::fs::read_to_string("/.flatpak-info").ok()?;
+    let runtime = info
+        .lines()
+        .find_map(|line| line.strip_prefix("runtime="))?;
+    let runtime = runtime.strip_prefix("runtime/").unwrap_or(runtime);
+    let parts: Vec<&str> = runtime.split('/').collect();
+    let name = parts.first()?;
+    let arch = parts.get(1).copied().unwrap_or("");
+    let version = parts.last().copied().unwrap_or("");
+    Some(format!("{name} {version} ({arch})"))
+}
+
+fn link_row(title: String, uri: &'static str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(&title)
+        .activatable(true)
+        .build();
+    row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
+    row.connect_activated(move |_| {
+        let launcher = gtk::UriLauncher::new(uri);
+        launcher.launch(None::<&gtk::Window>, None::<&gio::Cancellable>, |_| {});
+    });
+    row
 }
 
 fn show_shortcuts(refs: &UiRefs) {
