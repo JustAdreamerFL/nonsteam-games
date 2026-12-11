@@ -34,6 +34,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let reset: gtk::Button = builder.object("reset_button").expect("reset button");
     let remove_row: adw::ActionRow = builder.object("remove_row").expect("remove row");
     let remove: gtk::Button = builder.object("remove_button").expect("remove button");
+    let edit_toast: adw::ToastOverlay = builder.object("edit_toast").expect("edit toast");
 
     let title = tr_args("Edit {name}", &[("name", &game.name)]);
     dialog.set_title(&title);
@@ -105,15 +106,26 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     let refs_for_reset = refs.clone();
     let game_for_reset = game.clone();
+    let edit_toast_for_reset = edit_toast.clone();
     reset.connect_clicked(move |_| {
-        crate::refresh_artwork(&refs_for_reset, &game_for_reset);
+        crate::refresh_artwork(
+            &refs_for_reset,
+            &game_for_reset,
+            Some(&edit_toast_for_reset),
+        );
     });
 
     let refs_for_remove = refs.clone();
     let game_for_remove = game.clone();
     let dialog_for_remove = dialog.clone();
+    let edit_toast_for_remove = edit_toast.clone();
     remove.connect_clicked(move |_| {
-        confirm_remove(&refs_for_remove, &game_for_remove, &dialog_for_remove);
+        confirm_remove(
+            &refs_for_remove,
+            &game_for_remove,
+            &dialog_for_remove,
+            &edit_toast_for_remove,
+        );
     });
 
     let update_save = {
@@ -150,11 +162,13 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let game_for_save = game.clone();
     let saved_id_for_save = saved_id.clone();
     let store_entry_for_save = store_entry.clone();
+    let edit_toast_for_save = edit_toast.clone();
     save.connect_clicked(move |_| {
         let new_name = name_entry.text().trim().to_string();
         let id_text = store_entry_for_save.text().trim().to_string();
         if new_name.is_empty() {
-            ui_common::toast(&refs_for_save.toast, &tr("The game name cannot be empty."));
+            edit_toast_for_save
+                .add_toast(adw::Toast::new(&tr("The game name cannot be empty.")));
             return;
         }
         let new_store = if id_text.is_empty() {
@@ -163,10 +177,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             match id_text.parse::<u64>() {
                 Ok(value) => Some(value),
                 Err(_) => {
-                    ui_common::toast(
-                        &refs_for_save.toast,
-                        &tr("The Steam app ID must be a number."),
-                    );
+                    edit_toast_for_save
+                        .add_toast(adw::Toast::new(&tr("The Steam app ID must be a number.")));
                     return;
                 }
             }
@@ -179,7 +191,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 dialog_for_save.close();
                 library::refresh(&refs_for_save);
             } else {
-                ui_common::toast(&refs_for_save.toast, &result.message);
+                edit_toast_for_save.add_toast(adw::Toast::new(&result.message));
             }
         } else if new_store != old_store {
             let result = steam::set_store_appid(game_for_save.appid, new_store);
@@ -232,7 +244,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         library::refresh(&refs_for_save);
                     }
                 }
-                Err(error) => ui_common::toast(&refs_for_save.toast, &error.to_string()),
+                Err(error) => edit_toast_for_save
+                    .add_toast(adw::Toast::new(&error.to_string())),
             }
         } else {
             dialog_for_save.close();
@@ -268,9 +281,26 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             open_variant_editor(&refs, &game);
         });
     }
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_RESET").is_some() {
+        let reset = reset.clone();
+        gtk::glib::timeout_add_seconds_local_once(2, move || reset.emit_clicked());
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_EDIT_TOAST").is_some() {
+        let edit_toast = edit_toast.clone();
+        gtk::glib::timeout_add_seconds_local_once(2, move || {
+            edit_toast.add_toast(adw::Toast::new("Toast inside the sheet"));
+        });
+    }
 }
 
-fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Dialog) {
+fn confirm_remove(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    parent: &adw::Dialog,
+    toast_overlay: &adw::ToastOverlay,
+) {
     let alert = adw::AlertDialog::builder()
         .heading(tr_args("Remove {name}?", &[("name", &game.name)]))
         .body(tr("Deletes the non-Steam shortcut and its artwork. If Steam is open, restart it to see the change."))
@@ -283,6 +313,7 @@ fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Di
     let refs = refs.clone();
     let game = game.clone();
     let dialog = parent.clone();
+    let toast_overlay = toast_overlay.clone();
     alert.connect_response(None, move |_, response| {
         if response != "remove" {
             return;
@@ -299,7 +330,7 @@ fn confirm_remove(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Di
                 dialog.close();
                 library::refresh(&refs);
             }
-            Err(error) => ui_common::toast(&refs.toast, &error),
+            Err(error) => toast_overlay.add_toast(adw::Toast::new(&error)),
         }
     });
     crate::track_dialog(alert.upcast_ref());

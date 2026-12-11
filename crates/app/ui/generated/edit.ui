@@ -10,99 +10,155 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <property name="title">Edit Game</property>
     <property name="content-width">700</property>
     <child>
-      <object class="AdwToolbarView">
-        <child type="top">
-          <object class="AdwHeaderBar">
-            <property name="title-widget">
-              <object class="AdwWindowTitle" id="edit_title">
-                <property name="title">Edit Game</property>
-              </object>
-            </property>
-            <child type="end">
-              <object class="GtkButton" id="save_button">
-                <property name="label">Save changes</property>
-                <property name="visible">false</property>
-                <style>
-                  <class name="suggested-action"/>
-                </style>
-              </object>
-            </child>
-          </object>
-        </child>
-        <property name="content">
-          <object class="AdwPreferencesPage">
-            <child>
-              <object class="AdwPreferencesGroup" id="preview_group">
-                <child>
-                  <object class="GtkPicture" id="edit_preview">
-                    <property name="height-request">170</property>
-                    <property name="content-fit">2</property>
-                    <property name="can-shrink">true</property>
+      <object class="AdwToastOverlay" id="edit_toast">
+        <child>
+          <object class="AdwToolbarView">
+            <child type="top">
+              <object class="AdwHeaderBar">
+                <property name="title-widget">
+                  <object class="AdwWindowTitle" id="edit_title">
+                    <property name="title">Edit Game</property>
+                  </object>
+                </property>
+                <child type="end">
+                  <object class="GtkButton" id="save_button">
+                    <property name="label">Save changes</property>
+                    <property name="visible">false</property>
                     <style>
-                      <class name="rounded-art"/>
+                      <class name="suggested-action"/>
                     </style>
                   </object>
                 </child>
               </object>
             </child>
-            <child>
-              <object class="AdwPreferencesGroup" id="details_group">
-                <property name="title">Game details</property>
+            <property name="content">
+              <object class="AdwPreferencesPage">
                 <child>
-                  <object class="AdwPreferencesRow" id="fields_row">
+                  <object class="AdwPreferencesGroup" id="preview_group">
                     <child>
-                      <object class="GtkBox">
-                        <property name="orientation">0</property>
-                        <property name="spacing">18</property>
-                        <property name="margin-top">6</property>
-                        <property name="margin-bottom">6</property>
-                        <property name="margin-start">12</property>
-                        <property name="margin-end">12</property>
+                      <object class="GtkPicture" id="edit_preview">
+                        <property name="height-request">170</property>
+                        <property name="content-fit">2</property>
+                        <property name="can-shrink">true</property>
+                        <style>
+                          <class name="rounded-art"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="details_group">
+                    <property name="title">Game details</property>
+                    <child>
+                      <object class="AdwPreferencesRow" id="fields_row">
                         <child>
                           <object class="GtkBox">
-                            <property name="orientation">1</property>
-                            <property name="spacing">3</property>
-                            <property name="hexpand">true</property>
+                            <property name="orientation">0</property>
+                            <property name="spacing">18</property>
+                            <property name="margin-top">6</property>
+                            <property name="margin-bottom">6</property>
+                            <property name="margin-start">12</property>
+                            <property name="margin-end">12</property>
                             <child>
-                              <object class="GtkLabel" id="name_label">
-                                <property name="label">Game name</property>
-                                <property name="xalign">0</property>
-                                <style>
-                                  <class name="caption"/>
-                                  <class name="dim-label"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkEntry" id="name_entry">
+                              <object class="GtkBox">
+                                <property name="orientation">1</property>
+                                <property name="spacing">3</property>
                                 <property name="hexpand">true</property>
-                                <property name="valign">3</property>
+                                <child>
+                                  <object class="GtkLabel" id="name_label">
+                                    <property name="label">Game name</property>
+                                    <property name="xalign">0</property>
+                                    <style>
+                                      <class name="caption"/>
+                                      <class name="dim-label"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkEntry" id="name_entry">
+                                    <property name="hexpand">true</property>
+                                    <property name="valign">3</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">1</property>
+                                <property name="spacing">3</property>
+                                <child>
+                                  <object class="GtkLabel" id="store_label">
+                                    <property name="label">Steam app ID</property>
+                                    <property name="xalign">0</property>
+                                    <style>
+                                      <class name="caption"/>
+                                      <class name="dim-label"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkEntry" id="store_entry">
+                                    <property name="input-purpose">2</property>
+                                    <property name="width-chars">12</property>
+                                    <property name="max-width-chars">14</property>
+                                    <property name="valign">3</property>
+                                  </object>
+                                </child>
                               </object>
                             </child>
                           </object>
                         </child>
-                        <child>
-                          <object class="GtkBox">
-                            <property name="orientation">1</property>
-                            <property name="spacing">3</property>
-                            <child>
-                              <object class="GtkLabel" id="store_label">
-                                <property name="label">Steam app ID</property>
-                                <property name="xalign">0</property>
-                                <style>
-                                  <class name="caption"/>
-                                  <class name="dim-label"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkEntry" id="store_entry">
-                                <property name="input-purpose">2</property>
-                                <property name="width-chars">12</property>
-                                <property name="max-width-chars">14</property>
-                                <property name="valign">3</property>
-                              </object>
-                            </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="artwork_group">
+                    <property name="title">Artwork</property>
+                    <child>
+                      <object class="AdwActionRow" id="artwork_row">
+                        <property name="title">Artwork Variants</property>
+                        <property name="subtitle">Pick a different SteamGridDB variant for each type.</property>
+                        <child type="suffix">
+                          <object class="GtkButton" id="artwork_button">
+                            <property name="label">Change</property>
+                            <property name="valign">3</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="danger_group">
+                    <property name="title">Danger zone</property>
+                    <child>
+                      <object class="AdwActionRow" id="reset_row">
+                        <property name="title">Reset to official Steam artwork</property>
+                        <property name="subtitle">Replaces the current artwork with Steam's official images.</property>
+                        <child type="suffix">
+                          <object class="GtkButton" id="reset_button">
+                            <property name="label">Reset</property>
+                            <property name="valign">3</property>
+                            <style>
+                              <class name="warning"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="remove_row">
+                        <property name="title">Remove from Steam</property>
+                        <property name="subtitle">Deletes the shortcut and its artwork.</property>
+                        <child type="suffix">
+                          <object class="GtkButton" id="remove_button">
+                            <property name="label">Remove</property>
+                            <property name="valign">3</property>
+                            <style>
+                              <class name="destructive-action"/>
+                            </style>
                           </object>
                         </child>
                       </object>
@@ -110,61 +166,9 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   </object>
                 </child>
               </object>
-            </child>
-            <child>
-              <object class="AdwPreferencesGroup" id="artwork_group">
-                <property name="title">Artwork</property>
-                <child>
-                  <object class="AdwActionRow" id="artwork_row">
-                    <property name="title">Artwork Variants</property>
-                    <property name="subtitle">Pick a different SteamGridDB variant for each type.</property>
-                    <child type="suffix">
-                      <object class="GtkButton" id="artwork_button">
-                        <property name="label">Change</property>
-                        <property name="valign">3</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="AdwPreferencesGroup" id="danger_group">
-                <property name="title">Danger zone</property>
-                <child>
-                  <object class="AdwActionRow" id="reset_row">
-                    <property name="title">Reset to official Steam artwork</property>
-                    <property name="subtitle">Replaces the current artwork with Steam's official images.</property>
-                    <child type="suffix">
-                      <object class="GtkButton" id="reset_button">
-                        <property name="label">Reset</property>
-                        <property name="valign">3</property>
-                        <style>
-                          <class name="warning"/>
-                        </style>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwActionRow" id="remove_row">
-                    <property name="title">Remove from Steam</property>
-                    <property name="subtitle">Deletes the shortcut and its artwork.</property>
-                    <child type="suffix">
-                      <object class="GtkButton" id="remove_button">
-                        <property name="label">Remove</property>
-                        <property name="valign">3</property>
-                        <style>
-                          <class name="destructive-action"/>
-                        </style>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-              </object>
-            </child>
+            </property>
           </object>
-        </property>
+        </child>
       </object>
     </child>
   </object>

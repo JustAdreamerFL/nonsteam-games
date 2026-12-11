@@ -677,7 +677,7 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
     let game_for_press = game.clone();
     let refs_for_press = refs.clone();
     long_press.connect_pressed(move |_, _, _| {
-        refresh_artwork(&refs_for_press, &game_for_press);
+        refresh_artwork(&refs_for_press, &game_for_press, None);
     });
     card.add_controller(long_press);
     card.upcast()
@@ -697,15 +697,21 @@ fn initials(name: &str) -> String {
     }
 }
 
-pub(crate) fn refresh_artwork(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
+pub(crate) fn refresh_artwork(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    dialog_toast: Option<&adw::ToastOverlay>,
+) {
     let name = game.name.clone();
-    ui_common::toast(
-        &refs.toast,
-        &tr_args(
-            "Refreshing official Steam artwork for {name} …",
-            &[("name", &name)],
-        ),
+    let start = tr_args(
+        "Refreshing official Steam artwork for {name} …",
+        &[("name", &name)],
     );
+    match dialog_toast {
+        Some(overlay) => overlay.add_toast(adw::Toast::new(&start)),
+        None => ui_common::toast(&refs.toast, &start),
+    }
+    let dialog_toast = dialog_toast.cloned();
     let refs = refs.clone();
     let game = game.clone();
     ui_common::run_async(
@@ -744,7 +750,10 @@ pub(crate) fn refresh_artwork(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 }
                 text
             };
-            ui_common::toast(&refs.toast, &text);
+            match &dialog_toast {
+                Some(overlay) => overlay.add_toast(adw::Toast::new(&text)),
+                None => ui_common::toast(&refs.toast, &text),
+            }
             library::refresh(&refs);
         },
     );
