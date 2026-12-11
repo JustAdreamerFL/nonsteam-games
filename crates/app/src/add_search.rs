@@ -129,6 +129,7 @@ fn result_row(
         ))
         .activatable(true)
         .build();
+    row.set_title_lines(2);
     if !item.tiny_image.is_empty() {
         let image = gtk::Image::new();
         image.set_pixel_size(40);

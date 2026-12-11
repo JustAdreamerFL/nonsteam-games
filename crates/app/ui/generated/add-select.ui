@@ -66,8 +66,16 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <property name="title">Steam match</property>
                 <property name="visible">false</property>
                 <child>
-                  <object class="AdwComboRow" id="match_combo">
+                  <object class="AdwActionRow" id="match_row">
                     <property name="title">Matching game</property>
+                    <property name="subtitle">Search to find a match</property>
+                    <child type="suffix">
+                      <object class="GtkButton" id="change_match">
+                        <property name="label">Change…</property>
+                        <property name="valign">3</property>
+                        <property name="visible">false</property>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>

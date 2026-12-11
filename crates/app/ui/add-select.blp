@@ -53,8 +53,16 @@ Adw.NavigationPage select_page {
         title: "Steam match";
         visible: false;
 
-        Adw.ComboRow match_combo {
+        Adw.ActionRow match_row {
           title: "Matching game";
+          subtitle: "Search to find a match";
+
+          [suffix]
+          Gtk.Button change_match {
+            label: "Change…";
+            valign: center;
+            visible: false;
+          }
         }
 
         Adw.EntryRow appid_row {
