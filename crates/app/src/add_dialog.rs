@@ -383,6 +383,38 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         move |_| search_button.emit_clicked()
     });
 
+    // A finished add with Add another on returns here. Clear the previous game
+    // so the next one starts from an empty form instead of looking unfinished.
+    let reset_form: Rc<dyn Fn()> = {
+        let state = state.clone();
+        let executable_row = executable_row.clone();
+        let name_row = name_row.clone();
+        let search_button = search_button.clone();
+        let continue_button = continue_button.clone();
+        let match_group = match_group.clone();
+        let match_row = match_row.clone();
+        let change_match = change_match.clone();
+        let appid_row = appid_row.clone();
+        Rc::new(move || {
+            executable_row.set_subtitle(&tr("Choose the game executable first."));
+            name_row.set_text("");
+            name_row.set_sensitive(false);
+            search_button.set_sensitive(false);
+            continue_button.set_sensitive(false);
+            match_group.set_visible(false);
+            match_row.set_subtitle(&tr("Search to find a match"));
+            change_match.set_visible(false);
+            appid_row.set_text("");
+            appid_row.set_visible(false);
+            let mut value = state.borrow_mut();
+            value.path = None;
+            value.name.clear();
+            value.results.clear();
+            value.selected = None;
+            value.overridden = false;
+        })
+    };
+
     continue_button.connect_clicked({
         let dialog = dialog.clone();
         let navigation = navigation.clone();
@@ -402,6 +434,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 &name,
                 value.selected.clone(),
                 value.path.clone(),
+                reset_form.clone(),
             );
             dialog.set_title(&tr("Artwork"));
             navigation.push(&review);
@@ -455,6 +488,7 @@ fn build_review_page(
     name: &str,
     selected: Option<artwork::SearchResult>,
     exe_path: Option<PathBuf>,
+    reset_form: Rc<dyn Fn()>,
 ) -> adw::NavigationPage {
     let builder = ui_builder("add-artwork");
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
@@ -474,6 +508,10 @@ fn build_review_page(
     )));
     install.set_label(&tr("Create Shortcut"));
     add_another_label.set_label(&tr("Add another"));
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_ADD_ANOTHER").is_some() {
+        add_another.set_active(true);
+    }
     status.set_label(&tr("Loading artwork…"));
     install.set_sensitive(false);
 
@@ -598,6 +636,7 @@ fn build_review_page(
     let name_for_click = name.to_string();
     let refs_for_click = refs.clone();
     let navigation_for_install = navigation.clone();
+    let reset_form_for_click = reset_form.clone();
     install.connect_clicked(move |_| {
         let Some(catalog_value) = catalog_for_click.borrow().clone() else {
             return;
@@ -611,6 +650,7 @@ fn build_review_page(
         let install_for_cb = install_for_click.clone();
         let status_for_cb = status_for_click.clone();
         let navigation_for_install = navigation_for_install.clone();
+        let reset_form_for_click = reset_form_for_click.clone();
         install_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
@@ -654,6 +694,7 @@ fn build_review_page(
                     library::refresh(&refs);
                     if add_another.is_active() {
                         navigation_for_install.pop_to_tag("add-select");
+                        reset_form_for_click();
                         install_for_cb.set_sensitive(true);
                     } else {
                         dialog.close();
