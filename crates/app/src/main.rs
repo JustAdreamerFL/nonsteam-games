@@ -528,6 +528,14 @@ fn build_ui(app: &adw::Application) {
         app.set_accels_for_action(action, &[accelerator.as_str()]);
     }
 
+    #[cfg(debug_assertions)]
+    if let Ok(size) = std::env::var("NONSTEAM_TEST_WINDOW_SIZE")
+        && let Some((width, height)) = size.split_once('x')
+        && let (Ok(width), Ok(height)) = (width.parse::<i32>(), height.parse::<i32>())
+    {
+        window.set_default_size(width, height);
+    }
+
     cef_banner_for_clicks(refs.clone());
 
     window.present();
@@ -697,30 +705,199 @@ fn build_menu() -> gio::Menu {
     menu
 }
 
+/// The stock `Adw.AboutDialog` cannot carry this dialog's content: it builds its
+/// own page and only accepts links, credit lists and debug info, so the
+/// versions and the dependency list have nowhere to go.
+///
+/// Rather than fall back to a plain preferences page, this mirrors
+/// `src/adw-about-dialog.ui` from libadwaita 1.10 widget for widget: app icon
+/// at 128px, name in `title-1`, developer name, a version pill that copies on
+/// click, groups of rows, and a Legal subpage on a navigation view. The
+/// spacing comes from libadwaita's own `dialog.about` rules, which key off
+/// exactly this tree (`main-page > viewport > clamp > box`), so the layout must
+/// not be flattened or given ad-hoc spacing.
 fn show_about(refs: &UiRefs) {
     let dialog = adw::Dialog::builder()
         .title(tr("About nonsteam games"))
-        .content_width(460)
+        .content_width(360)
+        .width_request(360)
+        .height_request(200)
         .build();
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
-    let page = adw::PreferencesPage::new();
+    dialog.add_css_class("about");
 
-    let hero_group = adw::PreferencesGroup::new();
-    let hero = adw::ActionRow::builder()
-        .title("nonsteam games")
-        .subtitle(format!("{} · JustAdreamerFL", env!("CARGO_PKG_VERSION")))
-        .build();
+    let toast_overlay = adw::ToastOverlay::new();
+    let navigation = adw::NavigationView::new();
+    toast_overlay.set_child(Some(&navigation));
+    dialog.set_child(Some(&toast_overlay));
+
+    let (main_page, name_label, scroller, title_revealer) =
+        about_main_page(&toast_overlay, &navigation);
+    navigation.add(&main_page);
+    navigation.add(&about_details_page());
+    navigation.add(&about_legal_page());
+
+    // The header carries no title while the hero is on screen and picks up the
+    // app name once it scrolls out of view, the same check the stock dialog
+    // makes on the name label's bounds.
+    let update_title: Rc<dyn Fn()> = {
+        let revealer = title_revealer.clone();
+        let name = name_label.clone();
+        let scroller = scroller.clone();
+        let navigation = navigation.clone();
+        let main_page = main_page.clone();
+        Rc::new(move || {
+            let at_root = navigation
+                .visible_page()
+                .map(|page| page == main_page)
+                .unwrap_or(false);
+            let scrolled_away = name
+                .compute_bounds(&scroller)
+                .map(|bounds| bounds.y() + bounds.height() < 0.0)
+                .unwrap_or(false);
+            revealer.set_reveal_child(at_root && scrolled_away);
+        })
+    };
+    {
+        let update_title = update_title.clone();
+        scroller
+            .vadjustment()
+            .connect_value_changed(move |_| update_title());
+    }
+    {
+        let update_title = update_title.clone();
+        navigation.connect_notify_local(Some("visible-page"), move |_, _| update_title());
+    }
+
+    present_dialog("about", dialog.upcast_ref(), &refs.window);
+
+    // AdwDialog measures the natural height of its child and clips whatever
+    // does not fit, and a scroller that propagates natural height has no
+    // scrollable range at that size, so a short window would cut the rows off.
+    // Capping the height to the window hands the leftover to the scroller.
+    let fit_height = {
+        let dialog = dialog.clone();
+        let window = refs.window.clone();
+        move || {
+            let Some(child) = dialog.child() else {
+                return;
+            };
+            let natural = child
+                .measure(gtk::Orientation::Vertical, dialog.content_width())
+                .1;
+            let available = (window.height() - 96).max(200);
+            dialog.set_content_height(natural.min(available));
+        }
+    };
+    {
+        let fit_height = fit_height.clone();
+        glib::idle_add_local_once(move || fit_height());
+    }
+    {
+        let fit_height = fit_height.clone();
+        refs.window
+            .connect_notify_local(Some("maximized"), move |_, _| fit_height());
+    }
+
+    // Drives the subpage and the scrolled header for screenshot checks.
+    #[cfg(debug_assertions)]
+    if let Ok(action) = std::env::var("NONSTEAM_TEST_ABOUT") {
+        let navigation = navigation.clone();
+        let scroller = scroller.clone();
+        glib::timeout_add_seconds_local_once(2, move || match action.as_str() {
+            "details" => navigation.push_by_tag("details"),
+            "legal" => navigation.push_by_tag("legal"),
+            "scroll" => {
+                let adjustment = scroller.vadjustment();
+                glib::timeout_add_local_once(Duration::from_millis(600), move || {
+                    adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                });
+            }
+            _ => {}
+        });
+    }
+}
+
+fn about_main_page(
+    toast_overlay: &adw::ToastOverlay,
+    navigation: &adw::NavigationView,
+) -> (
+    adw::NavigationPage,
+    gtk::Label,
+    gtk::ScrolledWindow,
+    gtk::Revealer,
+) {
+    let hero = gtk::Box::new(gtk::Orientation::Vertical, 0);
+
+    // libadwaita tags this image `icon-dropshadow`, but 1.10 has no rule for
+    // that class, so adding it here would only be noise.
     let icon = gtk::Image::from_icon_name(APP_ICON);
-    icon.set_pixel_size(48);
-    hero.add_prefix(&icon);
-    hero_group.add(&hero);
-    page.add(&hero_group);
+    icon.set_pixel_size(128);
+    icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    hero.append(&icon);
 
-    let built_group = adw::PreferencesGroup::builder()
+    // The application name is a brand, not UI text, so it stays untranslated.
+    let name_label = gtk::Label::new(Some("nonsteam games"));
+    name_label.set_wrap(true);
+    name_label.set_justify(gtk::Justification::Center);
+    name_label.add_css_class("title-1");
+    hero.append(&name_label);
+
+    let developer = gtk::Label::new(Some("JustAdreamerFL"));
+    developer.set_wrap(true);
+    developer.set_justify(gtk::Justification::Center);
+    hero.append(&developer);
+
+    let version = gtk::Button::with_label(env!("CARGO_PKG_VERSION"));
+    version.set_halign(gtk::Align::Center);
+    version.set_can_shrink(true);
+    version.add_css_class("app-version");
+    version.set_tooltip_text(Some(&tr("Copy version")));
+    {
+        let toast_overlay = toast_overlay.clone();
+        version.connect_clicked(move |_| {
+            if let Some(display) = gtk::gdk::Display::default() {
+                display.clipboard().set_text(env!("CARGO_PKG_VERSION"));
+                toast_overlay.add_toast(adw::Toast::new(&tr("Copied to clipboard")));
+            }
+        });
+    }
+    hero.append(&version);
+
+    let groups = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    groups.append(&about_links_group(navigation));
+    hero.append(&groups);
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(&adw::Clamp::builder().child(&hero).build())
+        .build();
+    scroller.add_css_class("main-page");
+
+    let header = adw::HeaderBar::new();
+    let title_revealer = gtk::Revealer::builder()
+        .transition_type(gtk::RevealerTransitionType::FadeSlideUp)
+        .valign(gtk::Align::Center)
+        .child(&adw::WindowTitle::new("nonsteam games", ""))
+        .build();
+    header.set_title_widget(Some(&title_revealer));
+
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&scroller));
+
+    let page = adw::NavigationPage::builder()
+        .title(tr("About nonsteam games"))
+        .child(&toolbar)
+        .build();
+    (page, name_label, scroller, title_revealer)
+}
+
+fn built_group() -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::builder()
         .title(tr("Built with"))
         .build();
-    built_group.add(&info_row(
+    group.add(&info_row(
         tr("libadwaita"),
         &format!(
             "{}.{}.{}",
@@ -729,7 +906,7 @@ fn show_about(refs: &UiRefs) {
             adw::micro_version()
         ),
     ));
-    built_group.add(&info_row(
+    group.add(&info_row(
         tr("GTK"),
         &format!(
             "{}.{}.{}",
@@ -739,53 +916,138 @@ fn show_about(refs: &UiRefs) {
         ),
     ));
     if let Some(runtime) = flatpak_runtime() {
-        built_group.add(&info_row(tr("Flatpak runtime"), &runtime));
+        group.add(&info_row(tr("Flatpak runtime"), &runtime));
     }
     let rust = env!("NONSTEAM_BUILD_RUST");
     if !rust.is_empty() {
-        built_group.add(&info_row(tr("Rust"), rust));
+        group.add(&info_row(tr("Rust"), rust));
     }
-    built_group.add(&build_row());
-    page.add(&built_group);
+    group.add(&build_row());
+    group
+}
 
+fn libraries_group() -> Option<adw::PreferencesGroup> {
     let libraries: Vec<(&str, &str)> = env!("NONSTEAM_LIBRARIES")
         .split('|')
         .filter_map(|entry| entry.split_once('='))
         .collect();
-    if !libraries.is_empty() {
-        let libraries_group = adw::PreferencesGroup::builder()
-            .title(tr("Libraries"))
-            .build();
-        let expander = adw::ExpanderRow::builder()
-            .title(tr("Direct dependencies"))
-            .subtitle(tr_args(
-                "{count} libraries",
-                &[("count", &libraries.len().to_string())],
-            ))
-            .build();
-        for (name, version) in libraries {
-            expander.add_row(&version_row(name, version));
-        }
-        libraries_group.add(&expander);
-        page.add(&libraries_group);
+    if libraries.is_empty() {
+        return None;
     }
 
-    let links_group = adw::PreferencesGroup::new();
-    links_group.add(&link_row(
+    let group = adw::PreferencesGroup::builder()
+        .title(tr("Libraries"))
+        .build();
+    let expander = adw::ExpanderRow::builder()
+        .title(tr("Direct dependencies"))
+        .subtitle(tr_args(
+            "{count} libraries",
+            &[("count", &libraries.len().to_string())],
+        ))
+        .build();
+    for (name, version) in libraries {
+        expander.add_row(&version_row(name, version));
+    }
+    group.add(&expander);
+    Some(group)
+}
+
+fn about_links_group(navigation: &adw::NavigationView) -> adw::PreferencesGroup {
+    let group = adw::PreferencesGroup::new();
+    group.add(&about_page_row(tr("Build details"), "details", navigation));
+    group.add(&link_row(
         tr("Website"),
         "https://github.com/JustAdreamerFL/nonsteam-games",
     ));
-    links_group.add(&link_row(
+    group.add(&link_row(
         tr("Report an issue"),
         "https://github.com/JustAdreamerFL/nonsteam-games/issues",
     ));
-    links_group.add(&info_row(tr("License"), "GPL-2.0-only"));
-    page.add(&links_group);
+    group.add(&about_page_row(tr("Legal"), "legal", navigation));
+    group
+}
 
-    toolbar.set_content(Some(&page));
-    dialog.set_child(Some(&toolbar));
-    present_dialog("about", dialog.upcast_ref(), &refs.window);
-    ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
+/// A row that pushes one of the dialog's subpages, with the chevron the stock
+/// about dialog puts on its Details, Legal and Credits rows.
+fn about_page_row(
+    title: String,
+    tag: &'static str,
+    navigation: &adw::NavigationView,
+) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(&title)
+        .activatable(true)
+        .build();
+    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let navigation = navigation.clone();
+    row.connect_activated(move |_| navigation.push_by_tag(tag));
+    row
+}
+
+/// The stock dialog pushes a Details page for the free-form app information it
+/// cannot fit on the root page. The build stack and the dependency list are
+/// this dialog's equivalent, and keeping them here is what lets the root page
+/// stay short enough to fit a window without clipping.
+fn about_details_page() -> adw::NavigationPage {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    body.append(&built_group());
+    if let Some(libraries) = libraries_group() {
+        body.append(&libraries);
+    }
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&adw::Clamp::builder().child(&body).build())
+        .build();
+    scroller.add_css_class("subpage");
+
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&scroller));
+
+    adw::NavigationPage::builder()
+        .title(tr("Build details"))
+        .tag("details")
+        .child(&toolbar)
+        .build()
+}
+
+/// The Legal subpage follows the stock dialog's legal page: a single body
+/// label holding the copyright line and the license, selectable and wrapped,
+/// inside a `subpage` scroller so libadwaita supplies the margins.
+fn about_legal_page() -> adw::NavigationPage {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let label = gtk::Label::new(None);
+    label.set_markup(
+        "© 2026 JustAdreamerFL\n\n<a href=\"https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\">GPL-2.0-only</a>",
+    );
+    label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    label.set_xalign(0.0);
+    label.set_selectable(true);
+    label.add_css_class("body");
+    label.connect_activate_link(|_, uri| {
+        let launcher = gtk::UriLauncher::new(uri);
+        launcher.launch(None::<&gtk::Window>, None::<&gio::Cancellable>, |_| {});
+        glib::Propagation::Stop
+    });
+    body.append(&label);
+
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&adw::Clamp::builder().child(&body).build())
+        .build();
+    scroller.add_css_class("subpage");
+
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&scroller));
+
+    adw::NavigationPage::builder()
+        .title(tr("Legal"))
+        .tag("legal")
+        .child(&toolbar)
+        .build()
 }
 
 fn info_row(title: String, value: &str) -> adw::ActionRow {
