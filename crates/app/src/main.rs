@@ -578,6 +578,29 @@ fn build_ui(app: &adw::Application) {
         });
     }
 
+    // Opens and closes the Add dialog on a timer, so dialog presentation cost
+    // can be measured repeatably with GDK_DEBUG=frames.
+    #[cfg(debug_assertions)]
+    if let Ok(cycles) = std::env::var("NONSTEAM_TEST_DIALOG_CYCLE")
+        && let Ok(cycles) = cycles.parse::<u32>()
+    {
+        let refs = refs.clone();
+        let step = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        glib::timeout_add_local(Duration::from_millis(1200), move || {
+            let current = step.get();
+            if current >= cycles * 2 {
+                return glib::ControlFlow::Break;
+            }
+            if current % 2 == 0 {
+                add_dialog::open_add_dialog(&refs);
+            } else {
+                close_top_dialog();
+            }
+            step.set(current + 1);
+            glib::ControlFlow::Continue
+        });
+    }
+
     // Exercises the close-window action the way the accelerator would, so the
     // stack logic can be checked on a platform without a way to send keys.
     #[cfg(debug_assertions)]

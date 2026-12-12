@@ -245,6 +245,10 @@ fn animate_dialog_height(
 /// soon as three checks in a row agree, so it costs nothing once the dialog is
 /// stable.
 pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_NO_DIALOG_FIT").is_some() {
+        return;
+    }
     settle_dialog_height(dialog);
     let watched = dialog.clone();
     let mut settled = 0u32;
