@@ -14,7 +14,7 @@ msgstr ""
 
 #: crates/app/src/main.rs:620
 msgid " · "
-msgstr ""
+msgstr " · "
 
 #: crates/app/src/setup_dialog.rs:30
 msgid "API key"
@@ -235,7 +235,7 @@ msgstr "Flatpak runtime"
 
 #: crates/app/src/main.rs:532
 msgid "GTK"
-msgstr ""
+msgstr "GTK"
 
 #: crates/app/src/edit_dialog.rs:56
 msgid "Game details"
@@ -554,7 +554,7 @@ msgstr "Výsledky"
 
 #: crates/app/src/main.rs:545
 msgid "Rust"
-msgstr ""
+msgstr "Rust"
 
 #: crates/app/src/edit_dialog.rs:66 crates/app/src/edit_dialog.rs:358
 msgid "Save changes"
@@ -804,7 +804,7 @@ msgstr "použité okamžite"
 
 #: crates/app/src/main.rs:523
 msgid "libadwaita"
-msgstr ""
+msgstr "libadwaita"
 
 #: crates/app/src/main.rs:264 crates/app/src/main.rs:265
 msgid "nonsteam games"
