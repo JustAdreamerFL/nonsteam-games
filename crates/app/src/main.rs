@@ -95,36 +95,12 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
 }
 
-/// Debug aid: the kinds on the stack, oldest first.
-fn dialog_stack_kinds() -> String {
-    DIALOG_STACK.with(|stack| {
-        stack
-            .borrow()
-            .iter()
-            .map(|entry| entry.kind.unwrap_or("alert"))
-            .collect::<Vec<_>>()
-            .join(",")
-    })
-}
-
-fn close_trace_enabled() -> bool {
-    std::env::var_os("NONSTEAM_TRACE_CLOSE").is_some()
-}
-
 /// Close the topmost dialog, or run `fallback` when nothing is open.
 ///
 /// Shared by the `win.close-window` action and the capture-phase shortcut
 /// below, because macOS does not deliver Cmd+W to the action accelerators.
 fn close_step(fallback: impl FnOnce()) {
-    let before = dialog_stack_kinds();
-    let closed_dialog = close_top_dialog();
-    if close_trace_enabled() {
-        eprintln!(
-            "[close] stack_before=[{before}] closed_dialog={closed_dialog} stack_after=[{}]",
-            dialog_stack_kinds()
-        );
-    }
-    if !closed_dialog {
+    if !close_top_dialog() {
         fallback();
     }
 }
@@ -157,17 +133,6 @@ fn is_close_chord(key: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
     key == gtk::gdk::Key::w
         && state.contains(modifier)
         && !state.contains(gtk::gdk::ModifierType::ALT_MASK)
-}
-
-/// Debug aid: log every key that reaches this surface.
-#[cfg(debug_assertions)]
-fn install_key_trace(widget: &impl IsA<gtk::Widget>) {
-    let keys = gtk::EventControllerKey::new();
-    keys.connect_key_pressed(|_, key, _code, state| {
-        eprintln!("[keys] keyval={key:?} state={state:?}");
-        glib::Propagation::Proceed
-    });
-    widget.add_controller(keys);
 }
 
 const HOVER_OPACITY: f64 = 0.86;
@@ -334,10 +299,6 @@ fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
     install_close_shortcut(&content, move || {
         handle.close();
     });
-    #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TRACE_KEYS").is_some() {
-        install_key_trace(&content);
-    }
 }
 
 /// Close the topmost dialog that is still open. Returns false when no dialog is
@@ -498,10 +459,6 @@ fn build_ui(app: &adw::Application) {
         let window = window.clone();
         move || window.close()
     });
-    #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TRACE_KEYS").is_some() {
-        install_key_trace(&window);
-    }
 
     let preferences_action = gio::SimpleAction::new("preferences", None);
     preferences_action.connect_activate({
@@ -526,14 +483,6 @@ fn build_ui(app: &adw::Application) {
         ("app.quit", shortcut_accel("q")),
     ] {
         app.set_accels_for_action(action, &[accelerator.as_str()]);
-    }
-
-    #[cfg(debug_assertions)]
-    if let Ok(size) = std::env::var("NONSTEAM_TEST_WINDOW_SIZE")
-        && let Some((width, height)) = size.split_once('x')
-        && let (Ok(width), Ok(height)) = (width.parse::<i32>(), height.parse::<i32>())
-    {
-        window.set_default_size(width, height);
     }
 
     cef_banner_for_clicks(refs.clone());
@@ -575,62 +524,6 @@ fn build_ui(app: &adw::Application) {
         glib::timeout_add_seconds_local_once(1, move || {
             add.emit_clicked();
             add.emit_clicked();
-        });
-    }
-
-    // Opens and closes the Add dialog on a timer, so dialog presentation cost
-    // can be measured repeatably with GDK_DEBUG=frames.
-    #[cfg(debug_assertions)]
-    if let Ok(cycles) = std::env::var("NONSTEAM_TEST_DIALOG_CYCLE")
-        && let Ok(cycles) = cycles.parse::<u32>()
-    {
-        let refs = refs.clone();
-        let step = std::rc::Rc::new(std::cell::Cell::new(0u32));
-        glib::timeout_add_local(Duration::from_millis(1200), move || {
-            let current = step.get();
-            if current >= cycles * 2 {
-                return glib::ControlFlow::Break;
-            }
-            if current % 2 == 0 {
-                add_dialog::open_add_dialog(&refs);
-            } else {
-                close_top_dialog();
-            }
-            step.set(current + 1);
-            glib::ControlFlow::Continue
-        });
-    }
-
-    // Exercises the close-window action the way the accelerator would, so the
-    // stack logic can be checked on a platform without a way to send keys.
-    #[cfg(debug_assertions)]
-    if let Ok(ms) = std::env::var("NONSTEAM_TEST_CLOSE_AFTER")
-        && let Ok(ms) = ms.parse::<u64>()
-    {
-        let window = window.clone();
-        let app = app.clone();
-        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
-            let active = app.active_window().and_then(|window| window.title());
-            eprintln!(
-                "[close-test] before: stack=[{}] active_window={:?}",
-                dialog_stack_kinds(),
-                active.map(|title| title.to_string())
-            );
-            let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.close-window", None);
-            let window = window.clone();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(700), move || {
-                eprintln!(
-                    "[close-test] after first: stack=[{}] window_visible={}",
-                    dialog_stack_kinds(),
-                    window.is_visible()
-                );
-                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.close-window", None);
-                eprintln!(
-                    "[close-test] after second: stack=[{}] window_visible={}",
-                    dialog_stack_kinds(),
-                    window.is_visible()
-                );
-            });
         });
     }
 
@@ -813,6 +706,9 @@ fn show_about(refs: &UiRefs) {
     };
     {
         let fit_height = fit_height.clone();
+        // `fit_height` is an `Rc`, which is not itself `FnOnce`, so the closure
+        // is what makes it callable here.
+        #[allow(clippy::redundant_closure)]
         glib::idle_add_local_once(move || fit_height());
     }
     {
