@@ -38,6 +38,14 @@ pub fn steam_root() -> Option<PathBuf> {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        let path = dirs::home_dir()?.join("Library/Application Support/Steam");
+        if path.is_dir() {
+            return Some(path);
+        }
+    }
+
     None
 }
 
@@ -144,6 +152,14 @@ pub fn steam_running() -> bool {
             .map(|out| out.status.success())
             .unwrap_or(false)
     }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("pgrep")
+            .args(["-x", "steam_osx"])
+            .output()
+            .map(|out| out.status.success())
+            .unwrap_or(false)
+    }
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("tasklist")
@@ -156,7 +172,7 @@ pub fn steam_running() -> bool {
             })
             .unwrap_or(false)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         false
     }

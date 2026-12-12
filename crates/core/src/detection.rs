@@ -368,8 +368,20 @@ fn steam_common_root(folder: &Path) -> Option<PathBuf> {
     None
 }
 
+pub fn app_bundle(path: &Path) -> Option<PathBuf> {
+    for ancestor in path.ancestors() {
+        if ancestor.extension().and_then(|value| value.to_str()) == Some("app") {
+            return Some(ancestor.to_path_buf());
+        }
+    }
+    None
+}
+
 pub fn find_game_root(exe_path: &Path) -> PathBuf {
     let abs = fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
+    if let Some(bundle) = app_bundle(&abs) {
+        return bundle;
+    }
     let direct = abs
         .parent()
         .map(Path::to_path_buf)
@@ -503,10 +515,14 @@ fn folder_is_abbreviation(folder: &str, stem: &str) -> bool {
 
 pub fn guess_name(exe_path: &Path) -> String {
     let root = find_game_root(exe_path);
-    let base = root
+    let base_raw = root
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_default();
+    let base = base_raw
+        .strip_suffix(".app")
+        .map(str::to_string)
+        .unwrap_or(base_raw);
     let stem = exe_path
         .file_stem()
         .map(|value| value.to_string_lossy().to_string())
@@ -536,6 +552,7 @@ pub fn looks_like_game(exe_path: &Path) -> bool {
         || name.ends_with(".sh")
         || name.ends_with(".bat")
         || name.ends_with(".appimage"))
+        && app_bundle(exe_path).is_none()
     {
         return false;
     }
@@ -604,7 +621,10 @@ mod tests {
         fs::create_dir_all(collection.join("third")).unwrap();
         let exe = collection.join("gow/God of War Ragnarok.exe");
         fs::write(&exe, b"").unwrap();
-        assert_eq!(find_game_root(&exe), collection.join("gow"));
+        assert_eq!(
+            find_game_root(&exe),
+            fs::canonicalize(collection.join("gow")).unwrap()
+        );
         assert_eq!(detect_name(&exe), "God of War Ragnarok");
     }
 
@@ -656,7 +676,7 @@ mod tests {
         fs::write(&exe, b"").unwrap();
         assert_eq!(
             find_game_root(&exe),
-            temp.path().join("steamapps/common/Portal 2")
+            fs::canonicalize(temp.path().join("steamapps/common/Portal 2")).unwrap()
         );
     }
 }

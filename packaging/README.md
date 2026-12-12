@@ -13,6 +13,7 @@ are the individual steps it calls and are grouped by prefix.
 | Build this machine's payload and portable ZIP, then assemble the multiplatform installer | `./build.sh linux [version]` |
 | Build the Windows staged tree and portable ZIP | `packaging/windows-build-packages.sh <version> dist` (MSYS2) |
 | Build the Windows EXE installer from the staged tree | `packaging/windows-build-installer.ps1 -Version <version> -StagingDir dist/win-installable -OutDir dist` (PowerShell) |
+| Build the macOS bundle (local only, never released) | `packaging/macos-build.sh` (add `--install` to copy it to `~/Applications`) |
 
 ## File roles
 
@@ -28,6 +29,8 @@ are the individual steps it calls and are grouped by prefix.
 | `windows-build-packages.sh` | Cross-builds the Windows binaries and stages `dist/win-installable` and `dist/win-portable`. |
 | `windows-build-installer.ps1` | Builds the Inno Setup `.exe` installer from the staged tree. |
 | `windows-installer.iss` | Inno Setup script for the per-user EXE installer. |
+| `macos-build.sh` | Builds `dist/NonSteamGames.app`: release binary, generated `Info.plist`, `PkgInfo`, `.icns` rendered from `crates/app/icons/nonsteam-games.svg` through `rsvg-convert`, `iconutil` and `sips`, compiled locales, then an ad-hoc `codesign`. `--install` copies it to `~/Applications` and refreshes LaunchServices. |
+| `macos-Info.plist.in` | The bundle plist, with `@VERSION@` filled from `[workspace.package]`. |
 | `windows-build-portable.ps1` | Assembles the Windows portable ZIP. |
 | `windows-build-installed.ps1` | Assembles the Windows versioned install tree. |
 | `windows-sign.ps1` | Signs the EXE installer when a certificate is configured. |

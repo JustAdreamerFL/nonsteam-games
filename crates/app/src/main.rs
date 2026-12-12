@@ -57,6 +57,33 @@ struct DialogEntry {
     handle: glib::WeakRef<adw::Dialog>,
 }
 
+/// The platform's primary shortcut modifier.
+///
+/// GTK 4 makes `<Primary>` an alias for `<Control>` everywhere, so the macOS
+/// Command key has to be addressed as `<Meta>` explicitly. Accelerators and
+/// the labels in the shortcuts dialog both come from here, so they can never
+/// disagree.
+#[cfg(target_os = "macos")]
+const SHORTCUT_MODIFIER: &str = "<Meta>";
+#[cfg(not(target_os = "macos"))]
+const SHORTCUT_MODIFIER: &str = "<Control>";
+
+#[cfg(target_os = "macos")]
+const SHORTCUT_MODIFIER_LABEL: &str = "⌘";
+#[cfg(not(target_os = "macos"))]
+const SHORTCUT_MODIFIER_LABEL: &str = "Ctrl+";
+
+/// Accelerator for an action, e.g. `shortcut_accel("n")` -> `<Meta>n` on macOS
+/// and `<Control>n` elsewhere.
+fn shortcut_accel(key: &str) -> String {
+    format!("{SHORTCUT_MODIFIER}{key}")
+}
+
+/// How that same accelerator is spelled for a person, e.g. `⌘N` or `Ctrl+N`.
+fn shortcut_label(key: &str) -> String {
+    format!("{SHORTCUT_MODIFIER_LABEL}{key}")
+}
+
 thread_local! {
     /// Dialogs presented on the main window, oldest first. Ctrl+W closes the
     /// topmost one before it closes the window itself.
@@ -66,6 +93,81 @@ thread_local! {
     /// the same card instead of stacking two animations on it.
     static HOVER_ANIMATIONS: RefCell<Vec<(glib::WeakRef<gtk::Widget>, adw::TimedAnimation)>> =
         const { RefCell::new(Vec::new()) };
+}
+
+/// Debug aid: the kinds on the stack, oldest first.
+fn dialog_stack_kinds() -> String {
+    DIALOG_STACK.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .map(|entry| entry.kind.unwrap_or("alert"))
+            .collect::<Vec<_>>()
+            .join(",")
+    })
+}
+
+fn close_trace_enabled() -> bool {
+    std::env::var_os("NONSTEAM_TRACE_CLOSE").is_some()
+}
+
+/// Close the topmost dialog, or run `fallback` when nothing is open.
+///
+/// Shared by the `win.close-window` action and the capture-phase shortcut
+/// below, because macOS does not deliver Cmd+W to the action accelerators.
+fn close_step(fallback: impl FnOnce()) {
+    let before = dialog_stack_kinds();
+    let closed_dialog = close_top_dialog();
+    if close_trace_enabled() {
+        eprintln!(
+            "[close] stack_before=[{before}] closed_dialog={closed_dialog} stack_after=[{}]",
+            dialog_stack_kinds()
+        );
+    }
+    if !closed_dialog {
+        fallback();
+    }
+}
+
+/// Catch the primary close chord before anything else sees it.
+///
+/// On macOS the accelerator never resolves inside a dialog window, and the
+/// stock `win.close` wants the same chord, so the close chord is handled by a
+/// capture-phase key controller on every surface the app owns.
+fn install_close_shortcut(widget: &impl IsA<gtk::Widget>, fallback: impl Fn() + 'static) {
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, key, _code, state| {
+        if is_close_chord(key, state) {
+            close_step(&fallback);
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    widget.add_controller(keys);
+}
+
+/// The platform's close chord: Cmd+W on macOS, Ctrl+W elsewhere.
+fn is_close_chord(key: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
+    #[cfg(target_os = "macos")]
+    let modifier = gtk::gdk::ModifierType::META_MASK;
+    #[cfg(not(target_os = "macos"))]
+    let modifier = gtk::gdk::ModifierType::CONTROL_MASK;
+    key == gtk::gdk::Key::w
+        && state.contains(modifier)
+        && !state.contains(gtk::gdk::ModifierType::ALT_MASK)
+}
+
+/// Debug aid: log every key that reaches this surface.
+#[cfg(debug_assertions)]
+fn install_key_trace(widget: &impl IsA<gtk::Widget>) {
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed(|_, key, _code, state| {
+        eprintln!("[keys] keyval={key:?} state={state:?}");
+        glib::Propagation::Proceed
+    });
+    widget.add_controller(keys);
 }
 
 const HOVER_OPACITY: f64 = 0.86;
@@ -206,6 +308,7 @@ pub(crate) fn present_dialog(
         return false;
     }
     push_dialog(Some(kind), dialog);
+    arm_dialog_shortcuts(dialog);
     dialog.present(Some(parent));
     true
 }
@@ -215,6 +318,26 @@ pub(crate) fn present_dialog(
 /// they are already modal to their parent and need no click guard.
 pub(crate) fn track_dialog(dialog: &adw::Dialog) {
     push_dialog(None, dialog);
+    arm_dialog_shortcuts(dialog);
+}
+
+/// Give a dialog its own close chord.
+///
+/// `Adw.Dialog` is not a widget, so the shortcut lives on its content root. The
+/// controller runs at global scope, which is what makes it win over the stock
+/// close accelerator on macOS.
+fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
+    let Some(content) = dialog.child() else {
+        return;
+    };
+    let handle = dialog.clone();
+    install_close_shortcut(&content, move || {
+        handle.close();
+    });
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TRACE_KEYS").is_some() {
+        install_key_trace(&content);
+    }
 }
 
 /// Close the topmost dialog that is still open. Returns false when no dialog is
@@ -367,12 +490,18 @@ fn build_ui(app: &adw::Application) {
     close_window_action.connect_activate({
         let window = window.clone();
         move |_, _| {
-            if !close_top_dialog() {
-                window.close();
-            }
+            close_step(|| window.close());
         }
     });
     window.add_action(&close_window_action);
+    install_close_shortcut(&window, {
+        let window = window.clone();
+        move || window.close()
+    });
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TRACE_KEYS").is_some() {
+        install_key_trace(&window);
+    }
 
     let preferences_action = gio::SimpleAction::new("preferences", None);
     preferences_action.connect_activate({
@@ -388,12 +517,16 @@ fn build_ui(app: &adw::Application) {
     });
     window.add_action(&about_action);
 
-    app.set_accels_for_action("win.add-game", &["<Control>n"]);
-    app.set_accels_for_action("win.refresh", &["<Control>r"]);
-    app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
-    app.set_accels_for_action("win.preferences", &["<Control>comma"]);
-    app.set_accels_for_action("win.close-window", &["<Control>w"]);
-    app.set_accels_for_action("app.quit", &["<Control>q"]);
+    for (action, accelerator) in [
+        ("win.add-game", shortcut_accel("n")),
+        ("win.refresh", shortcut_accel("r")),
+        ("win.shortcuts", shortcut_accel("question")),
+        ("win.preferences", shortcut_accel("comma")),
+        ("win.close-window", shortcut_accel("w")),
+        ("app.quit", shortcut_accel("q")),
+    ] {
+        app.set_accels_for_action(action, &[accelerator.as_str()]);
+    }
 
     cef_banner_for_clicks(refs.clone());
 
@@ -434,6 +567,39 @@ fn build_ui(app: &adw::Application) {
         glib::timeout_add_seconds_local_once(1, move || {
             add.emit_clicked();
             add.emit_clicked();
+        });
+    }
+
+    // Exercises the close-window action the way the accelerator would, so the
+    // stack logic can be checked on a platform without a way to send keys.
+    #[cfg(debug_assertions)]
+    if let Ok(ms) = std::env::var("NONSTEAM_TEST_CLOSE_AFTER")
+        && let Ok(ms) = ms.parse::<u64>()
+    {
+        let window = window.clone();
+        let app = app.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+            let active = app.active_window().and_then(|window| window.title());
+            eprintln!(
+                "[close-test] before: stack=[{}] active_window={:?}",
+                dialog_stack_kinds(),
+                active.map(|title| title.to_string())
+            );
+            let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.close-window", None);
+            let window = window.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(700), move || {
+                eprintln!(
+                    "[close-test] after first: stack=[{}] window_visible={}",
+                    dialog_stack_kinds(),
+                    window.is_visible()
+                );
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.close-window", None);
+                eprintln!(
+                    "[close-test] after second: stack=[{}] window_visible={}",
+                    dialog_stack_kinds(),
+                    window.is_visible()
+                );
+            });
         });
     }
 
@@ -533,7 +699,7 @@ fn build_menu() -> gio::Menu {
 
 fn show_about(refs: &UiRefs) {
     let dialog = adw::Dialog::builder()
-        .title(&tr("About nonsteam games"))
+        .title(tr("About nonsteam games"))
         .content_width(460)
         .build();
     let toolbar = adw::ToolbarView::new();
@@ -552,7 +718,7 @@ fn show_about(refs: &UiRefs) {
     page.add(&hero_group);
 
     let built_group = adw::PreferencesGroup::builder()
-        .title(&tr("Built with"))
+        .title(tr("Built with"))
         .build();
     built_group.add(&info_row(
         tr("libadwaita"),
@@ -588,11 +754,11 @@ fn show_about(refs: &UiRefs) {
         .collect();
     if !libraries.is_empty() {
         let libraries_group = adw::PreferencesGroup::builder()
-            .title(&tr("Libraries"))
+            .title(tr("Libraries"))
             .build();
         let expander = adw::ExpanderRow::builder()
-            .title(&tr("Direct dependencies"))
-            .subtitle(&tr_args(
+            .title(tr("Direct dependencies"))
+            .subtitle(tr_args(
                 "{count} libraries",
                 &[("count", &libraries.len().to_string())],
             ))
@@ -658,7 +824,7 @@ fn build_row() -> adw::ActionRow {
         text
     };
     adw::ActionRow::builder()
-        .title(&tr("Build"))
+        .title(tr("Build"))
         .subtitle(&subtitle)
         .build()
 }
@@ -703,22 +869,30 @@ fn show_shortcuts(refs: &UiRefs) {
     general.set_title(&tr("General"));
     artwork.set_title(&tr("Artwork"));
 
-    for (title, accel) in [
-        (tr("Add Game…"), "Ctrl+N"),
-        (tr("Refresh library"), "Ctrl+R"),
-        (tr("Keyboard Shortcuts…"), "Ctrl+?"),
-        (tr("Preferences"), "Ctrl+,"),
-        (tr("Close window"), "Ctrl+W"),
-        (tr("Quit"), "Ctrl+Q"),
+    for (title, key) in [
+        (tr("Add Game…"), "N"),
+        (tr("Refresh library"), "R"),
+        (tr("Keyboard Shortcuts…"), "?"),
+        (tr("Preferences"), ","),
+        (tr("Close window"), "W"),
+        (tr("Quit"), "Q"),
     ] {
-        shortcut_row(&general, &title, accel);
+        shortcut_row(&general, &title, &shortcut_label(key));
     }
     for (title, accel) in [
-        (tr("Previous / next variant"), "← / →"),
-        (tr("Zoom in / out / reset"), "Ctrl++ / Ctrl+- / Ctrl+0"),
-        (tr("Close dialog"), "Esc / Ctrl+W"),
+        (tr("Previous / next variant"), String::from("← / →")),
+        (
+            tr("Zoom in / out / reset"),
+            format!(
+                "{} / {} / {}",
+                shortcut_label("+"),
+                shortcut_label("-"),
+                shortcut_label("0")
+            ),
+        ),
+        (tr("Close dialog"), format!("Esc / {}", shortcut_label("W"))),
     ] {
-        shortcut_row(&artwork, &title, accel);
+        shortcut_row(&artwork, &title, &accel);
     }
     crate::present_dialog("shortcuts", dialog.upcast_ref(), &refs.window);
 }
@@ -937,4 +1111,28 @@ pub(crate) fn refresh_artwork(
             library::refresh(&refs);
         },
     );
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::{shortcut_accel, shortcut_label};
+
+    /// GTK 4 turned `<Primary>` into an alias for `<Control>`, so the macOS
+    /// Command key only works through `<Meta>`. Parsing the accelerator needs a
+    /// running GTK, so this pins the strings the platform branches produce.
+    #[test]
+    fn accelerator_uses_the_platform_primary_modifier() {
+        #[cfg(target_os = "macos")]
+        assert_eq!(shortcut_accel("n"), "<Meta>n");
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(shortcut_accel("n"), "<Control>n");
+    }
+
+    #[test]
+    fn labels_match_the_accelerator_modifier() {
+        #[cfg(target_os = "macos")]
+        assert_eq!(shortcut_label("N"), "⌘N");
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(shortcut_label("N"), "Ctrl+N");
+    }
 }

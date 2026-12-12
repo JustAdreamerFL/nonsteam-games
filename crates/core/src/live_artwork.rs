@@ -64,13 +64,22 @@ pub fn restart_steam() -> Result<()> {
     let root = paths::steam_root().context("Steam installation not found")?;
     #[cfg(windows)]
     let executable = root.join("steam.exe");
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let executable = {
         let script = root.join("steam.sh");
         if script.is_file() {
             script
         } else {
             PathBuf::from("steam")
+        }
+    };
+    #[cfg(target_os = "macos")]
+    let executable = {
+        let bundle = root.join("Steam.AppBundle/Steam/Contents/MacOS/steam_osx");
+        if bundle.is_file() {
+            bundle
+        } else {
+            PathBuf::from("/Applications/Steam.app/Contents/MacOS/steam_osx")
         }
     };
 
@@ -83,9 +92,15 @@ pub fn restart_steam() -> Result<()> {
         }
         thread::sleep(Duration::from_millis(250));
     }
-    Command::new(&executable)
-        .spawn()
-        .context("start Steam again")?;
+    #[cfg(target_os = "macos")]
+    let mut starter = {
+        let mut command = Command::new("open");
+        command.args(["-a", "Steam"]);
+        command
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut starter = Command::new(&executable);
+    starter.spawn().context("start Steam again")?;
     Ok(())
 }
 
