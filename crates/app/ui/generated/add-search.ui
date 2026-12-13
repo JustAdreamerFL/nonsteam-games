@@ -37,7 +37,16 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             <child>
               <object class="AdwPreferencesGroup" id="results_group">
                 <property name="title">Results</property>
-                <property name="visible">false</property>
+                <child>
+                  <object class="AdwSpinner" id="results_spinner">
+                    <property name="halign">3</property>
+                    <property name="valign">3</property>
+                    <property name="width-request">32</property>
+                    <property name="height-request">32</property>
+                    <property name="margin-top">18</property>
+                    <property name="margin-bottom">18</property>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

@@ -16,7 +16,7 @@ Gtk.Button card {
     margin-end: 8;
     valign: fill;
 
-    Gtk.Box well {
+    Gtk.Overlay well {
       width-request: 174;
       height-request: 130;
       valign: fill;
@@ -29,6 +29,24 @@ Gtk.Button card {
         vexpand: true;
         can-shrink: true;
         content-fit: cover;
+      }
+
+      [overlay]
+      Adw.Spinner spinner {
+        halign: center;
+        valign: center;
+        width-request: 24;
+        height-request: 24;
+        visible: false;
+      }
+
+      [overlay]
+      Gtk.Label empty_label {
+        label: "No artwork";
+        halign: center;
+        valign: center;
+        styles ["dim-label", "caption"]
+        visible: false;
       }
     }
 

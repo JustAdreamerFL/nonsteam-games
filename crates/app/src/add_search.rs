@@ -13,6 +13,7 @@ use crate::ui_builder;
 use crate::ui_common;
 
 pub fn build_search_page(
+    dialog: &adw::Dialog,
     initial_query: &str,
     on_pick: Rc<dyn Fn(artwork::SearchResult)>,
 ) -> adw::NavigationPage {
@@ -23,6 +24,7 @@ pub fn build_search_page(
     let query_row: adw::EntryRow = builder.object("query_row").expect("query row");
     let results_group: adw::PreferencesGroup =
         builder.object("results_group").expect("results group");
+    let results_spinner: adw::Spinner = builder.object("results_spinner").expect("results spinner");
 
     page.set_title(&tr("Search Steam"));
     search_title.set_title(&tr("Search Steam"));
@@ -31,7 +33,11 @@ pub fn build_search_page(
         "Type a game name and press Enter to search the Steam store.",
     )));
     query_row.set_title(&tr("Game name"));
+    // GNOME HIG: a search field carries the magnifier, so the stock apply tick
+    // of the entry row is retargeted instead of adding a second button.
+    ui_common::retarget_apply_button(&query_row, "system-search-symbolic", &tr("Search"));
     results_group.set_title(&tr("Results"));
+    results_group.set_description(Some(&tr("Pick the game that matches your executable.")));
 
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
     let generation = Rc::new(Cell::new(0u64));
@@ -42,6 +48,8 @@ pub fn build_search_page(
         let rows = rows.clone();
         let generation = generation.clone();
         let on_pick = on_pick.clone();
+        let dialog = dialog.clone();
+        let results_spinner = results_spinner.clone();
         Rc::new(move || {
             let query = query_row.text().trim().to_string();
             if query.is_empty() {
@@ -49,15 +57,21 @@ pub fn build_search_page(
             }
             let current = generation.get() + 1;
             generation.set(current);
-            results_group.set_visible(true);
-            results_group.set_description(Some(&tr("Searching Steam…")));
             for row in rows.borrow_mut().drain(..) {
                 results_group.remove(&row);
             }
+            // The spinner lives in the page body, not in the list: a spinner
+            // row would show up a frame late and read as a result.
+            results_spinner.set_visible(true);
+            // The results group is taller than the empty page, and the row list
+            // changes again when Steam answers, so the sheet follows both.
+            ui_common::fit_dialog_to_content_later(&dialog);
             let results_group = results_group.clone();
             let rows = rows.clone();
             let generation = generation.clone();
             let on_pick = on_pick.clone();
+            let dialog = dialog.clone();
+            let results_spinner = results_spinner.clone();
             ui_common::run_async(
                 move || artwork::search_store(&query, 40),
                 move |result| {
@@ -67,6 +81,7 @@ pub fn build_search_page(
                     for row in rows.borrow_mut().drain(..) {
                         results_group.remove(&row);
                     }
+                    results_spinner.set_visible(false);
                     match result {
                         Ok(items) if items.is_empty() => {
                             results_group
@@ -88,6 +103,7 @@ pub fn build_search_page(
                             )));
                         }
                     }
+                    ui_common::fit_dialog_to_content_later(&dialog);
                 },
             );
         })
@@ -98,12 +114,14 @@ pub fn build_search_page(
         move |_| run_search()
     });
 
-    if !initial_query.trim().is_empty() {
+    if initial_query.trim().is_empty() {
+        // Nothing to search yet, so the page must not sit there spinning.
+        results_spinner.set_visible(false);
+    } else {
+        // The spinner is already on screen with the page, so the request can
+        // start right away instead of after a settling timer.
         query_row.set_text(initial_query);
-        let run_search = run_search.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
-            run_search()
-        });
+        run_search();
     }
     gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(250), {
         let query_row = query_row.clone();

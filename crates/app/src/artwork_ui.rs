@@ -32,41 +32,6 @@ pub struct ArtworkCatalog {
     pub sgdb_game: Option<SgdbGame>,
 }
 
-fn same_game_name(candidate: &str, requested: &str) -> bool {
-    let key = |value: &str| -> String {
-        value
-            .chars()
-            .filter(|ch| ch.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect()
-    };
-    let left = key(candidate);
-    let right = key(requested);
-    !left.is_empty() && !right.is_empty() && (left.contains(&right) || right.contains(&left))
-}
-
-fn best_named_match(name: &str, matches: Vec<SgdbGame>) -> Option<SgdbGame> {
-    let key = |value: &str| -> String {
-        value
-            .chars()
-            .filter(|ch| ch.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect()
-    };
-    let wanted = key(name);
-    if wanted.is_empty() {
-        return matches.into_iter().next();
-    }
-    if let Some(exact) = matches.iter().find(|game| key(&game.name) == wanted) {
-        return Some(exact.clone());
-    }
-    matches
-        .into_iter()
-        .filter(|game| key(&game.name).contains(&wanted))
-        .max_by_key(|game| key(&game.name).len())
-        .or(None)
-}
-
 pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkCatalog, String> {
     let mut store_id = requested_store;
     if store_id.is_none() {
@@ -100,11 +65,11 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
     let mut sgdb_game = None;
     if sgdb::has_key() {
         let by_steam = sgdb::game_by_steam(store_id);
-        let mut game = by_steam.filter(|game| same_game_name(&game.name, name));
+        let mut game = by_steam.filter(|game| sgdb::same_game_name(&game.name, name));
         if game.is_none()
             && let Ok(matches) = sgdb::autocomplete(name)
         {
-            game = best_named_match(name, matches);
+            game = sgdb::best_named_match(name, matches);
         }
         if let Some(game) = game.clone() {
             for (key, kind) in [
@@ -179,7 +144,7 @@ pub fn selected_url(
 }
 
 pub fn slot_card<F>(
-    catalog: &ArtworkCatalog,
+    catalog: Option<&ArtworkCatalog>,
     choices: &BTreeMap<String, String>,
     key: &str,
     on_click: F,
@@ -190,8 +155,13 @@ where
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("slot");
     let button: gtk::Button = builder.object("card").expect("artwork slot");
-    let well: gtk::Box = builder.object("well").expect("slot well");
+    let well: gtk::Overlay = builder.object("well").expect("slot well");
     let picture: gtk::Picture = builder.object("picture").expect("slot picture");
+    let spinner_slot: adw::Spinner = builder.object("spinner").expect("slot spinner");
+    let empty_label: gtk::Label = builder.object("empty_label").expect("empty label");
+    // Blueprint text is a placeholder: the catalogue only picks up tr() calls,
+    // so the visible label is set here like every other runtime string.
+    empty_label.set_text(&tr("No artwork"));
     let label: gtk::Label = builder.object("caption_label").expect("slot caption");
 
     well.set_size_request(174, 154);
@@ -207,22 +177,69 @@ where
         gtk::ContentFit::Cover
     });
 
-    if let Some(url) = selected_url(catalog, choices, key) {
-        load_picture(&picture, &url);
+    match catalog {
+        Some(catalog) => {
+            match selected_url(catalog, choices, key) {
+                Some(url) => load_picture(&picture, Some(&spinner_slot), Some(&empty_label), &url),
+                None => {
+                    // Nothing to show and nothing loading: say so instead of
+                    // leaving a bare grey well that reads as "still loading".
+                    spinner_slot.set_visible(false);
+                    picture.set_visible(false);
+                    empty_label.set_visible(true);
+                }
+            }
+        }
+        // Before the catalog lands the slot keeps its final size and spins in
+        // the well, so the artwork page does not collapse into an empty strip
+        // and then jump when the cards appear.
+        None => {
+            picture.set_visible(false);
+            empty_label.set_visible(false);
+            spinner_slot.set_visible(true);
+            button.set_sensitive(false);
+        }
     }
 
     button.connect_clicked(move |_| on_click());
     button
 }
 
-fn load_picture(picture: &gtk::Picture, url: &str) {
+fn load_picture(
+    picture: &gtk::Picture,
+    spinner: Option<&adw::Spinner>,
+    empty_label: Option<&gtk::Label>,
+    url: &str,
+) {
     if url.starts_with("http") {
+        // Spin in the well until the bytes are decoded, then swap in the image,
+        // so a slot is never a blank rectangle while its picture is in flight.
+        if let Some(spinner) = spinner {
+            spinner.set_visible(true);
+        }
         let picture = picture.clone();
+        let spinner = spinner.cloned();
+        let empty_label = empty_label.cloned();
         ui_common::load_texture_async(url.to_string(), move |texture| {
             ui_common::set_picture_from_texture(&picture, texture.as_ref());
+            if let Some(spinner) = spinner {
+                spinner.set_visible(false);
+            }
+            // A URL that exists but cannot be fetched or decoded leaves the
+            // well empty, which reads exactly like "still loading" unless it is
+            // labelled.
+            if texture.is_none()
+                && let Some(label) = empty_label
+            {
+                picture.set_visible(false);
+                label.set_visible(true);
+            }
         });
     } else {
         ui_common::set_picture_from_path(picture, Some(std::path::Path::new(url)));
+        if let Some(spinner) = spinner {
+            spinner.set_visible(false);
+        }
     }
 }
 
@@ -527,6 +544,6 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     if key == "logo" {
         picture.add_css_class("osd");
     }
-    load_picture(&picture, &item.thumb);
+    load_picture(&picture, None, None, &item.thumb);
     button
 }

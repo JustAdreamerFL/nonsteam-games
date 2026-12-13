@@ -406,35 +406,36 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     let parent_for_card = parent.clone();
                     let apply_for_card = apply.clone();
                     let status_for_card = status.clone();
-                    let card = artwork_ui::slot_card(&catalog_value, &choices.borrow(), &key, {
-                        let key = key.clone();
-                        let catalog = catalog_for_card.clone();
-                        let choices = choices_for_card.clone();
-                        let parent = parent_for_card.clone();
-                        let apply = apply_for_card.clone();
-                        let status = status_for_card.clone();
-                        move || {
-                            let current = choices.borrow().get(&key).cloned();
-                            let on_pick: Rc<dyn Fn(String)> = {
-                                let choices = choices.clone();
-                                let key = key.clone();
-                                let apply = apply.clone();
-                                let status = status.clone();
-                                Rc::new(move |url| {
-                                    choices.borrow_mut().insert(key.clone(), url);
-                                    apply.set_sensitive(true);
-                                    status.set_label(&tr("Artwork is ready"));
-                                })
-                            };
-                            artwork_ui::open_picker_dialog(
-                                &parent,
-                                &key,
-                                &catalog,
-                                current.as_deref(),
-                                on_pick,
-                            );
-                        }
-                    });
+                    let card =
+                        artwork_ui::slot_card(Some(&catalog_value), &choices.borrow(), &key, {
+                            let key = key.clone();
+                            let catalog = catalog_for_card.clone();
+                            let choices = choices_for_card.clone();
+                            let parent = parent_for_card.clone();
+                            let apply = apply_for_card.clone();
+                            let status = status_for_card.clone();
+                            move || {
+                                let current = choices.borrow().get(&key).cloned();
+                                let on_pick: Rc<dyn Fn(String)> = {
+                                    let choices = choices.clone();
+                                    let key = key.clone();
+                                    let apply = apply.clone();
+                                    let status = status.clone();
+                                    Rc::new(move |url| {
+                                        choices.borrow_mut().insert(key.clone(), url);
+                                        apply.set_sensitive(true);
+                                        status.set_label(&tr("Artwork is ready"));
+                                    })
+                                };
+                                artwork_ui::open_picker_dialog(
+                                    &parent,
+                                    &key,
+                                    &catalog,
+                                    current.as_deref(),
+                                    on_pick,
+                                );
+                            }
+                        });
                     slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
                 }
                 status.set_label("");

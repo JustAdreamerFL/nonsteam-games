@@ -2,7 +2,7 @@
 # Build a macOS application bundle: dist/nonsteam games.app
 #
 #   ./packaging/macos-build.sh            build the bundle
-#   ./packaging/macos-build.sh --install  build, then copy it to ~/Applications
+#   ./packaging/macos-build.sh --install  build, then copy it to /Applications
 #
 # Local build only. macOS is deliberately outside the release pipeline: no CI
 # job, no artifact and no entry in the update feed, so `./build.sh release`
@@ -102,11 +102,30 @@ echo "built $APP"
 du -sh "$APP"
 
 if [[ "$INSTALL" == "1" ]]; then
-    mkdir -p "$HOME/Applications"
-    rm -rf "$HOME/Applications/$BUNDLE_NAME.app"
-    cp -R "$APP" "$HOME/Applications/$BUNDLE_NAME.app"
+    # Install into /Applications, not ~/Applications: macOS only keeps a
+    # "recent applications" Dock tile for bundles in /Applications and
+    # /System/Applications, so a bundle under ~/Applications loses its tile the
+    # moment it quits. The folder is group "admin" writable, so no sudo for a
+    # normal user account.
+    TARGET="/Applications/$BUNDLE_NAME.app"
+    if pgrep -f "$TARGET/Contents/MacOS/" >/dev/null 2>&1; then
+        echo "warning: $BUNDLE_NAME.app is running, quit it and open the app again later" >&2
+    fi
+    rm -rf "$TARGET" 2>/dev/null || true
+    if ! cp -R "$APP" "$TARGET" 2>/dev/null; then
+        echo "cannot write to /Applications, run the same command with sudo" >&2
+        exit 1
+    fi
     # Refresh the LaunchServices cache so Finder and Spotlight see the icon.
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
-        -f "$HOME/Applications/$BUNDLE_NAME.app" >/dev/null
-    echo "installed $HOME/Applications/$BUNDLE_NAME.app"
+        -f "$TARGET" >/dev/null
+    # A bundle left in the old per-user location shadows this one.
+    OLD="$HOME/Applications/$BUNDLE_NAME.app"
+    if [[ -d "$OLD" ]]; then
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+            -u "$OLD" >/dev/null 2>&1 || true
+        rm -rf "$OLD"
+        echo "removed the old bundle at $OLD"
+    fi
+    echo "installed $TARGET"
 fi

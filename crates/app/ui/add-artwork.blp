@@ -38,16 +38,15 @@ Adw.NavigationPage artwork_page {
 
       Gtk.Label add_another_label {
         label: "Add another";
+        valign: center;
       }
 
-      Gtk.Switch add_another {}
+      Gtk.Switch add_another {
+        valign: center;
+      }
 
-      Gtk.Label status_label {
+      Gtk.Box {
         hexpand: true;
-        xalign: 0;
-        ellipsize: end;
-        single-line-mode: true;
-        styles ["dim-label"]
       }
 
       Gtk.Button install_button {

@@ -24,9 +24,26 @@ Adw.NavigationPage search_page {
         }
       }
 
+      // Visible from the start: the heading and the hint are laid out with the
+      // page, so starting a search only toggles the spinner instead of making
+      // the whole group appear a frame late.
       Adw.PreferencesGroup results_group {
         title: "Results";
-        visible: false;
+
+        // Not a preferences row: libadwaita puts a plain child in the box
+        // below the list, so the loading spinner sits in the page body instead
+        // of appearing as one more list item.
+        // On from the start: the page is open because someone asked for a
+        // search, so the spinner must be there when the page appears and not a
+        // beat later. A page that opens without a query hides it right away.
+        Adw.Spinner results_spinner {
+          halign: center;
+          valign: center;
+          width-request: 32;
+          height-request: 32;
+          margin-top: 18;
+          margin-bottom: 18;
+        }
       }
     };
   }

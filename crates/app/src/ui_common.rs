@@ -29,6 +29,44 @@ pub fn loading_spinner() -> adw::Spinner {
     adw::Spinner::new()
 }
 
+/// Retarget the apply button libadwaita puts inside an `Adw.EntryRow`.
+///
+/// The template hardcodes `adw-entry-apply-symbolic` (the generic tick) and
+/// exposes no way to change it, while the GNOME HIG gives a search field a
+/// magnifier. Rewriting the stock button keeps libadwaita's own styling,
+/// suggested-action colouring and its show-only-while-editing behaviour, which
+/// a hand-built suffix button would have to copy. If a future libadwaita
+/// renames the button icon or its style class, the row keeps the tick instead
+/// of breaking, so the miss is cosmetic.
+pub fn retarget_apply_button(row: &adw::EntryRow, icon_name: &str, tooltip: &str) {
+    fn walk(widget: &gtk::Widget, icon_name: &str, tooltip: &str) -> bool {
+        let mut child = widget.first_child();
+        while let Some(current) = child {
+            if let Ok(button) = current.clone().downcast::<gtk::Button>()
+                && (button.icon_name().as_deref() == Some("adw-entry-apply-symbolic")
+                    || button.has_css_class("apply-button"))
+            {
+                button.set_icon_name(icon_name);
+                button.set_tooltip_text(Some(tooltip));
+                #[cfg(debug_assertions)]
+                if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+                    let themed = gtk::gdk::Display::default()
+                        .map(|display| gtk::IconTheme::for_display(&display).has_icon(icon_name))
+                        .unwrap_or(false);
+                    println!("APPLY-BUTTON icon={icon_name} themed={themed}");
+                }
+                return true;
+            }
+            if walk(&current, icon_name, tooltip) {
+                return true;
+            }
+            child = current.next_sibling();
+        }
+        false
+    }
+    walk(row.upcast_ref(), icon_name, tooltip);
+}
+
 pub fn run_async<T, F, D>(work: F, done: D)
 where
     T: Send + 'static,
@@ -37,6 +75,15 @@ where
 {
     let (sender, receiver) = mpsc::channel::<T>();
     std::thread::spawn(move || {
+        // Debug harness: stretch an answer so a loading state (a spinner, a
+        // disabled button) can be photographed. Release builds never wait.
+        #[cfg(debug_assertions)]
+        if let Some(ms) = std::env::var("NONSTEAM_TEST_RESULT_DELAY_MS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+        {
+            std::thread::sleep(Duration::from_millis(ms.min(30_000)));
+        }
         let result = work();
         let _ = sender.send(result);
     });
@@ -71,8 +118,7 @@ where
     run_async(
         move || -> Option<gdk::Texture> {
             let bytes = nonsteam_core::artwork::fetch_bytes(&url).ok()?;
-            let bytes = glib::Bytes::from(&bytes);
-            gdk::Texture::from_bytes(&bytes).ok()
+            decode_texture(&bytes)
         },
         move |texture| {
             if let Some(texture) = &texture {
@@ -84,6 +130,29 @@ where
             done(texture);
         },
     );
+}
+
+/// Turn downloaded bytes into a texture. gdk-pixbuf only knows the formats its
+/// loaders cover, and WebP is not one of them on macOS, while Steam serves some
+/// artwork (hero banners) as WebP. Fall back to decoding with the image crate
+/// and wrapping the pixels in a memory texture.
+fn decode_texture(bytes: &[u8]) -> Option<gdk::Texture> {
+    let borrowed = glib::Bytes::from(bytes);
+    if let Ok(texture) = gdk::Texture::from_bytes(&borrowed) {
+        return Some(texture);
+    }
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = image.dimensions();
+    let stride = width as usize * 4;
+    let pixels = glib::Bytes::from_owned(image.into_raw());
+    let texture = gdk::MemoryTexture::new(
+        width as i32,
+        height as i32,
+        gdk::MemoryFormat::R8g8b8a8,
+        &pixels,
+        stride,
+    );
+    Some(texture.upcast())
 }
 
 pub fn load_local_texture(path: &Path) -> Option<gdk::Texture> {
@@ -140,6 +209,56 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// Lower bound on the sheet height, keyed by dialog. A page that is still
+    /// filling in measures short for a moment, and following that number would
+    /// dip the sheet before it grows again, which reads as the dialog
+    /// collapsing. Whoever pushes a page holds the current height until the
+    /// page is popped.
+    static HEIGHT_FLOORS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// Keep the sheet at least as tall as it is right now, until the matching
+/// `release_height_floor`. Call before pushing a page, so the new page can only
+/// grow the sheet.
+pub fn hold_dialog_height(dialog: &adw::Dialog) {
+    let floor = dialog_height_target(dialog);
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!("HEIGHT-HOLD floor={floor}");
+    }
+    HEIGHT_FLOORS.with(|slot| {
+        let mut floors = slot.borrow_mut();
+        floors.retain(|(watched, _)| watched.upgrade().is_some());
+        floors.push((dialog.downgrade(), floor));
+    });
+}
+
+/// Drop the height floor again, so a smaller page can shrink the sheet. Call
+/// when the page that was pushed is popped.
+pub fn release_height_floor(dialog: &adw::Dialog) {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!("HEIGHT-RELEASE");
+    }
+    HEIGHT_FLOORS.with(|slot| {
+        slot.borrow_mut()
+            .retain(|(watched, _)| watched.upgrade().as_ref() != Some(dialog));
+    });
+}
+
+fn dialog_height_floor(dialog: &adw::Dialog) -> i32 {
+    HEIGHT_FLOORS.with(|slot| {
+        slot.borrow()
+            .iter()
+            .filter(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            .map(|(_, floor)| *floor)
+            .max()
+            .unwrap_or(0)
+    })
+}
+
 fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
     dialog
         .child()
@@ -149,6 +268,44 @@ fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
                 .1
         })
         .unwrap_or(0)
+}
+
+/// The tallest a sheet may become before its content has to scroll.
+///
+/// A preferences page does not ask for a height, it takes the one it is given,
+/// so a long Steam result list reports a natural height of a few thousand
+/// pixels. Following that number blindly sets `content-height` past the window
+/// and the sheet gets clipped at the edge of the screen, so the window the
+/// sheet lives in is the limit. A floating sheet has no window ancestor, so it
+/// falls back to the monitor it sits on.
+fn dialog_height_cap(dialog: &adw::Dialog) -> i32 {
+    let window = dialog
+        .child()
+        .and_then(|child| child.ancestor(gtk::Window::static_type()))
+        .and_then(|widget| widget.downcast::<gtk::Window>().ok());
+    let window_height = window
+        .as_ref()
+        .map(|window| window.height())
+        .filter(|height| *height > 0);
+    let monitor_height = window.as_ref().and_then(|window| {
+        let surface = window.surface()?;
+        let monitor = surface.display().monitor_at_surface(&surface)?;
+        Some(monitor.geometry().height())
+    });
+    match window_height.or(monitor_height) {
+        // Leave the same breathing room libadwaita keeps around a sheet, and
+        // keep a floor so a tiny window still gets a usable dialog.
+        Some(height) if height > 0 => (height - 96).max(280),
+        _ => i32::MAX,
+    }
+}
+
+/// Height the sheet should aim for: what its content asks for, never below a
+/// floor another page asked to hold, and capped to what the window can show.
+fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
+    dialog_natural_height(dialog)
+        .max(dialog_height_floor(dialog))
+        .min(dialog_height_cap(dialog))
 }
 
 /// Height the dialog is heading for: the end value of a running animation,
@@ -251,7 +408,7 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     let mut checks = 0u32;
     glib::timeout_add_local(Duration::from_millis(120), move || {
         checks += 1;
-        let natural = dialog_natural_height(&watched);
+        let natural = dialog_wanted_height(&watched);
         if (natural - dialog_height_target(&watched)).abs() > 2 {
             settle_dialog_height(&watched);
             settled = 0;
@@ -321,7 +478,7 @@ fn retarget_height_animation(dialog: &adw::Dialog, to: i32) -> bool {
 /// Move a dialog to the height its content needs, animating when the change is
 /// big enough to be worth watching and the sheet is already on screen.
 fn settle_dialog_height(dialog: &adw::Dialog) {
-    let natural = dialog_natural_height(dialog);
+    let natural = dialog_wanted_height(dialog);
     if natural <= 0 {
         return;
     }
@@ -338,7 +495,11 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
             adw::Easing::EaseInOutCubic,
         );
     } else {
-        dialog.set_content_height(-1);
-        log_dialog_fit(dialog, dialog.content_height(), false);
+        // Pin the measured height rather than dropping back to "size to
+        // content" (-1): the content of a preferences page does not report a
+        // height, so -1 lets libadwaita pick a smaller one and the sheet dips
+        // even though nothing about the page changed.
+        dialog.set_content_height(natural);
+        log_dialog_fit(dialog, natural, false);
     }
 }

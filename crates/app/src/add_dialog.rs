@@ -5,13 +5,13 @@ use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::{artwork, detection, paths, steam};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::artwork_ui::{self, ArtworkCatalog};
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::ui_common;
 use crate::{UiRefs, add_search, library, ui_builder};
 
@@ -81,6 +81,20 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let dialog = dialog.clone();
         move |_, _| {
             dialog.set_title(&tr("Add Game"));
+            ui_common::release_height_floor(&dialog);
+            ui_common::fit_dialog_to_content_later(&dialog);
+        }
+    });
+    // Every page has its own height, so the sheet follows the page that is
+    // being shown and not only the one it is returning to. A page that is
+    // still filling in measures short for a moment, so the height the sheet
+    // already has becomes a floor: pushing a page can grow the dialog but never
+    // shrink it, which is what made it collapse for a frame on the way to the
+    // Steam search. The floor is dropped again when the page is popped.
+    navigation.connect_pushed({
+        let dialog = dialog.clone();
+        move |_| {
+            ui_common::hold_dialog_height(&dialog);
             ui_common::fit_dialog_to_content_later(&dialog);
         }
     });
@@ -117,6 +131,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let change_match = change_match.clone();
         let name_row = name_row.clone();
         let appid_row = appid_row.clone();
+        // A spinner on the match row is the whole loading state: no placeholder
+        // subtitle or description is swapped in and out, so the sheet does not
+        // change height on text that only says "working".
+        let search_spinner = ui_common::loading_spinner();
+        let spinner_shown = Rc::new(Cell::new(false));
         #[cfg(debug_assertions)]
         let navigation = navigation.clone();
         let dialog = dialog.clone();
@@ -131,8 +150,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 match_group.set_description(Some(&tr("Enter a game name first.")));
                 return;
             }
-            match_group.set_description(Some(&tr("Searching Steam...")));
-            match_row.set_subtitle(&tr("Searching Steam..."));
+            if !spinner_shown.get() {
+                match_row.add_prefix(&search_spinner);
+                spinner_shown.set(true);
+            }
             change_match.set_visible(false);
             {
                 let mut value = state.borrow_mut();
@@ -145,12 +166,18 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let match_row = match_row.clone();
             let change_match = change_match.clone();
             let appid_row = appid_row.clone();
+            let search_spinner = search_spinner.clone();
+            let spinner_shown = spinner_shown.clone();
             #[cfg(debug_assertions)]
             let navigation = navigation.clone();
             let dialog_for_done = dialog.clone();
             ui_common::run_async(
                 move || artwork::steam_search(&term, 8, true),
                 move |result| {
+                    if spinner_shown.get() {
+                        match_row.remove(&search_spinner);
+                        spinner_shown.set(false);
+                    }
                     match result {
                         Ok(results) if results.is_empty() => {
                             state.borrow_mut().results.clear();
@@ -263,7 +290,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 display_match(picked, &subtitle, false);
                 navigation_for_pick.pop();
             });
-            let page = add_search::build_search_page(&query, on_pick);
+            let page = add_search::build_search_page(&dialog, &query, on_pick);
             dialog.set_title(&tr("Search Steam"));
             navigation.push(&page);
         }
@@ -475,6 +502,33 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         });
     }
 
+    // Debug harness: open the store search page directly, without an
+    // executable, so the search page can be inspected on its own. An optional
+    // name is typed first, which is the state the page is reached from when the
+    // user fills the form before pressing Search Steam.
+    #[cfg(debug_assertions)]
+    {
+        let search = std::env::var_os("NONSTEAM_TEST_OPEN_SEARCH");
+        let name = std::env::var_os("NONSTEAM_TEST_NAME");
+        if search.is_some() || name.is_some() {
+            let navigation = navigation.clone();
+            let dialog = dialog.clone();
+            if let Some(name) = name {
+                let name_row = name_row.clone();
+                let name = name.to_string_lossy().to_string();
+                glib::timeout_add_seconds_local_once(1, move || name_row.set_text(&name));
+            }
+            if let Some(query) = search {
+                let query = query.to_string_lossy().to_string();
+                glib::timeout_add_seconds_local_once(2, move || {
+                    let page = add_search::build_search_page(&dialog, &query, Rc::new(|_| {}));
+                    dialog.set_title(&tr("Search Steam"));
+                    navigation.push(&page);
+                });
+            }
+        }
+    }
+
     crate::present_dialog("add", &dialog, &refs.window);
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_SHOW_DROP").is_some() {
@@ -496,7 +550,6 @@ fn build_review_page(
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
     let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
-    let status: gtk::Label = builder.object("status_label").expect("status label");
     let install: gtk::Button = builder.object("install_button").expect("install button");
     let add_another: gtk::Switch = builder.object("add_another").expect("add another");
     let add_another_label: gtk::Label = builder
@@ -510,11 +563,19 @@ fn build_review_page(
     )));
     install.set_label(&tr("Create Shortcut"));
     add_another_label.set_label(&tr("Add another"));
+    // The switch is a preference, not a per-page flag: the next add starts with
+    // whatever the user chose last time, across runs as well. Connect before
+    // setting the state so the value is written whenever the page opens too.
+    add_another.connect_state_set(|_, active| {
+        let _ =
+            nonsteam_core::config::write_config("add-another", if active { "1\n" } else { "0\n" });
+        glib::Propagation::Proceed
+    });
+    add_another.set_active(nonsteam_core::config::read_text("add-another").as_deref() == Some("1"));
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_ADD_ANOTHER").is_some() {
         add_another.set_active(true);
     }
-    status.set_label(&tr("Loading artwork…"));
     install.set_sensitive(false);
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
@@ -530,56 +591,62 @@ fn build_review_page(
             while let Some(child) = slots_grid.first_child() {
                 slots_grid.remove(&child);
             }
-            let Some(catalog_value) = catalog.borrow().clone() else {
-                return;
-            };
+            let catalog_value = catalog.borrow().clone();
             for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
                 let key = spec.key.to_string();
                 let catalog_for_card = catalog_value.clone();
                 let choices_for_card = choices.clone();
                 let holder_for_card = holder.clone();
                 let parent_for_card = parent.clone();
-                let card = artwork_ui::slot_card(&catalog_value, &choices.borrow(), &key, {
-                    let key = key.clone();
-                    let catalog = catalog_for_card.clone();
-                    let choices = choices_for_card.clone();
-                    let holder = holder_for_card.clone();
-                    let parent = parent_for_card.clone();
-                    move || {
-                        let current = choices.borrow().get(&key).cloned();
-                        let holder_for_pick = holder.clone();
-                        let choices_for_pick = choices.clone();
-                        let key_for_pick = key.clone();
-                        let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
-                            choices_for_pick
-                                .borrow_mut()
-                                .insert(key_for_pick.clone(), url);
-                            if let Some(rebuild) = holder_for_pick.borrow().clone() {
-                                rebuild();
-                            }
-                        });
-                        artwork_ui::open_picker_dialog(
-                            &parent,
-                            &key,
-                            &catalog,
-                            current.as_deref(),
-                            on_pick,
-                        );
-                    }
-                });
+                let card =
+                    artwork_ui::slot_card(catalog_value.as_ref(), &choices.borrow(), &key, {
+                        let key = key.clone();
+                        let catalog = catalog_for_card.clone();
+                        let choices = choices_for_card.clone();
+                        let holder = holder_for_card.clone();
+                        let parent = parent_for_card.clone();
+                        move || {
+                            let current = choices.borrow().get(&key).cloned();
+                            let holder_for_pick = holder.clone();
+                            let choices_for_pick = choices.clone();
+                            let key_for_pick = key.clone();
+                            let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
+                                choices_for_pick
+                                    .borrow_mut()
+                                    .insert(key_for_pick.clone(), url);
+                                if let Some(rebuild) = holder_for_pick.borrow().clone() {
+                                    rebuild();
+                                }
+                            });
+                            let Some(catalog) = catalog.as_ref() else {
+                                return;
+                            };
+                            artwork_ui::open_picker_dialog(
+                                &parent,
+                                &key,
+                                catalog,
+                                current.as_deref(),
+                                on_pick,
+                            );
+                        }
+                    });
                 slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
             }
             ui_common::fit_dialog_to_content_later(&parent);
         })
     };
     *holder.borrow_mut() = Some(rebuild.clone());
+    // Draw the cards straight away, before the catalog answers: each slot keeps
+    // its final size with a spinner in the well, so the page has a visible
+    // loading state and the sheet never collapses into an empty strip.
+    rebuild();
 
     let load_name = name.to_string();
     let load_selected = selected.clone();
-    let status_for_load = status.clone();
     let catalog_for_load = catalog.clone();
     let rebuild_for_load = rebuild.clone();
     let install_for_load = install.clone();
+    let toast_for_load = refs.toast.clone();
     #[allow(unused_variables)]
     let parent_for_load = parent.clone();
     ui_common::run_async(
@@ -591,15 +658,13 @@ fn build_review_page(
             let catalog_value = match result {
                 Ok(value) => value,
                 Err(error) => {
-                    status_for_load.set_label(&format!("{}: {error}", tr("Loading artwork…")));
+                    ui_common::toast(
+                        &toast_for_load,
+                        &tr_args("Could not load the artwork: {error}", &[("error", &error)]),
+                    );
                     ArtworkCatalog::default()
                 }
             };
-            if catalog_value.store_id.is_some() {
-                status_for_load.set_label(&tr("Artwork is ready"));
-            } else {
-                status_for_load.set_label(&tr("No Steam match. Generated artwork will be used."));
-            }
             *catalog_for_load.borrow_mut() = Some(catalog_value);
             rebuild_for_load();
             install_for_load.set_sensitive(true);
@@ -634,7 +699,6 @@ fn build_review_page(
     let add_another_for_click = add_another.clone();
     let dialog_for_click = parent.clone();
     let exe_for_click = exe_path.clone();
-    let status_for_click = status.clone();
     let name_for_click = name.to_string();
     let refs_for_click = refs.clone();
     let navigation_for_install = navigation.clone();
@@ -650,7 +714,6 @@ fn build_review_page(
         let add_another = add_another_for_click.clone();
         let exe = exe_for_click.clone();
         let install_for_cb = install_for_click.clone();
-        let status_for_cb = status_for_click.clone();
         let navigation_for_install = navigation_for_install.clone();
         let reset_form_for_click = reset_form_for_click.clone();
         install_for_click.set_sensitive(false);
@@ -703,7 +766,10 @@ fn build_review_page(
                     }
                 }
                 Err(error) => {
-                    status_for_cb.set_label(&format!("{}: {error}", tr("Install failed")));
+                    ui_common::toast(
+                        &refs.toast,
+                        &tr_args("Install failed: {error}", &[("error", &error)]),
+                    );
                     install_for_cb.set_sensitive(true);
                 }
             },

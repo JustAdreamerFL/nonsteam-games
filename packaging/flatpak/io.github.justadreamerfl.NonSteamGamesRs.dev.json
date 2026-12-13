@@ -32,7 +32,7 @@
         ]
       },
       "build-commands": [
-        "cargo build --locked -j 3",
+        "cargo build --locked -j 1",
         "install -Dm755 target/debug/nonsteam-games /app/bin/nonsteam-games",
         "install -Dm644 packaging/flatpak/io.github.justadreamerfl.NonSteamGamesRs.desktop /app/share/applications/io.github.justadreamerfl.NonSteamGamesRs.desktop",
         "install -Dm644 crates/app/icons/nonsteam-games.svg /app/share/icons/hicolor/scalable/apps/io.github.justadreamerfl.NonSteamGamesRs.svg",
