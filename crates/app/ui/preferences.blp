@@ -22,40 +22,37 @@ Adw.PreferencesDialog preferences_dialog {
     }
 
     Adw.PreferencesGroup updates_group {
-      Adw.ExpanderRow updates_expander {
-        title: "Updates";
-        subtitle: "Not checked yet";
+      title: "Updates";
 
-        Adw.ActionRow version_row {
-          title: "Version";
-        }
+      Adw.ExpanderRow updates_expander {
+        title: "Version";
+        subtitle: "Not checked yet";
 
         Adw.SwitchRow auto_update_row {
           title: "Check for updates automatically";
-          subtitle: "Runs once at startup and installs the update when the app closes.";
+          subtitle: "Installs when the app closes.";
+        }
+      }
+
+      Adw.ActionRow update_row {
+        title: "Check for updates";
+
+        [suffix]
+        Adw.Spinner update_spinner {
+          visible: false;
+          valign: center;
         }
 
-        Adw.ActionRow update_row {
-          title: "Check for updates";
+        Gtk.Button update_button {
+          label: "Check now";
+          valign: center;
+        }
 
-          [prefix]
-          Adw.Spinner update_spinner {
-            visible: false;
-            valign: center;
-          }
-
-          [suffix]
-          Gtk.Button update_button {
-            label: "Check now";
-            valign: center;
-          }
-
-          Gtk.Button install_button {
-            label: "Install and restart";
-            valign: center;
-            visible: false;
-            styles ["suggested-action"]
-          }
+        Gtk.Button install_button {
+          label: "Install and restart";
+          valign: center;
+          visible: false;
+          styles ["suggested-action"]
         }
       }
 

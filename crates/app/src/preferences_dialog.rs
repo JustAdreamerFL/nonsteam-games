@@ -48,10 +48,11 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     });
     setup.set_label(&if has_key { tr("Change") } else { tr("Set up") });
 
+    let updates_group: adw::PreferencesGroup =
+        builder.object("updates_group").expect("updates group");
     let updates_expander: adw::ExpanderRow = builder
         .object("updates_expander")
         .expect("updates expander");
-    let version_row: adw::ActionRow = builder.object("version_row").expect("version row");
     let auto_row: adw::SwitchRow = builder.object("auto_update_row").expect("auto row");
     let update_row: adw::ActionRow = builder.object("update_row").expect("update row");
     let update_spinner: adw::Spinner = builder.object("update_spinner").expect("update spinner");
@@ -59,18 +60,15 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let install_button: gtk::Button = builder.object("install_button").expect("install button");
     let managed_row: adw::ActionRow = builder.object("managed_row").expect("managed row");
 
-    updates_expander.set_title(&tr("Updates"));
-    version_row.set_title(&tr("Version"));
+    updates_group.set_title(&tr("Updates"));
     auto_row.set_title(&tr("Check for updates automatically"));
-    auto_row.set_subtitle(&tr(
-        "Runs once at startup and installs the update when the app closes.",
-    ));
+    auto_row.set_subtitle(&tr("Installs when the app closes."));
     update_row.set_title(&tr("Check for updates"));
     update_button.set_label(&tr("Check now"));
     install_button.set_label(&tr("Install and restart"));
     managed_row.set_title(&tr("This build does not update itself"));
 
-    // The whole section is one expander, so an open/close changes the sheet
+    // The switch lives inside the expander, so an open/close changes the sheet
     // height and has to be followed like the live artwork one.
     updates_expander.connect_expanded_notify({
         let dialog = dialog.clone();
@@ -80,7 +78,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let updates = Rc::new(UpdatesUi {
         dialog: dialog.clone(),
         expander: updates_expander,
-        version_row,
         auto_row,
         update_row,
         spinner: update_spinner,
@@ -270,7 +267,6 @@ fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow) {
 struct UpdatesUi {
     dialog: adw::PreferencesDialog,
     expander: adw::ExpanderRow,
-    version_row: adw::ActionRow,
     auto_row: adw::SwitchRow,
     update_row: adw::ActionRow,
     spinner: adw::Spinner,
@@ -283,8 +279,9 @@ struct UpdatesUi {
 fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
     match ui.availability.clone() {
         update::Availability::Ready { root, .. } => {
-            ui.version_row
-                .set_subtitle(&update::current_version(Some(&root)));
+            let current = update::current_version(Some(&root));
+            ui.expander
+                .set_title(&tr_args("Version {version}", &[("version", &current)]));
             let settings = UpdateSettings::load();
             // The switch is filled before its handler is attached, so writing
             // the stored value back does not look like a user action.
@@ -329,6 +326,7 @@ fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
         }
         update::Availability::Unsupported(reason) => {
             ui.expander.set_visible(false);
+            ui.update_row.set_visible(false);
             ui.managed_row.set_visible(true);
             ui.managed_row.set_subtitle(&unsupported_text(reason));
         }
@@ -342,9 +340,6 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     ui.spinner.set_visible(true);
     ui.update_button.set_sensitive(false);
     ui.install_button.set_sensitive(false);
-    // A collapsed expander would hide the spinner and the answer, so a check
-    // always opens the section first.
-    ui.expander.set_expanded(true);
     ui.expander.set_subtitle(&tr("Checking for updates…"));
     ui.update_row.set_subtitle("");
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
@@ -355,7 +350,10 @@ fn start_check(ui: &Rc<UpdatesUi>) {
         done.install_button.set_sensitive(true);
         // The version the updater read from current.txt, not the one this
         // binary was built with.
-        done.version_row.set_subtitle(&report.current);
+        done.expander.set_title(&tr_args(
+            "Version {version}",
+            &[("version", &report.current)],
+        ));
         render_updates(&done);
         ui_common::fit_dialog_to_content_later(done.dialog.upcast_ref());
     });
@@ -368,51 +366,32 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
         _ => None,
     };
     // One action per row: while an update waits, the check button gives way to
-    // the install button instead of sitting next to it. The expander carries
-    // the same sentence while it is collapsed and opens itself so the button
-    // is reachable without a second click.
+    // the install button instead of sitting next to it. The expander carries a
+    // short state line, the row with the button only says what the button does.
     ui.update_button.set_visible(pending.is_none());
     ui.install_button.set_visible(pending.is_some());
     if let Some(version) = pending {
-        // The expander carries the state, so the row inside only says what the
-        // button does. Writing the same sentence in both places reads as a bug.
         ui.expander.set_subtitle(&tr_args(
-            "Version {version} is available. It installs when the app closes.",
+            "Version {version} is available",
             &[("version", &version)],
         ));
         ui.update_row.set_subtitle(&tr("Ready to install."));
-        ui.expander.set_expanded(true);
         return;
     }
-    let base = match settings.last_result {
-        Some(CheckResult::UpToDate) => match settings.offered_version.as_deref() {
-            Some(version) => tr_args(
-                "Up to date with version {version}.",
-                &[("version", version)],
-            ),
-            None => tr("Up to date."),
-        },
+    ui.update_row.set_subtitle("");
+    let state = match settings.last_result {
+        Some(CheckResult::UpToDate) => tr("Current version"),
         Some(CheckResult::Available) => match settings.offered_version.as_deref() {
-            Some(version) => tr_args("Version {version} is available.", &[("version", version)]),
-            None => tr("An update is available."),
+            Some(version) => tr_args("Version {version} is available", &[("version", version)]),
+            None => tr("An update is available"),
         },
         Some(CheckResult::Failed) => settings
             .message
             .clone()
-            .unwrap_or_else(|| tr("The last check failed.")),
-        None => tr("Not checked yet."),
+            .unwrap_or_else(|| tr("The last check failed")),
+        None => tr("Not checked yet"),
     };
-    let subtitle = match settings.checked_at.and_then(checked_at_label) {
-        Some(time) => format!("{base} ({time})"),
-        None => base,
-    };
-    ui.expander.set_subtitle(&subtitle);
-    ui.update_row.set_subtitle("");
-}
-
-fn checked_at_label(unix: i64) -> Option<String> {
-    let date = gtk::glib::DateTime::from_unix_local(unix).ok()?;
-    Some(date.format("%d.%m. %H:%M").ok()?.to_string())
+    ui.expander.set_subtitle(&state);
 }
 
 fn unsupported_text(reason: update::Unsupported) -> String {
