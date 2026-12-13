@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PO = ROOT / "po" / "sk.po"
 SOURCES = sorted((ROOT / "crates" / "app" / "src").glob("*.rs"))
-STRING = re.compile(r'tr(?:_args)?\(\s*("(?:[^"\\]|\\.)*")', re.S)
+STRING = re.compile(r'\btr(?:_args)?\(\s*("(?:[^"\\]|\\.)*")', re.S)
 PLACEHOLDER = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 
 
