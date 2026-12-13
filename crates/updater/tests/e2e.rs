@@ -228,6 +228,102 @@ fn tampered_signature_fails() -> Result<()> {
 }
 
 #[test]
+fn check_reports_up_to_date_without_downloading_the_artifact() -> Result<()> {
+    let (temp, layout) = setup_("1.0.0", "old")?;
+    // The artifact URL does not exist. A check that compares versions first
+    // never touches it, so reaching the download would fail right here.
+    let missing = temp.path().join("missing.zip");
+    let manifest = Manifest {
+        schema: 1,
+        app: "test".into(),
+        channel: "stable".into(),
+        version: "1.0.0".into(),
+        min_supported: None,
+        released_at: None,
+        expires: None,
+        artifacts: vec![nonsteam_updater::Artifact {
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            kind: "full".into(),
+            from: None,
+            to: None,
+            url: file_url(&missing),
+            size: 1,
+            sha256: "00".to_string(),
+            format: "zip".into(),
+        }],
+    };
+    let (manifest_path, sig_path) = write_manifest(temp.path(), &manifest)?;
+    let status = layout.check(
+        &file_url(&manifest_path),
+        &file_url(&sig_path),
+        &public_hex(),
+        "linux",
+        "x86_64",
+    )?;
+    assert_eq!(status.current, "1.0.0");
+    assert_eq!(status.latest, "1.0.0");
+    assert!(!status.update_ready());
+    assert!(!layout.pending_path().exists());
+    Ok(())
+}
+
+#[test]
+fn check_stages_a_newer_version() -> Result<()> {
+    let (temp, layout) = setup_("1.0.0", "old")?;
+    let zip = temp.path().join("v2.zip");
+    make_zip(&zip, &[("nonsteam-games", "new")])?;
+    let manifest = Manifest {
+        schema: 1,
+        app: "test".into(),
+        channel: "stable".into(),
+        version: "2.0.0".into(),
+        min_supported: None,
+        released_at: None,
+        expires: None,
+        artifacts: vec![artifact("linux", "x86_64", "full", &zip, None, None)?],
+    };
+    let (manifest_path, sig_path) = write_manifest(temp.path(), &manifest)?;
+    let status = layout.check(
+        &file_url(&manifest_path),
+        &file_url(&sig_path),
+        &public_hex(),
+        "linux",
+        "x86_64",
+    )?;
+    assert!(status.update_ready());
+    assert_eq!(status.latest, "2.0.0");
+    assert_eq!(
+        layout.pending()?.map(|pending| pending.version).as_deref(),
+        Some("2.0.0")
+    );
+    layout.apply()?;
+    assert_eq!(layout.current_version()?, "2.0.0");
+    Ok(())
+}
+
+#[test]
+fn check_reuses_a_staged_update_without_the_network() -> Result<()> {
+    let (temp, layout) = setup_("1.0.0", "old")?;
+    fs::create_dir_all(layout.state_dir())?;
+    fs::write(
+        layout.pending_path(),
+        r#"{"version":"2.0.0","from":null,"kind":"full","artifact":"/tmp/nope.zip","sha256":"00","size":0}"#,
+    )?;
+    // Unreachable feed: a check that honoured pending.json answers without it.
+    let status = layout.check(
+        &file_url(&temp.path().join("no-manifest.json")),
+        &file_url(&temp.path().join("no-manifest.json.sig")),
+        &public_hex(),
+        "linux",
+        "x86_64",
+    )?;
+    assert!(status.update_ready());
+    assert_eq!(status.latest, "2.0.0");
+    Ok(())
+}
+
+#[test]
 fn logs_are_bounded_to_64k() -> Result<()> {
     let temp = TempDir::new()?;
     let log = CappedLog::new(temp.path())?;

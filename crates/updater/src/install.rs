@@ -21,6 +21,27 @@ pub struct Pending {
     pub size: u64,
 }
 
+/// Marker file in `<root>/state` the app writes when the user pressed
+/// "Install and restart". The launcher consumes it after applying the update,
+/// so a stale file can never turn into a restart loop.
+pub const RELAUNCH_FLAG: &str = "relaunch-after-update";
+
+/// Result of asking the feed what it offers. `pending` is filled when a newer
+/// version was staged and can be installed, so a manual check is also the
+/// download, not just a version comparison.
+#[derive(Debug, Clone)]
+pub struct UpdateStatus {
+    pub current: String,
+    pub latest: String,
+    pub pending: Option<Pending>,
+}
+
+impl UpdateStatus {
+    pub fn update_ready(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
 pub struct InstallLayout {
     pub root: PathBuf,
 }
@@ -79,14 +100,15 @@ impl InstallLayout {
         CappedLog::new(self.state_dir())
     }
 
-    pub fn stage(
+    /// Download and verify only the signed manifest. This is the cheap half of
+    /// a check: a few kilobytes, no artifact, so Preferences can answer "is
+    /// there anything new" without pulling the whole update.
+    pub fn fetch_manifest(
         &self,
         manifest_url: &str,
         signature_url: &str,
         public_key_hex: &str,
-        os: &str,
-        arch: &str,
-    ) -> Result<Pending> {
+    ) -> Result<Manifest> {
         let log = self.log()?;
         log.write("INFO", &format!("check manifest {manifest_url}"));
         fs::create_dir_all(self.staging_dir())?;
@@ -96,14 +118,88 @@ impl InstallLayout {
         fetch_to_file(signature_url, &sig_path)?;
         let (manifest, _raw) = load_signed(&manifest_path, &sig_path, public_key_hex)?;
         validate(&manifest, OffsetDateTime::now_utc())?;
+        Ok(manifest)
+    }
 
+    /// Compare `current` with a verified manifest and stage the update when
+    /// the manifest is newer.
+    pub fn check(
+        &self,
+        manifest_url: &str,
+        signature_url: &str,
+        public_key_hex: &str,
+        os: &str,
+        arch: &str,
+    ) -> Result<UpdateStatus> {
         let current = self.current_version()?;
+        let log = self.log()?;
         let current_version = semver::Version::parse(&current)?;
+        // A staged update is already the answer. Re-checking must not download
+        // it again, which is what made the old startup path skip whenever
+        // pending.json existed.
+        if let Some(pending) = self.pending()?
+            && semver::Version::parse(&pending.version)
+                .map(|version| version > current_version)
+                .unwrap_or(false)
+        {
+            return Ok(UpdateStatus {
+                current,
+                latest: pending.version.clone(),
+                pending: Some(pending),
+            });
+        }
+        let manifest = self.fetch_manifest(manifest_url, signature_url, public_key_hex)?;
+        let latest_version = semver::Version::parse(&manifest.version)?;
+        if latest_version <= current_version {
+            log.write(
+                "INFO",
+                &format!(
+                    "current {current}, manifest {} (up to date)",
+                    manifest.version
+                ),
+            );
+            return Ok(UpdateStatus {
+                current,
+                latest: manifest.version,
+                pending: None,
+            });
+        }
+        let pending = self.stage_manifest(&manifest, &current, os, arch)?;
+        Ok(UpdateStatus {
+            current,
+            latest: manifest.version,
+            pending: Some(pending),
+        })
+    }
+
+    pub fn stage(
+        &self,
+        manifest_url: &str,
+        signature_url: &str,
+        public_key_hex: &str,
+        os: &str,
+        arch: &str,
+    ) -> Result<Pending> {
+        let manifest = self.fetch_manifest(manifest_url, signature_url, public_key_hex)?;
+        let current = self.current_version()?;
+        self.stage_manifest(&manifest, &current, os, arch)
+    }
+
+    fn stage_manifest(
+        &self,
+        manifest: &Manifest,
+        current: &str,
+        os: &str,
+        arch: &str,
+    ) -> Result<Pending> {
+        let log = self.log()?;
+        fs::create_dir_all(self.staging_dir())?;
+        let current_version = semver::Version::parse(current)?;
         log.write(
             "INFO",
             &format!("current {current}, manifest {}", manifest.version),
         );
-        let selected = select_artifact(&manifest, os, arch, &current_version)?;
+        let selected = select_artifact(manifest, os, arch, &current_version)?;
         log.write(
             "INFO",
             &format!(
@@ -143,7 +239,7 @@ impl InstallLayout {
         }
         fs::rename(&partial, &artifact_path)?;
         let pending = Pending {
-            version: manifest.version,
+            version: manifest.version.clone(),
             from: selected.artifact.from,
             kind: selected.artifact.kind,
             artifact: artifact_path,

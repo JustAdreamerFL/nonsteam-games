@@ -103,3 +103,62 @@ fn windows_launcher_applies_pending_update_only_after_app_exits() {
         "launcher took {elapsed:?}"
     );
 }
+
+#[test]
+fn windows_launcher_restarts_once_after_a_requested_update() {
+    let (temp, root) = setup();
+    let app = build_fixture(
+        temp.path(),
+        "app-count",
+        r#"fn main() {
+    use std::io::Write;
+    let root = std::env::var("NONSTEAM_GAMES_ROOT").unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(format!("{root}\\runs"))
+        .unwrap();
+    writeln!(file, "run").unwrap();
+}"#,
+    );
+    let updater = build_fixture(
+        temp.path(),
+        "updater-marker",
+        r#"fn main() {
+    let root = std::env::var("NONSTEAM_GAMES_ROOT").unwrap();
+    std::fs::write(format!("{root}\\update-applied"), b"update").unwrap();
+}"#,
+    );
+    fs::copy(&app, root.join("versions/1.0.0/app.exe")).unwrap();
+    fs::create_dir_all(root.join("state")).unwrap();
+    fs::write(
+        root.join("state/pending.json"),
+        r#"{"version":"2.0.0","from":null,"kind":"full","artifact":"nope.zip","sha256":"00","size":0}"#,
+    )
+    .unwrap();
+    let relaunch = root.join("state/relaunch-after-update");
+    fs::write(&relaunch, b"1\n").unwrap();
+
+    let status = Command::new(env!("CARGO_BIN_EXE_launcher"))
+        .arg("--root")
+        .arg(&root)
+        .arg("--app")
+        .arg("app.exe")
+        .arg("--updater")
+        .arg(&updater)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut runs = String::new();
+    while Instant::now() < deadline {
+        runs = fs::read_to_string(root.join("runs")).unwrap_or_default();
+        if runs.lines().count() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(runs.lines().count(), 2, "runs: {runs:?}");
+    assert!(!relaunch.exists());
+    assert!(root.join("update-applied").exists());
+}

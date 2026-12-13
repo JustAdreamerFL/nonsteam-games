@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail};
-use nonsteam_updater::{CappedLog, InstallLayout};
+use nonsteam_updater::{CappedLog, InstallLayout, RELAUNCH_FLAG};
 use std::env;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -59,11 +59,19 @@ fn main() -> Result<()> {
     if !status.success() {
         return Ok(());
     }
+    let relaunch_flag = layout.state_dir().join(RELAUNCH_FLAG);
     if layout.pending()?.is_none() {
+        // A request without an update to apply would fire after some later
+        // update, so it is dropped instead of kept around.
+        let _ = std::fs::remove_file(&relaunch_flag);
         return Ok(());
     }
     if let Some(updater) = updater {
         log.write("INFO", "app closed, applying pending update");
+        // Consume the restart request before touching anything: an apply that
+        // fails halfway must not leave a request that surprises the user on
+        // the next ordinary exit.
+        let relaunch = std::fs::remove_file(&relaunch_flag).is_ok();
         let status = Command::new(updater)
             .arg("apply")
             .arg("--root")
@@ -73,7 +81,35 @@ fn main() -> Result<()> {
             .context("start updater")?;
         if !status.success() {
             log.write("ERROR", &format!("updater failed: {status}"));
+            return Ok(());
+        }
+        if relaunch {
+            log.write("INFO", "update applied, starting the new version");
+            if let Err(error) = spawn_self(&args) {
+                log.write("ERROR", &format!("restart failed: {error:#}"));
+            }
         }
     }
+    Ok(())
+}
+
+/// Start a fresh launcher for the version that was just installed. This process
+/// exits right away, so the child is detached from its stdio and, on Windows,
+/// from the process group it would otherwise share with the console.
+fn spawn_self(args: &[String]) -> Result<()> {
+    let exe = env::current_exe().context("locate launcher")?;
+    let mut command = Command::new(exe);
+    command
+        .args(args.iter().skip(1))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        command.creation_flags(DETACHED_PROCESS);
+    }
+    command.spawn().context("start launcher again")?;
     Ok(())
 }

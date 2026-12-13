@@ -350,7 +350,7 @@ fn main() -> glib::ExitCode {
     // run before GtkApplication has opened the display, which crashes GTK in
     // its display settings query.
     let _ = gtk::init();
-    update::check_for_updates();
+    update::check_in_background();
     let app_id = if std::env::var_os("NONSTEAM_DEV").is_some() {
         format!("{APP_ID}.Devel")
     } else {
@@ -463,9 +463,18 @@ fn build_ui(app: &adw::Application) {
     let preferences_action = gio::SimpleAction::new("preferences", None);
     preferences_action.connect_activate({
         let refs = refs.clone();
-        move |_, _| preferences_dialog::open_preferences_dialog(&refs)
+        move |_, _| preferences_dialog::open_preferences_dialog(&refs, false)
     });
     window.add_action(&preferences_action);
+
+    // Same sheet as Preferences, only with the check already running, so there
+    // is one place that owns update state instead of a second dialog.
+    let check_updates_action = gio::SimpleAction::new("check-updates", None);
+    check_updates_action.connect_activate({
+        let refs = refs.clone();
+        move |_, _| preferences_dialog::open_preferences_dialog(&refs, true)
+    });
+    window.add_action(&check_updates_action);
 
     let about_action = gio::SimpleAction::new("about", None);
     about_action.connect_activate({
@@ -588,8 +597,9 @@ fn build_ui(app: &adw::Application) {
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_PREFERENCES").is_some() {
         let refs = refs.clone();
+        let check = std::env::var_os("NONSTEAM_TEST_CHECK_UPDATES").is_some();
         glib::timeout_add_seconds_local_once(1, move || {
-            preferences_dialog::open_preferences_dialog(&refs);
+            preferences_dialog::open_preferences_dialog(&refs, check);
         });
     }
 
@@ -610,6 +620,7 @@ fn build_menu() -> gio::Menu {
     let menu = gio::Menu::new();
     let app_section = gio::Menu::new();
     app_section.append(Some(&tr("Preferences")), Some("win.preferences"));
+    app_section.append(Some(&tr("Check for updates")), Some("win.check-updates"));
     app_section.append(Some(&tr("Refresh library")), Some("win.refresh"));
     app_section.append(Some(&tr("Keyboard Shortcuts")), Some("win.shortcuts"));
     menu.append_section(None, &app_section);

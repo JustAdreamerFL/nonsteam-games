@@ -3,7 +3,7 @@ pub mod log;
 pub mod manifest;
 mod platform;
 
-pub use install::{InstallLayout, Pending};
+pub use install::{InstallLayout, Pending, RELAUNCH_FLAG, UpdateStatus};
 pub use log::CappedLog;
 pub use manifest::{
     Artifact, Manifest, SelectedArtifact, default_arch, default_os, load_signed, select_artifact,

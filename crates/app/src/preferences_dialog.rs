@@ -1,16 +1,18 @@
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
+use nonsteam_core::update_prefs::{CheckResult, UpdateSettings};
 use nonsteam_core::{live_artwork, paths, sgdb};
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::live_status::{self, StatusRow};
 use crate::setup_dialog;
+use crate::update;
 use crate::{UiRefs, ui_builder, ui_common};
 
-pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
+pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let builder = ui_builder("preferences");
     let dialog: adw::PreferencesDialog = builder
         .object("preferences_dialog")
@@ -45,6 +47,40 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>) {
         tr("Not configured")
     });
     setup.set_label(&if has_key { tr("Change") } else { tr("Set up") });
+
+    let updates_group: adw::PreferencesGroup =
+        builder.object("updates_group").expect("updates group");
+    let version_row: adw::ActionRow = builder.object("version_row").expect("version row");
+    let auto_row: adw::SwitchRow = builder.object("auto_update_row").expect("auto row");
+    let update_row: adw::ActionRow = builder.object("update_row").expect("update row");
+    let update_spinner: adw::Spinner = builder.object("update_spinner").expect("update spinner");
+    let update_button: gtk::Button = builder.object("update_button").expect("update button");
+    let install_button: gtk::Button = builder.object("install_button").expect("install button");
+    let managed_row: adw::ActionRow = builder.object("managed_row").expect("managed row");
+
+    updates_group.set_title(&tr("Updates"));
+    version_row.set_title(&tr("Version"));
+    auto_row.set_title(&tr("Check for updates automatically"));
+    auto_row.set_subtitle(&tr(
+        "Runs once at startup and installs the update when the app closes.",
+    ));
+    update_row.set_title(&tr("Check for updates"));
+    update_button.set_label(&tr("Check now"));
+    install_button.set_label(&tr("Install and restart"));
+    managed_row.set_title(&tr("This build does not update itself"));
+
+    let updates = Rc::new(UpdatesUi {
+        dialog: dialog.clone(),
+        version_row,
+        auto_row,
+        update_row,
+        spinner: update_spinner,
+        update_button,
+        install_button,
+        managed_row,
+        availability: update::availability(),
+    });
+    bind_updates(&updates, refs, check_now);
 
     live_group.set_title(&tr("Live artwork"));
     live_group.set_description(Some(&tr(
@@ -219,4 +255,160 @@ fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow) {
         status.set_state(state);
         live_status::apply_banner(&banner, state);
     });
+}
+
+/// The Updates group and what this build is allowed to do with it.
+struct UpdatesUi {
+    dialog: adw::PreferencesDialog,
+    version_row: adw::ActionRow,
+    auto_row: adw::SwitchRow,
+    update_row: adw::ActionRow,
+    spinner: adw::Spinner,
+    update_button: gtk::Button,
+    install_button: gtk::Button,
+    managed_row: adw::ActionRow,
+    availability: update::Availability,
+}
+
+fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
+    match ui.availability.clone() {
+        update::Availability::Ready { root, .. } => {
+            ui.version_row
+                .set_subtitle(&update::current_version(Some(&root)));
+            let settings = UpdateSettings::load();
+            // The switch is filled before its handler is attached, so writing
+            // the stored value back does not look like a user action.
+            ui.auto_row.set_active(settings.auto);
+            ui.auto_row.connect_active_notify({
+                let refs = refs.clone();
+                move |row| {
+                    if let Err(error) = update::set_auto(row.is_active()) {
+                        ui_common::toast(&refs.toast, &error.to_string());
+                    }
+                }
+            });
+            ui.update_button.connect_clicked({
+                let ui = ui.clone();
+                move |_| start_check(&ui)
+            });
+            ui.install_button.connect_clicked({
+                let root = root.clone();
+                let refs = refs.clone();
+                move |_| {
+                    // The running binary cannot replace its own files, so this
+                    // quits and lets the launcher apply and restart. The flag
+                    // is written first: if it fails there is nothing to do
+                    // after the quit.
+                    if let Err(error) = update::request_install_and_restart(&root) {
+                        ui_common::toast(&refs.toast, &error.to_string());
+                        return;
+                    }
+                    if let Some(app) = refs.window.application() {
+                        app.quit();
+                    }
+                }
+            });
+            render_updates(ui);
+            if check_now {
+                let ui = ui.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(150),
+                    move || ui.update_button.emit_clicked(),
+                );
+            }
+        }
+        update::Availability::Unsupported(reason) => {
+            ui.version_row.set_subtitle(env!("CARGO_PKG_VERSION"));
+            ui.auto_row.set_visible(false);
+            ui.update_row.set_visible(false);
+            ui.managed_row.set_visible(true);
+            ui.managed_row.set_subtitle(&unsupported_text(reason));
+        }
+    }
+    ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
+}
+
+/// Run the check on a worker thread. The result is stored by the updater and
+/// read back here, so the row and the file can never disagree.
+fn start_check(ui: &Rc<UpdatesUi>) {
+    ui.spinner.set_visible(true);
+    ui.update_button.set_sensitive(false);
+    ui.install_button.set_sensitive(false);
+    ui.update_row.set_subtitle(&tr("Checking for updates…"));
+    ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
+    let done = ui.clone();
+    ui_common::run_async(update::check_now, move |report| {
+        done.spinner.set_visible(false);
+        done.update_button.set_sensitive(true);
+        done.install_button.set_sensitive(true);
+        // The version the updater read from current.txt, not the one this
+        // binary was built with.
+        done.version_row.set_subtitle(&report.current);
+        render_updates(&done);
+        ui_common::fit_dialog_to_content_later(done.dialog.upcast_ref());
+    });
+}
+
+fn render_updates(ui: &Rc<UpdatesUi>) {
+    let settings = UpdateSettings::load();
+    let pending = match &ui.availability {
+        update::Availability::Ready { root, .. } => update::pending_version(root),
+        _ => None,
+    };
+    // One action per row: while an update waits, the check button gives way to
+    // the install button instead of sitting next to it.
+    ui.update_button.set_visible(pending.is_none());
+    ui.install_button.set_visible(pending.is_some());
+    if let Some(version) = pending {
+        ui.update_row.set_subtitle(&tr_args(
+            "Version {version} is available. It installs when the app closes.",
+            &[("version", &version)],
+        ));
+        return;
+    }
+    let base = match settings.last_result {
+        Some(CheckResult::UpToDate) => match settings.offered_version.as_deref() {
+            Some(version) => tr_args(
+                "Up to date with version {version}.",
+                &[("version", version)],
+            ),
+            None => tr("Up to date."),
+        },
+        Some(CheckResult::Available) => match settings.offered_version.as_deref() {
+            Some(version) => tr_args("Version {version} is available.", &[("version", version)]),
+            None => tr("An update is available."),
+        },
+        Some(CheckResult::Failed) => settings
+            .message
+            .clone()
+            .unwrap_or_else(|| tr("The last check failed.")),
+        None => tr("Not checked yet."),
+    };
+    let subtitle = match settings.checked_at.and_then(checked_at_label) {
+        Some(time) => format!("{base} ({time})"),
+        None => base,
+    };
+    ui.update_row.set_subtitle(&subtitle);
+}
+
+fn checked_at_label(unix: i64) -> Option<String> {
+    let date = gtk::glib::DateTime::from_unix_local(unix).ok()?;
+    Some(date.format("%d.%m. %H:%M").ok()?.to_string())
+}
+
+fn unsupported_text(reason: update::Unsupported) -> String {
+    match reason {
+        update::Unsupported::Flatpak => {
+            tr("Updates are managed by Flatpak. Use your software center or flatpak update.")
+        }
+        update::Unsupported::PackageManager => {
+            tr("This copy was installed by your package manager. Update it there.")
+        }
+        update::Unsupported::Portable => {
+            tr("Portable builds stay on the version you unpacked. Download a new ZIP to update.")
+        }
+        update::Unsupported::MissingConfig => {
+            tr("The update feed is missing from this installation. Reinstalling restores updates.")
+        }
+    }
 }
