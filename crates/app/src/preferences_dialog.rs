@@ -48,8 +48,9 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     });
     setup.set_label(&if has_key { tr("Change") } else { tr("Set up") });
 
-    let updates_group: adw::PreferencesGroup =
-        builder.object("updates_group").expect("updates group");
+    let updates_expander: adw::ExpanderRow = builder
+        .object("updates_expander")
+        .expect("updates expander");
     let version_row: adw::ActionRow = builder.object("version_row").expect("version row");
     let auto_row: adw::SwitchRow = builder.object("auto_update_row").expect("auto row");
     let update_row: adw::ActionRow = builder.object("update_row").expect("update row");
@@ -58,7 +59,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let install_button: gtk::Button = builder.object("install_button").expect("install button");
     let managed_row: adw::ActionRow = builder.object("managed_row").expect("managed row");
 
-    updates_group.set_title(&tr("Updates"));
+    updates_expander.set_title(&tr("Updates"));
     version_row.set_title(&tr("Version"));
     auto_row.set_title(&tr("Check for updates automatically"));
     auto_row.set_subtitle(&tr(
@@ -69,8 +70,16 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     install_button.set_label(&tr("Install and restart"));
     managed_row.set_title(&tr("This build does not update itself"));
 
+    // The whole section is one expander, so an open/close changes the sheet
+    // height and has to be followed like the live artwork one.
+    updates_expander.connect_expanded_notify({
+        let dialog = dialog.clone();
+        move |_| ui_common::fit_dialog_to_content_later(dialog.upcast_ref())
+    });
+
     let updates = Rc::new(UpdatesUi {
         dialog: dialog.clone(),
+        expander: updates_expander,
         version_row,
         auto_row,
         update_row,
@@ -260,6 +269,7 @@ fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow) {
 /// The Updates group and what this build is allowed to do with it.
 struct UpdatesUi {
     dialog: adw::PreferencesDialog,
+    expander: adw::ExpanderRow,
     version_row: adw::ActionRow,
     auto_row: adw::SwitchRow,
     update_row: adw::ActionRow,
@@ -318,9 +328,7 @@ fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
             }
         }
         update::Availability::Unsupported(reason) => {
-            ui.version_row.set_subtitle(env!("CARGO_PKG_VERSION"));
-            ui.auto_row.set_visible(false);
-            ui.update_row.set_visible(false);
+            ui.expander.set_visible(false);
             ui.managed_row.set_visible(true);
             ui.managed_row.set_subtitle(&unsupported_text(reason));
         }
@@ -334,7 +342,11 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     ui.spinner.set_visible(true);
     ui.update_button.set_sensitive(false);
     ui.install_button.set_sensitive(false);
-    ui.update_row.set_subtitle(&tr("Checking for updates…"));
+    // A collapsed expander would hide the spinner and the answer, so a check
+    // always opens the section first.
+    ui.expander.set_expanded(true);
+    ui.expander.set_subtitle(&tr("Checking for updates…"));
+    ui.update_row.set_subtitle("");
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
     let done = ui.clone();
     ui_common::run_async(update::check_now, move |report| {
@@ -356,14 +368,20 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
         _ => None,
     };
     // One action per row: while an update waits, the check button gives way to
-    // the install button instead of sitting next to it.
+    // the install button instead of sitting next to it. The expander carries
+    // the same sentence while it is collapsed and opens itself so the button
+    // is reachable without a second click.
     ui.update_button.set_visible(pending.is_none());
     ui.install_button.set_visible(pending.is_some());
     if let Some(version) = pending {
-        ui.update_row.set_subtitle(&tr_args(
+        // The expander carries the state, so the row inside only says what the
+        // button does. Writing the same sentence in both places reads as a bug.
+        ui.expander.set_subtitle(&tr_args(
             "Version {version} is available. It installs when the app closes.",
             &[("version", &version)],
         ));
+        ui.update_row.set_subtitle(&tr("Ready to install."));
+        ui.expander.set_expanded(true);
         return;
     }
     let base = match settings.last_result {
@@ -388,7 +406,8 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
         Some(time) => format!("{base} ({time})"),
         None => base,
     };
-    ui.update_row.set_subtitle(&subtitle);
+    ui.expander.set_subtitle(&subtitle);
+    ui.update_row.set_subtitle("");
 }
 
 fn checked_at_label(unix: i64) -> Option<String> {
