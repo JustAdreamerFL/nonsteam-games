@@ -9,6 +9,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <object class="GtkButton" id="card">
     <style>
       <class name="card"/>
+      <class name="art-card"/>
     </style>
     <property name="width-request">220</property>
     <property name="height-request">330</property>
@@ -22,6 +23,48 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           <object class="GtkBox" id="art_slot">
             <property name="halign">0</property>
             <property name="valign">0</property>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="GtkOverlay" id="hover_layer">
+            <property name="can-target">false</property>
+            <child>
+              <object class="GtkBox" id="scrim">
+                <property name="halign">0</property>
+                <property name="valign">0</property>
+                <style>
+                  <class name="card-scrim"/>
+                </style>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="GtkBox" id="hint">
+                <property name="halign">3</property>
+                <property name="valign">3</property>
+                <property name="spacing">8</property>
+                <style>
+                  <class name="card-hint"/>
+                </style>
+                <child>
+                  <object class="GtkImage" id="hint_icon">
+                    <property name="icon-name">document-edit-symbolic</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="hint_label">
+                    <property name="label">Edit</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="GtkBox" id="edge">
+            <property name="can-target">false</property>
+            <style>
+              <class name="card-edge"/>
+            </style>
           </object>
         </child>
         <child type="overlay">

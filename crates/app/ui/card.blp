@@ -2,7 +2,7 @@ using Gtk 4.0;
 using Adw 1;
 
 Gtk.Button card {
-  styles ["card"]
+  styles ["card", "art-card"]
   width-request: 220;
   height-request: 330;
   valign: start;
@@ -14,6 +14,39 @@ Gtk.Button card {
     Gtk.Box art_slot {
       halign: fill;
       valign: fill;
+    }
+
+    [overlay]
+    Gtk.Overlay hover_layer {
+      can-target: false;
+
+      Gtk.Box scrim {
+        halign: fill;
+        valign: fill;
+        styles ["card-scrim"]
+      }
+
+      [overlay]
+      Gtk.Box hint {
+        halign: center;
+        valign: center;
+        spacing: 8;
+        styles ["card-hint"]
+
+        Gtk.Image hint_icon {
+          icon-name: "document-edit-symbolic";
+        }
+
+        Gtk.Label hint_label {
+          label: "Edit";
+        }
+      }
+    }
+
+    [overlay]
+    Gtk.Box edge {
+      can-target: false;
+      styles ["card-edge"]
     }
 
     [overlay]

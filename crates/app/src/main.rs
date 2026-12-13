@@ -135,10 +135,9 @@ fn is_close_chord(key: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
         && !state.contains(gtk::gdk::ModifierType::ALT_MASK)
 }
 
-const HOVER_OPACITY: f64 = 0.86;
-const HOVER_ANIMATION_MS: u32 = 140;
+const HOVER_ANIMATION_MS: u32 = 150;
 
-/// Fade a card artwork to `to` from wherever it is now, so leaving mid-fade
+/// Fade a card layer to `to` from wherever it is now, so leaving mid-fade
 /// continues from the current frame instead of jumping back to full opacity.
 fn animate_card_opacity(widget: &gtk::Widget, to: f64) {
     HOVER_ANIMATIONS.with(|slot| {
@@ -843,6 +842,34 @@ pub(crate) fn install_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(
         r#"
+        .art-card {
+            /* The library card is a button, and Adwaita buttons carry padding,
+               which left a 10px side and 5px top frame of card background
+               around the artwork. The hover veil and the caption are meant to
+               sit on the card edge, so the picture owns the whole rectangle. */
+            padding: 0;
+        }
+        .card-scrim {
+            background-color: alpha(black, 0.45);
+            border-radius: 12px;
+        }
+        /* The hint keeps the card's own shape readable while the veil is on:
+           a translucent pill instead of a solid button, because the whole card
+           is the target this pill advertises. */
+        .card-hint {
+            padding: 7px 14px;
+            border-radius: 999px;
+            background-color: alpha(white, 0.16);
+            box-shadow: inset 0 0 0 1px alpha(white, 0.38);
+            color: white;
+        }
+        .card-hint label {
+            font-weight: 600;
+        }
+        .card-edge {
+            border-radius: 12px;
+            box-shadow: inset 0 0 0 1px alpha(white, 0.10);
+        }
         .card-caption {
             background-image: linear-gradient(to top, alpha(black, 0.92), alpha(black, 0.62) 55%, alpha(black, 0.0));
             border-radius: 0 0 12px 12px;
@@ -894,7 +921,6 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         .as_ref()
         .or(game.wide.as_ref())
         .filter(|path| path.is_file());
-    let mut tilt_widget: Option<crate::tilt_picture::TiltPicture> = None;
     if let Some(path) = source {
         let tilt = crate::tilt_picture::TiltPicture::new();
         tilt.set_size_request(220, 330);
@@ -904,7 +930,6 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
             tilt.set_texture(Some(&texture));
         }
         art_slot.append(&tilt);
-        tilt_widget = Some(tilt);
     } else {
         let placeholder = gtk::Box::new(gtk::Orientation::Vertical, 8);
         placeholder.set_valign(gtk::Align::Center);
@@ -922,20 +947,27 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         art_slot.append(&placeholder);
     }
 
-    if let Some(tilt) = tilt_widget {
-        // Hover is opacity only: the card keeps its exact 220x330 bounds, so it
-        // can never spill into a neighbour or clip the portrait corners.
-        let motion = gtk::EventControllerMotion::new();
-        let picture_for_enter = tilt.clone();
-        motion.connect_enter(move |_, _, _| {
-            animate_card_opacity(picture_for_enter.upcast_ref(), HOVER_OPACITY);
-        });
-        let picture_for_leave = tilt.clone();
-        motion.connect_leave(move |_| {
-            animate_card_opacity(picture_for_leave.upcast_ref(), 1.0);
-        });
-        card.add_controller(motion);
-    }
+    // Objects the card builds once and then only fades. The hint is the whole
+    // affordance: the card opens the edit sheet, so the veil says so before the
+    // click instead of dimming the artwork and leaving the meaning to chance.
+    let hover_layer: gtk::Overlay = builder.object("hover_layer").expect("card hover layer");
+    let hint_label: gtk::Label = builder.object("hint_label").expect("card hint");
+    hint_label.set_label(&tr("Edit"));
+    hover_layer.set_opacity(0.0);
+
+    // The veil covers the whole 220x330 card, artwork and frame together, so
+    // the hovered rectangle reacts as one piece. It is clipped by the card, so
+    // nothing can spill into a neighbour.
+    let motion = gtk::EventControllerMotion::new();
+    let layer_for_enter = hover_layer.clone();
+    motion.connect_enter(move |_, _, _| {
+        animate_card_opacity(layer_for_enter.upcast_ref(), 1.0);
+    });
+    let layer_for_leave = hover_layer.clone();
+    motion.connect_leave(move |_| {
+        animate_card_opacity(layer_for_leave.upcast_ref(), 0.0);
+    });
+    card.add_controller(motion);
 
     let game_for_click = game.clone();
     let refs_for_click = refs.clone();
