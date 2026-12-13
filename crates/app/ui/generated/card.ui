@@ -60,14 +60,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           </object>
         </child>
         <child type="overlay">
-          <object class="GtkBox" id="edge">
-            <property name="can-target">false</property>
-            <style>
-              <class name="card-edge"/>
-            </style>
-          </object>
-        </child>
-        <child type="overlay">
           <object class="GtkBox" id="caption">
             <property name="valign">2</property>
             <property name="can-target">false</property>

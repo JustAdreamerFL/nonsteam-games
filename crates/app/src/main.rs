@@ -843,10 +843,9 @@ pub(crate) fn install_css() {
     provider.load_from_string(
         r#"
         .art-card {
-            /* The library card is a button, and Adwaita buttons carry padding,
-               which left a 10px side and 5px top frame of card background
-               around the artwork. The hover veil and the caption are meant to
-               sit on the card edge, so the picture owns the whole rectangle. */
+            /* The library card is a button and the picture inside it should own
+               the whole 220x330 rectangle. libadwaita already zeroes a card
+               button's padding, this keeps that true for any theme. */
             padding: 0;
         }
         .card-scrim {
@@ -866,9 +865,16 @@ pub(crate) fn install_css() {
         .card-hint label {
             font-weight: 600;
         }
-        .card-edge {
+        /* Adwaita tints a FlowBox child with 4 % of currentColor on hover, and
+           that child carries padding around the card. The picture already
+           fills the card, so the tint showed up as a bright frame 3 to 5 px
+           outside it, which is the unbalanced edge. The veil is the hover
+           effect, so the child stays transparent. */
+        flowbox > flowboxchild,
+        flowbox > flowboxchild:hover,
+        flowbox > flowboxchild:active {
+            background-color: transparent;
             border-radius: 12px;
-            box-shadow: inset 0 0 0 1px alpha(white, 0.10);
         }
         .card-caption {
             background-image: linear-gradient(to top, alpha(black, 0.92), alpha(black, 0.62) 55%, alpha(black, 0.0));
@@ -901,10 +907,12 @@ pub(crate) fn install_css() {
         }
         "#,
     );
+    // libadwaita's stylesheet outranks the application priority, so the
+    // FlowBox child override above has to be installed above it.
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 50,
     );
 }
 
