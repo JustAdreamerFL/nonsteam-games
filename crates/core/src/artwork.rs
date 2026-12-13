@@ -770,6 +770,29 @@ pub fn build_assets(
         }
     }
     let sources = source_urls(&art, choices);
+    // SteamGridDB is the safety net when Steam has nothing usable: a missing
+    // asset, or a hero/portrait that would only be an upscaled header.
+    let hero_derived = art.background.is_empty() && art.hero.is_empty();
+    let portrait_derived = art.portrait.is_empty() && art.screenshots.is_empty();
+    let sgdb_game = if sgdb::has_key() && !art.game_name.trim().is_empty() {
+        sgdb::game_for(&art.game_name, store_appid).map(|game| game.id)
+    } else {
+        None
+    };
+    let mut sgdb_cache: BTreeMap<String, String> = BTreeMap::new();
+    let mut resolved: BTreeMap<String, String> = BTreeMap::new();
+    for spec in ASSET_SPECS.iter() {
+        let url = resolve_source(
+            spec,
+            &sources,
+            choices,
+            hero_derived,
+            portrait_derived,
+            sgdb_game,
+            &mut sgdb_cache,
+        );
+        resolved.insert(spec.key.to_string(), url);
+    }
     let mut results = Vec::new();
     for spec in ASSET_SPECS.iter() {
         if let Some(only) = only
@@ -788,11 +811,11 @@ pub fn build_assets(
                 out_dir,
                 store_appid,
                 choices.get("icon").map(String::as_str),
-                sources.get("wide").map(String::as_str).unwrap_or_default(),
+                resolved.get("wide").map(String::as_str).unwrap_or_default(),
             ));
             continue;
         }
-        let url = sources.get(spec.key).cloned().unwrap_or_default();
+        let url = resolved.get(spec.key).cloned().unwrap_or_default();
         if url.is_empty() {
             if !spec.optional {
                 results.push(AssetResult {
@@ -805,30 +828,57 @@ pub fn build_assets(
             }
             continue;
         }
-        let result = fetch_image(&url).and_then(|image| {
-            let prepared = if let Some((width, height)) = spec.size {
-                cover(&image, width, height)
-            } else if image.width() > 1920 {
-                let height = (image.height() as f64 * 1920.0 / image.width() as f64).round() as u32;
-                image.resize(1920, height.max(1), FilterType::Lanczos3)
-            } else {
-                image
-            };
-            save_png(&prepared, &target)?;
-            remove_alternate_formats(&target)?;
-            Ok(())
-        });
+        let mut source = url;
+        let mut image = match fetch_image(&source) {
+            Ok(image) => image,
+            Err(error) => {
+                results.push(AssetResult {
+                    label: spec.label.to_string(),
+                    source_url: source,
+                    path: None,
+                    error: error.to_string(),
+                    key: spec.key.to_string(),
+                });
+                continue;
+            }
+        };
+        // Steam often only has a 184x69 capsule. When the picture would be
+        // blown up far past its native size, a SteamGridDB asset looks better.
+        if let Some((width, height)) = spec.size
+            && let Some(game_id) = sgdb_game
+            && native_cover_scale(&image, width, height) < 0.75
+        {
+            let alt = sgdb_cached(spec, game_id, true, &mut sgdb_cache);
+            if !alt.is_empty()
+                && alt != source
+                && let Ok(candidate) = fetch_image(&alt)
+                && native_cover_scale(&candidate, width, height)
+                    > native_cover_scale(&image, width, height)
+            {
+                image = candidate;
+                source = alt;
+            }
+        }
+        let prepared = if let Some((width, height)) = spec.size {
+            cover(&image, width, height)
+        } else if image.width() > 1920 {
+            let height = (image.height() as f64 * 1920.0 / image.width() as f64).round() as u32;
+            image.resize(1920, height.max(1), FilterType::Lanczos3)
+        } else {
+            image
+        };
+        let result = save_png(&prepared, &target).and_then(|()| remove_alternate_formats(&target));
         match result {
             Ok(()) => results.push(AssetResult {
                 label: spec.label.to_string(),
-                source_url: url,
+                source_url: source,
                 path: Some(target),
                 error: String::new(),
                 key: spec.key.to_string(),
             }),
             Err(error) => results.push(AssetResult {
                 label: spec.label.to_string(),
-                source_url: url,
+                source_url: source,
                 path: None,
                 error: error.to_string(),
                 key: spec.key.to_string(),
@@ -838,24 +888,161 @@ pub fn build_assets(
     results
 }
 
+#[allow(clippy::too_many_arguments)]
+fn resolve_source(
+    spec: &AssetSpec,
+    sources: &BTreeMap<String, String>,
+    choices: &BTreeMap<String, String>,
+    hero_derived: bool,
+    portrait_derived: bool,
+    sgdb_game: Option<u64>,
+    sgdb_cache: &mut BTreeMap<String, String>,
+) -> String {
+    let url = sources.get(spec.key).cloned().unwrap_or_default();
+    let derived =
+        (spec.key == "hero" && hero_derived) || (spec.key == "portrait" && portrait_derived);
+    let prefer_sgdb = !choices.contains_key(spec.key) && (url.is_empty() || derived);
+    let Some(game_id) = sgdb_game.filter(|_| prefer_sgdb) else {
+        return url;
+    };
+    let found = sgdb_cached(spec, game_id, false, sgdb_cache);
+    if found.is_empty() { url } else { found }
+}
+
+/// How much the picture would have to be enlarged to fill the Steam slot.
+/// Below 1.0 the source is smaller than the target and would be blown up.
+fn native_cover_scale(image: &DynamicImage, width: u32, height: u32) -> f32 {
+    let sx = image.width() as f32 / width as f32;
+    let sy = image.height() as f32 / height as f32;
+    sx.min(sy)
+}
+
+fn sgdb_cached(
+    spec: &AssetSpec,
+    game_id: u64,
+    escalate: bool,
+    cache: &mut BTreeMap<String, String>,
+) -> String {
+    let key = if escalate {
+        format!("{}.alt", spec.key)
+    } else {
+        spec.key.to_string()
+    };
+    if let Some(cached) = cache.get(&key) {
+        return cached.clone();
+    }
+    let found = sgdb_pick(spec, game_id).unwrap_or_default();
+    cache.insert(key, found.clone());
+    found
+}
+
+/// Best SteamGridDB asset for one Steam slot. Ratios have to match the Steam
+/// target, otherwise the picture would be cropped into something unrelated.
+fn sgdb_pick(spec: &AssetSpec, game_id: u64) -> Option<String> {
+    let assets = sgdb::assets(spec.sgdb_kind, game_id).ok()?;
+    let orientation = match spec.key {
+        "wide" => Some("landscape"),
+        "portrait" => Some("portrait"),
+        _ => None,
+    };
+    let candidates = sgdb::best_by_style(&assets, orientation);
+    let mut best: Option<&sgdb::SgdbAsset> = None;
+    for (_, asset) in candidates.iter() {
+        let fits = match spec.size {
+            Some((width, height)) => sgdb::ratio_ok(asset.width, asset.height, width, height),
+            None => true,
+        };
+        if !fits {
+            continue;
+        }
+        let better = best
+            .map(|current| (asset.area(), asset.score) > (current.area(), current.score))
+            .unwrap_or(true);
+        if better {
+            best = Some(asset);
+        }
+    }
+    best.map(|asset| asset.url.clone())
+}
+
 fn font_path() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let candidates = [
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Tahoma Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Supplemental/Verdana.ttf",
+        "/Library/Fonts/Arial Bold.ttf",
+        "/Library/Fonts/Arial Unicode.ttf",
+        "/System/Library/Fonts/Geneva.ttf",
+    ];
     #[cfg(windows)]
     let candidates = [
         r"C:\Windows\Fonts\segoeuib.ttf",
         r"C:\Windows\Fonts\arialbd.ttf",
         r"C:\Windows\Fonts\segoeui.ttf",
     ];
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     let candidates = [
         "/usr/share/fonts/TTF/OpenSans-Bold.ttf",
         "/usr/share/fonts/TTF/VeraBd.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
     ];
-    candidates
+    let direct = candidates
         .iter()
         .map(PathBuf::from)
-        .find(|path| path.is_file())
+        .find(|path| path.is_file() && parses_as_single_font(path));
+    if direct.is_some() {
+        return direct;
+    }
+    // Last resort: any plain TrueType file in the usual font directories. Font
+    // collections are skipped, ab_glyph cannot open them.
+    const FONT_DIRS: [&str; 7] = [
+        "/System/Library/Fonts/Supplemental",
+        "/System/Library/Fonts",
+        "/Library/Fonts",
+        "/usr/share/fonts/TTF",
+        "/usr/share/fonts/truetype",
+        "/usr/share/fonts",
+        "/usr/local/share/fonts",
+    ];
+    let mut plain = Vec::new();
+    let mut bold = Vec::new();
+    for dir in FONT_DIRS {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("ttf") {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_lowercase();
+            if name.contains("bold") {
+                bold.push(path);
+            } else {
+                plain.push(path);
+            }
+        }
+    }
+    bold.extend(plain);
+    bold.into_iter().find(|path| parses_as_single_font(path))
+}
+
+fn parses_as_single_font(path: &Path) -> bool {
+    match fs::read(path) {
+        Ok(bytes) => FontRef::try_from_slice(&bytes).is_ok(),
+        Err(_) => false,
+    }
 }
 
 fn draw_initials(image: &mut RgbaImage, text: &str, color: Rgba<u8>) {
@@ -974,6 +1161,7 @@ pub fn generate_placeholder_art(name: &str, appid: u32, grid: &Path) -> Vec<Stri
             continue;
         }
         let _ = remove_alternate_formats(&target);
+        record_placeholder(grid, &spec.filename(appid), true);
         made.push(format!(
             "{}: generated",
             target.file_name().unwrap_or_default().to_string_lossy()
@@ -985,6 +1173,45 @@ pub fn generate_placeholder_art(name: &str, appid: u32, grid: &Path) -> Vec<Stri
     made
 }
 
+const PLACEHOLDER_MARKER: &str = ".nonsteam-placeholders";
+
+fn marker_path(grid: &Path) -> PathBuf {
+    grid.join(PLACEHOLDER_MARKER)
+}
+
+/// Generated covers look like normal artwork to Steam, so they are listed in a
+/// sidecar file. That lets a later refresh swap them for real art once Steam or
+/// SteamGridDB has something better.
+pub fn read_placeholders(grid: &Path) -> BTreeSet<String> {
+    fs::read_to_string(marker_path(grid))
+        .map(|text| {
+            text.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn record_placeholder(grid: &Path, filename: &str, generated: bool) {
+    let mut current = read_placeholders(grid);
+    let changed = if generated {
+        current.insert(filename.to_string())
+    } else {
+        current.remove(filename)
+    };
+    if !changed {
+        return;
+    }
+    if current.is_empty() {
+        let _ = fs::remove_file(marker_path(grid));
+        return;
+    }
+    let body = current.into_iter().collect::<Vec<_>>().join("\n");
+    let _ = fs::write(marker_path(grid), format!("{body}\n"));
+}
+
 pub fn install_artwork(
     game: &crate::steam::LibraryGame,
     grid: &Path,
@@ -993,9 +1220,13 @@ pub fn install_artwork(
     native: Option<&BTreeMap<String, String>>,
 ) -> InstallOutcome {
     let _ = fs::create_dir_all(grid);
+    let placeholders = read_placeholders(grid);
     let missing: BTreeSet<String> = ASSET_SPECS
         .iter()
-        .filter(|spec| !spec.optional && !grid.join(spec.filename(game.appid)).is_file())
+        .filter(|spec| {
+            let filename = spec.filename(game.appid);
+            !spec.optional && (!grid.join(&filename).is_file() || placeholders.contains(&filename))
+        })
         .map(|spec| spec.key.to_string())
         .collect();
     if missing.is_empty() && !force {
@@ -1023,6 +1254,14 @@ pub fn install_artwork(
     {
         only.insert("logo".to_string());
     }
+    if !force {
+        for spec in ASSET_SPECS.iter() {
+            let filename = spec.filename(game.appid);
+            if only.contains(spec.key) && placeholders.contains(&filename) {
+                let _ = fs::remove_file(grid.join(&filename));
+            }
+        }
+    }
     let results = build_assets(
         &art,
         game.appid,
@@ -1033,6 +1272,17 @@ pub fn install_artwork(
         Some(&native_map),
         force,
     );
+    for result in &results {
+        if result.ok()
+            && let Some(name) = result
+                .path
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .and_then(|name| name.to_str())
+        {
+            record_placeholder(grid, name, false);
+        }
+    }
     InstallOutcome {
         results,
         status: "done".to_string(),
@@ -1219,6 +1469,36 @@ mod tests {
         assert!(sgdb::ratio_ok(920, 430, 920, 430));
         assert!(sgdb::ratio_ok(600, 901, 600, 900));
         assert!(!sgdb::ratio_ok(460, 215, 600, 900));
+    }
+
+    #[test]
+    fn placeholder_covers_carry_initials() {
+        if font_path().is_none() {
+            eprintln!("no usable font installed here, skipping initials assertion");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let made = generate_placeholder_art("Export", 99, dir.path());
+        assert!(
+            made.iter()
+                .any(|line| line.contains("99_hero.png: generated"))
+        );
+        let hero = image::open(dir.path().join("99_hero.png"))
+            .unwrap()
+            .to_rgba8();
+        let first = *hero.get_pixel(0, 0);
+        assert!(
+            hero.pixels().any(|pixel| *pixel != first),
+            "placeholder hero is a flat colour, the initials were not drawn"
+        );
+    }
+
+    #[test]
+    fn cover_scale_flags_small_sources() {
+        let small = DynamicImage::ImageRgba8(RgbaImage::from_pixel(184, 69, Rgba([0, 0, 0, 255])));
+        assert!(native_cover_scale(&small, 600, 900) < 0.75);
+        let big = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1200, 1800, Rgba([0, 0, 0, 255])));
+        assert!(native_cover_scale(&big, 600, 900) >= 0.75);
     }
 
     #[test]

@@ -174,6 +174,57 @@ pub fn game_by_steam(steam_id: u64) -> Option<SgdbGame> {
     })
 }
 
+/// Normalised key for comparing game names across Steam and SteamGridDB.
+pub fn name_key(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+pub fn same_game_name(candidate: &str, requested: &str) -> bool {
+    let left = name_key(candidate);
+    let right = name_key(requested);
+    !left.is_empty() && !right.is_empty() && (left.contains(&right) || right.contains(&left))
+}
+
+pub fn best_named_match(name: &str, matches: Vec<SgdbGame>) -> Option<SgdbGame> {
+    let wanted = name_key(name);
+    if wanted.is_empty() {
+        return matches.into_iter().next();
+    }
+    if let Some(exact) = matches.iter().find(|game| name_key(&game.name) == wanted) {
+        return Some(exact.clone());
+    }
+    matches
+        .into_iter()
+        .filter(|game| name_key(&game.name).contains(&wanted))
+        .max_by_key(|game| name_key(&game.name).len())
+}
+
+/// Resolve the SteamGridDB game for a shortcut. The Steam mapping wins when the
+/// names line up, otherwise the closest autocomplete hit is used so that a
+/// renamed shortcut still finds its art.
+pub fn game_for(name: &str, store_appid: Option<u64>) -> Option<SgdbGame> {
+    if !has_key() {
+        return None;
+    }
+    if let Some(steam_id) = store_appid
+        && let Some(game) = game_by_steam(steam_id)
+    {
+        if name.trim().is_empty() || same_game_name(&game.name, name) {
+            return Some(game);
+        }
+        if let Ok(matches) = autocomplete(name) {
+            return best_named_match(name, matches).or(Some(game));
+        }
+        return Some(game);
+    }
+    let matches = autocomplete(name).ok()?;
+    best_named_match(name, matches)
+}
+
 pub fn assets(kind: &str, game_id: u64) -> Result<Vec<SgdbAsset>> {
     let dimensions = match kind {
         "grids" => "920x430,600x900,460x215,660x930,342x482,512x512,1024x1024",
