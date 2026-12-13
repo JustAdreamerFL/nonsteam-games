@@ -375,9 +375,13 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
             "Version {version} is available",
             &[("version", &version)],
         ));
-        ui.update_row.set_subtitle(&tr("Ready to install."));
+        // The row is named after what it can do right now, so a ready update
+        // never sits behind a row that still offers to check.
+        ui.update_row.set_title(&tr("Install update"));
+        ui.update_row.set_subtitle("");
         return;
     }
+    ui.update_row.set_title(&tr("Check for updates"));
     ui.update_row.set_subtitle("");
     let state = match settings.last_result {
         Some(CheckResult::UpToDate) => tr("Current version"),

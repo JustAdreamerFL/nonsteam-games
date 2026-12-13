@@ -55,7 +55,7 @@ msgstr ""
 msgid "Alternate"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:386
+#: crates/app/src/preferences_dialog.rs:390
 msgid "An update is available"
 msgstr ""
 
@@ -123,7 +123,7 @@ msgstr ""
 msgid "Change…"
 msgstr ""
 
-#: crates/app/src/main.rs:622 crates/app/src/preferences_dialog.rs:66
+#: crates/app/src/main.rs:622 crates/app/src/preferences_dialog.rs:66 crates/app/src/preferences_dialog.rs:384
 msgid "Check for updates"
 msgstr ""
 
@@ -179,7 +179,7 @@ msgstr ""
 msgid "Create Shortcut"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:383
+#: crates/app/src/preferences_dialog.rs:387
 msgid "Current version"
 msgstr ""
 
@@ -211,7 +211,7 @@ msgstr ""
 msgid "Drop the game .exe here"
 msgstr ""
 
-#: crates/app/src/main.rs:957
+#: crates/app/src/main.rs:963
 msgid "Edit"
 msgstr ""
 
@@ -273,6 +273,10 @@ msgstr ""
 
 #: crates/app/src/add_dialog.rs:771
 msgid "Install failed: {error}"
+msgstr ""
+
+#: crates/app/src/preferences_dialog.rs:380
+msgid "Install update"
 msgstr ""
 
 #: crates/app/src/preferences_dialog.rs:65
@@ -419,7 +423,7 @@ msgstr ""
 msgid "Not an official API"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:392
+#: crates/app/src/preferences_dialog.rs:396
 msgid "Not checked yet"
 msgstr ""
 
@@ -431,15 +435,15 @@ msgstr ""
 msgid "Official"
 msgstr ""
 
-#: crates/app/src/main.rs:1042
+#: crates/app/src/main.rs:1048
 msgid "Official artwork refreshed"
 msgstr ""
 
-#: crates/app/src/main.rs:1038
+#: crates/app/src/main.rs:1044
 msgid "Official artwork refreshed live"
 msgstr ""
 
-#: crates/app/src/main.rs:1040
+#: crates/app/src/main.rs:1046
 msgid "Official artwork refreshed. Live apply failed; restart Steam."
 msgstr ""
 
@@ -467,7 +471,7 @@ msgstr ""
 msgid "Pick the game that matches your executable."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:406
+#: crates/app/src/preferences_dialog.rs:410
 msgid "Portable builds stay on the version you unpacked. Download a new ZIP to update."
 msgstr ""
 
@@ -491,15 +495,11 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:378
-msgid "Ready to install."
-msgstr ""
-
 #: crates/app/src/main.rs:623 crates/app/src/main.rs:789
 msgid "Refresh library"
 msgstr ""
 
-#: crates/app/src/main.rs:1010
+#: crates/app/src/main.rs:1016
 msgid "Refreshing official Steam artwork for {name} …"
 msgstr ""
 
@@ -695,11 +695,11 @@ msgstr ""
 msgid "The game name cannot be empty."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:391
+#: crates/app/src/preferences_dialog.rs:395
 msgid "The last check failed"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:409
+#: crates/app/src/preferences_dialog.rs:413
 msgid "The update feed is missing from this installation. Reinstalling restores updates."
 msgstr ""
 
@@ -711,7 +711,7 @@ msgstr ""
 msgid "This build does not update itself"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:403
+#: crates/app/src/preferences_dialog.rs:407
 msgid "This copy was installed by your package manager. Update it there."
 msgstr ""
 
@@ -727,7 +727,7 @@ msgstr ""
 msgid "Updates"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:400
+#: crates/app/src/preferences_dialog.rs:404
 msgid "Updates are managed by Flatpak. Use your software center or flatpak update."
 msgstr ""
 
@@ -751,7 +751,7 @@ msgstr ""
 msgid "Version {version}"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:374 crates/app/src/preferences_dialog.rs:385
+#: crates/app/src/preferences_dialog.rs:374 crates/app/src/preferences_dialog.rs:389
 msgid "Version {version} is available"
 msgstr ""
 
@@ -787,7 +787,7 @@ msgstr ""
 msgid "Zoom out"
 msgstr ""
 
-#: crates/app/src/main.rs:1049
+#: crates/app/src/main.rs:1055
 msgid "applied live"
 msgstr ""
 
@@ -799,6 +799,6 @@ msgstr ""
 msgid "nonsteam games will ask Steam to open its internal CEF debugging port so artwork changes can apply without a restart.\n\nWhile it is on, any program running as your user can control Steam, change settings, or show fake dialogs. Enable it only on a computer you trust, and leave it off on shared PCs and Steam Decks.\n\nSteam must be restarted after this change."
 msgstr ""
 
-#: crates/app/src/main.rs:1053
+#: crates/app/src/main.rs:1059
 msgid "restart Steam to apply"
 msgstr ""
