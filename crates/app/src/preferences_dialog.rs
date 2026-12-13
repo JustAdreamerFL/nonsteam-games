@@ -340,6 +340,8 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     ui.spinner.set_visible(true);
     ui.update_button.set_sensitive(false);
     ui.install_button.set_sensitive(false);
+    // The spinner lives inside the expander, so a check has to open it.
+    ui.expander.set_expanded(true);
     ui.expander.set_subtitle(&tr("Checking for updates…"));
     ui.update_row.set_subtitle("");
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
@@ -379,6 +381,8 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
         // never sits behind a row that still offers to check.
         ui.update_row.set_title(&tr("Install update"));
         ui.update_row.set_subtitle("");
+        // The button is what the user has to reach, so the row opens itself.
+        ui.expander.set_expanded(true);
         return;
     }
     ui.update_row.set_title(&tr("Check for updates"));

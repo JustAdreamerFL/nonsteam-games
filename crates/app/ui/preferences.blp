@@ -32,27 +32,27 @@ Adw.PreferencesDialog preferences_dialog {
           title: "Check for updates automatically";
           subtitle: "Installs when the app closes.";
         }
-      }
 
-      Adw.ActionRow update_row {
-        title: "Check for updates";
+        Adw.ActionRow update_row {
+          title: "Check for updates";
 
-        [suffix]
-        Adw.Spinner update_spinner {
-          visible: false;
-          valign: center;
-        }
+          [suffix]
+          Adw.Spinner update_spinner {
+            visible: false;
+            valign: center;
+          }
 
-        Gtk.Button update_button {
-          label: "Check now";
-          valign: center;
-        }
+          Gtk.Button update_button {
+            label: "Check now";
+            valign: center;
+          }
 
-        Gtk.Button install_button {
-          label: "Install and restart";
-          valign: center;
-          visible: false;
-          styles ["suggested-action"]
+          Gtk.Button install_button {
+            label: "Install and restart";
+            valign: center;
+            visible: false;
+            styles ["suggested-action"]
+          }
         }
       }
 

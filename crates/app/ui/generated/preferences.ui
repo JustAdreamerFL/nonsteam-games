@@ -41,31 +41,31 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <property name="subtitle">Installs when the app closes.</property>
                   </object>
                 </child>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow" id="update_row">
-                <property name="title">Check for updates</property>
-                <child type="suffix">
-                  <object class="AdwSpinner" id="update_spinner">
-                    <property name="visible">false</property>
-                    <property name="valign">3</property>
-                  </object>
-                </child>
                 <child>
-                  <object class="GtkButton" id="update_button">
-                    <property name="label">Check now</property>
-                    <property name="valign">3</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkButton" id="install_button">
-                    <property name="label">Install and restart</property>
-                    <property name="valign">3</property>
-                    <property name="visible">false</property>
-                    <style>
-                      <class name="suggested-action"/>
-                    </style>
+                  <object class="AdwActionRow" id="update_row">
+                    <property name="title">Check for updates</property>
+                    <child type="suffix">
+                      <object class="AdwSpinner" id="update_spinner">
+                        <property name="visible">false</property>
+                        <property name="valign">3</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="update_button">
+                        <property name="label">Check now</property>
+                        <property name="valign">3</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="install_button">
+                        <property name="label">Install and restart</property>
+                        <property name="valign">3</property>
+                        <property name="visible">false</property>
+                        <style>
+                          <class name="suggested-action"/>
+                        </style>
+                      </object>
+                    </child>
                   </object>
                 </child>
               </object>
