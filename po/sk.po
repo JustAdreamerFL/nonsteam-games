@@ -260,6 +260,14 @@ msgstr "Získať API kľúč manuálne"
 msgid "Hero banner"
 msgstr "Hero banner"
 
+#: crates/app/src/add_dialog.rs:601
+msgid "No Steam match. Generated artwork will be used."
+msgstr "Zhoda na Steame sa nenašla. Použije sa vygenerovaný obrázok."
+
+#: crates/app/src/add_dialog.rs:706
+msgid "Install failed"
+msgstr "Inštalácia zlyhala"
+
 #: crates/app/src/add_dialog.rs:734
 msgid "Install failed: {error}"
 msgstr "Inštalácia zlyhala: {error}"
@@ -821,11 +829,6 @@ msgstr "reštartujte Steam, aby sa použili"
 #~ msgid "Adds non-Steam games to Steam, with artwork."
 #~ msgstr "Pridáva ne-Steam hry do Steamu s artworkom."
 
-#~ msgid "Install failed"
-#~ msgstr "Inštalácia zlyhala"
-
-#~ msgid "No Steam match. Generated artwork will be used."
-#~ msgstr "Zhoda na Steame sa nenašla. Použije sa vygenerovaný obrázok."
 
 #~ msgid " · "
 #~ msgstr " · "
