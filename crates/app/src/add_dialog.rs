@@ -298,12 +298,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     });
 
-    search_button.connect_clicked({
+    let open_search_page: Rc<dyn Fn()> = {
         let navigation = navigation.clone();
         let dialog = dialog.clone();
         let name_row = name_row.clone();
         let display_match = display_match.clone();
-        move |_| {
+        Rc::new(move || {
+            if navigation.visible_page_tag().as_deref() == Some("add-search") {
+                return;
+            }
             let query = name_row.text().trim().to_string();
             let navigation_for_pick = navigation.clone();
             let display_match = display_match.clone();
@@ -315,7 +318,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let page = add_search::build_search_page(&dialog, &query, on_pick);
             dialog.set_title(&tr("Search Steam"));
             navigation.push(&page);
-        }
+        })
+    };
+    search_button.connect_clicked({
+        let open_search_page = open_search_page.clone();
+        move |_| open_search_page()
     });
 
     change_match.connect_clicked({
@@ -354,7 +361,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let appid_row = appid_row.clone();
         let name_row = name_row.clone();
         let match_group = match_group.clone();
-        let match_row = match_row.clone();
         let display_match = display_match.clone();
         let dialog = dialog.clone();
         Rc::new(move || {
@@ -368,11 +374,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 return;
             }
             match_group.set_visible(true);
-            // Same loading state as the automatic search: blank subtitle and
-            // no description until the lookup lands, not a status text that
-            // is swapped out again a moment later.
-            match_row.set_subtitle("");
-            match_group.set_description(None);
+            // The previous result stays on screen while the lookup runs and
+            // is replaced in one synchronous change when it lands; clearing
+            // it here only shrank the sheet by the subtitle and description
+            // lines and grew it back a moment later.
             // The group can appear here before any automatic suggestion ran,
             // so the sheet follows it the same way the search paths do.
             ui_common::fit_dialog_to_content_later(&dialog);
@@ -414,6 +419,23 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         move |_| apply_appid()
     });
 
+    // Enter in the app ID field applies it, like the Use button. The apply
+    // signal does not fire on Enter in this build (same as the name field
+    // below), so Return is caught in the capture phase on the row; the
+    // apply button click still arrives through the signal above.
+    let appid_keys = gtk::EventControllerKey::new();
+    appid_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let apply_appid_for_keys = apply_appid.clone();
+    appid_keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gdk::Key::Return || key == gdk::Key::KP_Enter {
+            apply_appid_for_keys();
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    appid_row.add_controller(appid_keys.clone());
+
     appid_row.connect_changed({
         let state = state.clone();
         let match_group = match_group.clone();
@@ -440,10 +462,25 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     });
 
-    name_row.connect_apply({
-        let search_button = search_button.clone();
-        move |_| search_button.emit_clicked()
+    // Enter in the name field opens the Steam search with the typed text,
+    // like the Search Steam button. AdwEntryRow's apply signal does not fire
+    // on Enter in this build (verified in the Flatpak rig: the handler is
+    // never called), so the Return key is caught in the capture phase on the
+    // row instead, before the entry below it can consume it. Capture also
+    // guarantees the apply signal cannot fire second and push twice; the
+    // guard in open_search_page covers any other double path.
+    let name_keys = gtk::EventControllerKey::new();
+    name_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let open_search_page_for_keys = open_search_page.clone();
+    name_keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gdk::Key::Return || key == gdk::Key::KP_Enter {
+            open_search_page_for_keys();
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
     });
+    name_row.add_controller(name_keys.clone());
 
     // A finished add with Add another on returns here. Clear the previous game
     // so the next one starts from an empty form instead of looking unfinished.
