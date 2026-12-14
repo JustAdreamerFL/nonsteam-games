@@ -424,30 +424,26 @@ fn for_each_scroller(dialog: &adw::Dialog, mut visit: impl FnMut(&gtk::ScrolledW
     }
 }
 
-/// Whether libadwaita is animating an expander reveal inside this dialog
-/// right now. Height settles check this because animating
-/// the sheet on top of a reveal fights it: two animations, two curves, and
-/// the sheet ends up chasing the content in steps (worst on fractional
-/// scales, where every retarget rounds differently). While a revealer is
-/// mid flight the sheet is pinned instantly frame by frame instead, so it
-/// tracks the reveal exactly; the animated path is for everything else,
-/// notably navigation page transitions, which have no revealer of their own.
-fn expander_revealer_animating(dialog: &adw::Dialog) -> bool {
-    let Some(child) = dialog.child() else {
-        return false;
-    };
-    let mut animating = false;
+/// The expander revealer mid animation inside this dialog, if any. A
+/// revealer counts as animating while its target state disagrees with its
+/// settled state, which is exactly the animation's duration. Only revealers
+/// belonging to an `AdwExpanderRow` count: dialogs also carry header and
+/// footer revealers whose short presentation fades are not height changes
+/// anyone should chase.
+fn animating_expander_revealer(dialog: &adw::Dialog) -> Option<gtk::Revealer> {
+    let child = dialog.child()?;
     let mut stack = vec![child];
     while let Some(widget) = stack.pop() {
-        if !animating && let Ok(revealer) = widget.clone().downcast::<gtk::Revealer>() {
-            // While a reveal is playing, reveal-child already holds the
-            // target state but child-revealed only flips at the end, so
-            // the two disagree exactly for the animation's duration and
-            // agree at rest in both states.
+        if let Ok(revealer) = widget.clone().downcast::<gtk::Revealer>() {
             let target = revealer.property::<bool>("reveal-child");
             let settled = revealer.property::<bool>("child-revealed");
-            if target != settled {
-                animating = true;
+            if target != settled
+                && let Some(revealer_child) = revealer.child()
+                && revealer_child
+                    .ancestor(adw::ExpanderRow::static_type())
+                    .is_some()
+            {
+                return Some(revealer);
             }
         }
         let mut current = widget.first_child();
@@ -456,7 +452,70 @@ fn expander_revealer_animating(dialog: &adw::Dialog) -> bool {
             current = node.next_sibling();
         }
     }
-    animating
+    None
+}
+
+fn expander_revealer_animating(dialog: &adw::Dialog) -> bool {
+    animating_expander_revealer(dialog).is_some()
+}
+
+/// Duration of the synced height animation below. GtkRevealer's own
+/// transition runs 250 ms, so the sheet and the reveal start together and
+/// arrive together instead of one chasing the other's steps.
+const REVEALER_SYNC_MS: u32 = 250;
+
+/// The height the sheet is heading for while an expander reveal plays: the
+/// height it started the reveal at, plus or minus the revealer child's full
+/// natural height. The base is the running animation's start value while one
+/// is heading there already, so recomputing on later ticks lands on the same
+/// target instead of accumulating the delta. The scroller correction is
+/// inside the base pin and the same for both reveal states (it is the header
+/// chrome deficit, not content), so the delta needs no correction of its own.
+fn revealer_final_height(dialog: &adw::Dialog) -> Option<i32> {
+    let revealer = animating_expander_revealer(dialog)?;
+    let revealer_child = revealer.child()?;
+    let width = dialog
+        .child()
+        .map(|child| child.width())
+        .filter(|width| *width > 0)
+        .unwrap_or_else(|| dialog.content_width());
+    let delta = revealer_child.measure(gtk::Orientation::Vertical, width).1;
+    if delta <= 0 {
+        return None;
+    }
+    let base = HEIGHT_ANIMATIONS.with(|slot| {
+        let animations = slot.borrow();
+        animations
+            .iter()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            .filter(|(_, animation)| animation.state() == adw::AnimationState::Playing)
+            .map(|(_, animation)| animation.value_from().round() as i32)
+    });
+    let base = match base {
+        Some(base) => base,
+        None => {
+            let pinned = dialog.content_height();
+            if pinned > 0 {
+                pinned
+            } else {
+                dialog.child().map(|child| child.height()).unwrap_or(0)
+            }
+        }
+    };
+    if base <= 0 {
+        return None;
+    }
+    let expanding = revealer.property::<bool>("reveal-child");
+    let final_height = if expanding {
+        base + delta
+    } else {
+        base - delta
+    };
+    Some(
+        final_height
+            .max(dialog_height_floor(dialog))
+            .min(dialog_height_cap(dialog)),
+    )
 }
 
 /// How much taller than its viewport the tallest scroller inside the dialog
@@ -573,10 +632,65 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
             })
         }
     };
+    // Fall back to the correction learned for a different height of this
+    // same dialog. The correction is the header chrome deficit (allocated
+    // header height minus its natural contribution), which does not depend
+    // on the page content, so the value learned for one reveal state holds
+    // for the other. Without this, the first collapse in a session lands on
+    // the plain natural height at the end of the reveal and steps back up
+    // once the overflow at that height teaches the exact entry.
+    let learned = match learned {
+        Some(learned) => Some(learned),
+        None => {
+            let from_instance = HEIGHT_NEEDED.with(|slot| {
+                slot.borrow()
+                    .iter()
+                    .rfind(|(watched, _, _)| watched.upgrade().as_ref() == Some(dialog))
+                    .map(|entry| natural + (entry.2 - entry.1))
+            });
+            match from_instance {
+                Some(learned) => Some(learned),
+                None => {
+                    let title = dialog.title().to_string();
+                    HEIGHT_CORRECTIONS.with(|slot| {
+                        slot.borrow()
+                            .iter()
+                            .rfind(|(t, _, _)| *t == title)
+                            .map(|entry| natural + (entry.2 - entry.1))
+                    })
+                }
+            }
+        }
+    };
     natural
         .max(dialog_height_floor(dialog))
         .max(learned.unwrap_or(0))
+        .max(scroller_needed_height(dialog))
         .min(dialog_height_cap(dialog))
+}
+
+/// Height at which an overflowing scroller inside the dialog would fit, from
+/// the current allocation: the allocated height plus however much the
+/// tallest scroller still overflows by. The overhead outside the scroller
+/// (header bars and other fixed chrome) is allocation independent while the
+/// scroller is stretched over its viewport, which an overflowing scroller
+/// always is, so this is the fixed point the ratchet learns one step later.
+/// Using it directly lands a page push on its final height in the first
+/// settle instead of animating to the short measure and stepping taller
+/// once the overflow becomes learnable. Zero while nothing overflows, which
+/// keeps shrinking transitions on the plain measured height: there the
+/// overhead readout is polluted by the empty space under a scroller that
+/// no longer fills its page.
+fn scroller_needed_height(dialog: &adw::Dialog) -> i32 {
+    let overflow = scroller_overflow(dialog);
+    if overflow <= 0 {
+        return 0;
+    }
+    let child_allocated = dialog.child().map(|child| child.height()).unwrap_or(0);
+    if child_allocated <= 0 {
+        return 0;
+    }
+    child_allocated + overflow
 }
 
 /// Move the sheet straight to its wanted height. A window resize is itself
@@ -931,10 +1045,11 @@ fn retarget_height_animation(dialog: &adw::Dialog, to: i32) -> bool {
 /// its child once, so content that lands later (artwork cards, a group that
 /// became visible, a page the flow returned to) only reports its real
 /// natural height after the following layout passes: fit now, then keep
-/// watching while the content settles. The watch runs at frame rate. A
-/// height change libadwaita itself animates (an expander reveal) is followed
-/// frame by frame with instant pins, because animating the sheet on top of
-/// it fights the reveal. Everything else, notably navigation page
+/// watching while the content settles. The watch runs at frame rate. An
+/// expander reveal is handled by animating the sheet to the reveal's final
+/// height over the revealer's own duration, computed from the revealer
+/// child's full height, so sheet and reveal move together. Everything else,
+/// notably navigation page
 /// transitions, is animated smoothly by the settle itself. The watch stops
 /// as soon as the wanted height has been stable and pinned, so it costs
 /// nothing once the dialog is settled. The first fit also arms the window
@@ -951,28 +1066,15 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     let watched = dialog.clone();
     let mut settled = 0u32;
     let mut checks = 0u32;
-    let mut last_settle_ms = 0u64;
     glib::timeout_add_local(Duration::from_millis(16), move || {
         checks += 1;
         let wanted = dialog_wanted_height(&watched);
         if (wanted - dialog_height_target(&watched)).abs() > 2 {
-            if expander_revealer_animating(&watched) {
-                // Rate-limit instant pins during an expander reveal to about
-                // 20 fps. Frame-by-frame pinning makes the measured height
-                // echo the previous pin through the scroller contribution,
-                // which read as a few pixels of jitter at the end of the
-                // reveal. 48 ms steps still follow the reveal closely, and
-                // the last correction lands within tens of milliseconds of
-                // the wanted height settling. Outside a reveal the settle
-                // animates or retargets, which is continuous at any cadence.
-                let now_ms = (glib::monotonic_time() / 1000) as u64;
-                if now_ms.saturating_sub(last_settle_ms) >= 48 {
-                    settle_dialog_height(&watched);
-                    last_settle_ms = now_ms;
-                }
-            } else {
-                settle_dialog_height(&watched);
-            }
+            // One settle path for every tick: normally it animates or
+            // retargets, during an expander reveal it heads for the
+            // reveal's final height once and then leaves the running
+            // animation alone, so no cadence limiting is needed.
+            settle_dialog_height(&watched);
             settled = 0;
         } else {
             settled += 1;
@@ -992,13 +1094,13 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     });
 }
 
-/// Move a dialog to the height its content needs. Two ways to get there,
-/// picked by what else is moving in the dialog. While an expander reveal is
-/// playing, libadwaita is already animating the content height, so the sheet
-/// is pinned instantly and tracks the reveal frame by frame: animating on
-/// top of it fought the reveal and read as jumping, especially on fractional
-/// display scales where every retarget lands on a different device pixel
-/// rounding. In every other case, notably navigation page transitions and
+/// Move a dialog to the height its content needs. While an expander reveal
+/// is playing, the final height is known up front, so the sheet animates
+/// there over the revealer's own duration in step with the reveal instead
+/// of chasing intermediate measures in steps (which read as jumping,
+/// especially on fractional display scales where every retarget lands on a
+/// different device pixel rounding). In every other case, notably navigation
+/// page transitions and
 /// content that lands at once, the change is animated over 200 ms, so the
 /// sheet grows or shrinks smoothly instead of teleporting. A running
 /// animation is retargeted from its current frame, never restarted.
@@ -1008,6 +1110,36 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
         return;
     }
     if expander_revealer_animating(dialog) {
+        // The reveal's final height is known up front (see
+        // revealer_final_height), so animate the sheet there over the
+        // revealer's own duration instead of pinning intermediate heights
+        // in steps behind it. Both animations start together and arrive
+        // together. If the final height cannot be derived, fall back to
+        // pinning the intermediate measure instantly.
+        if let Some(final_height) = revealer_final_height(dialog) {
+            if (final_height - dialog_height_target(dialog)).abs() <= 2 {
+                return;
+            }
+            let pinned = dialog.content_height();
+            let from = if pinned > 0 {
+                pinned
+            } else {
+                dialog.child().map(|child| child.height()).unwrap_or(0)
+            };
+            if dialog.is_mapped() && from > 0 && (final_height - from).abs() >= 8 {
+                animate_dialog_height(
+                    dialog,
+                    from,
+                    final_height,
+                    REVEALER_SYNC_MS,
+                    adw::Easing::EaseOutCubic,
+                );
+            } else if dialog.content_height() != final_height {
+                dialog.set_content_height(final_height);
+                log_dialog_fit(dialog, final_height, false);
+            }
+            return;
+        }
         stop_height_animation(dialog);
         if dialog.content_height() != natural {
             dialog.set_content_height(natural);
