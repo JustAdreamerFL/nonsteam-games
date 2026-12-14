@@ -189,27 +189,6 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
     overlay.add_toast(adw::Toast::new(text));
 }
 
-/// Dialog height transitions use libadwaita's own idiom: a 200 ms timed
-/// animation with the default ease-out-cubic. That is the same curve and
-/// duration the Adwaita stylesheet uses for control state changes, and it
-/// settles fast enough that a sheet growing by a row or two does not feel
-/// slow. Gesture driven motion would want a spring instead, a dialog resizing
-/// itself has a fixed start and end, so a timed animation is the right tool.
-const HEIGHT_ANIMATION_MS: u32 = 200;
-
-/// A height change under this is not worth animating: the motion is invisible
-/// and an animation that short only adds noise while the content settles.
-const HEIGHT_ANIMATION_MIN_DELTA: i32 = 24;
-
-thread_local! {
-    /// Height animations still running, keyed by dialog. Keeping them lets a
-    /// new target retarget mid flight instead of stacking a second animation
-    /// on the same property (two animations fighting over one value is the
-    /// classic AdwAnimation bug).
-    static HEIGHT_ANIMATIONS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, adw::TimedAnimation)>> =
-        const { RefCell::new(Vec::new()) };
-}
-
 thread_local! {
     /// Lower bound on the sheet height, keyed by dialog. A page that is still
     /// filling in measures short for a moment, and following that number would
@@ -244,6 +223,14 @@ thread_local! {
 
     /// Dialogs that already run the window size poll described below.
     static WINDOW_POLL_WATCHED: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+        const { RefCell::new(Vec::new()) };
+
+    /// Window size last seen by the instant resize refit, keyed by dialog.
+    /// The surface layout signal also fires for our own pins, so an instant
+    /// refit must only run when the window itself actually changed size or
+    /// every pin would retrigger the next one and the sheet height would
+    /// bounce between neighbouring values.
+    static RESIZE_LAST_SIZE: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32, i32)>> =
         const { RefCell::new(Vec::new()) };
 }
 
@@ -335,22 +322,14 @@ fn dialog_height_cap(dialog: &adw::Dialog) -> i32 {
     }
 }
 
-/// How much taller than its viewport the tallest scroller inside the dialog
-/// reports its content to be. Zero while nothing is allocated yet, which
-/// keeps the pre-present fit on the plain measured height.
-fn scroller_overflow(dialog: &adw::Dialog) -> i32 {
+fn for_each_scroller(dialog: &adw::Dialog, mut visit: impl FnMut(&gtk::ScrolledWindow)) {
     let Some(child) = dialog.child() else {
-        return 0;
+        return;
     };
     let mut stack = vec![child];
-    let mut overflow = 0;
     while let Some(widget) = stack.pop() {
         if let Ok(scroller) = widget.clone().downcast::<gtk::ScrolledWindow>() {
-            let adjustment = scroller.vadjustment();
-            if adjustment.page_size() > 0.0 {
-                let missing = (adjustment.upper() - adjustment.page_size()).ceil() as i32;
-                overflow = overflow.max(missing.max(0));
-            }
+            visit(&scroller);
         }
         let mut current = widget.first_child();
         while let Some(node) = current {
@@ -358,16 +337,33 @@ fn scroller_overflow(dialog: &adw::Dialog) -> i32 {
             current = node.next_sibling();
         }
     }
+}
+
+/// How much taller than its viewport the tallest scroller inside the dialog
+/// reports its content to be. Zero while nothing is allocated yet, which
+/// keeps the pre-present fit on the plain measured height.
+fn scroller_overflow(dialog: &adw::Dialog) -> i32 {
+    let mut overflow = 0;
+    for_each_scroller(dialog, |scroller| {
+        let adjustment = scroller.vadjustment();
+        if adjustment.page_size() > 0.0 {
+            let missing = (adjustment.upper() - adjustment.page_size()).ceil() as i32;
+            overflow = overflow.max(missing.max(0));
+        }
+    });
     overflow
 }
 
-fn height_animation_running(dialog: &adw::Dialog) -> bool {
-    HEIGHT_ANIMATIONS.with(|slot| {
-        slot.borrow().iter().any(|(watched, animation)| {
-            watched.upgrade().as_ref() == Some(dialog)
-                && animation.state() == adw::AnimationState::Playing
-        })
-    })
+/// Make every scroller inside the dialog report its full natural height to
+/// containers. A preferences page scroller with propagate-natural-height
+/// off contributes its current allocation to its parent's measure instead
+/// of its content height, which is how a sheet ends up a few pixels short
+/// of what its own content needs and shows a scrollbar on hover over
+/// content that visibly fits.
+fn propagate_natural_height(dialog: &adw::Dialog) {
+    for_each_scroller(dialog, |scroller| {
+        scroller.set_propagate_natural_height(true);
+    });
 }
 
 /// Height the sheet should aim for: what its content asks for, never below a
@@ -376,13 +372,17 @@ fn height_animation_running(dialog: &adw::Dialog) -> bool {
 /// show. The correction is a ratchet keyed by the measured natural height:
 /// pinning to natural plus the observed overflow lands on the fixed point
 /// where the overflow reads zero, and it stays there because the learned
-/// height is reused while the content measures the same. While a height
-/// animation runs the overflow is mid-flight noise, so nothing is learned.
+/// height is reused while the content measures the same.
 fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
     let natural = dialog_natural_height(dialog);
-    if natural > 0 && !height_animation_running(dialog) {
+    if natural > 0 {
         let target = dialog_height_target(dialog);
-        if target > 0 {
+        // Only learn from an overflow measured at the pinned height once the
+        // allocation has caught up with that pin. Several fit calls in the
+        // same tick would otherwise each add the same overflow again on a
+        // stale allocation and overshoot by a multiple of it.
+        let allocated = dialog.child().map(|child| child.height()).unwrap_or(0);
+        if target > 0 && (allocated - target).abs() <= 2 {
             let overflow = scroller_overflow(dialog);
             if overflow > 0 {
                 let needed = target + overflow;
@@ -422,14 +422,38 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
 }
 
 /// Move the sheet straight to its wanted height. A window resize is itself
-/// the motion the user is driving, so an animation here would only trail
-/// behind the window edge (and a maximise is a jump anyway).
+/// the motion the user is driving, so anything else would only trail behind
+/// the window edge (and a maximise is a jump anyway).
 fn settle_dialog_height_instant(dialog: &adw::Dialog) {
+    if let Some(window) = dialog_window(dialog) {
+        let size = (window.width(), window.height());
+        let changed = RESIZE_LAST_SIZE.with(|slot| {
+            let mut entries = slot.borrow_mut();
+            entries.retain(|(watched, _, _)| watched.upgrade().is_some());
+            match entries
+                .iter_mut()
+                .find(|(watched, _, _)| watched.upgrade().as_ref() == Some(dialog))
+            {
+                Some(entry) => {
+                    let changed = entry.1 != size.0 || entry.2 != size.1;
+                    entry.1 = size.0;
+                    entry.2 = size.1;
+                    changed
+                }
+                None => {
+                    entries.push((dialog.downgrade(), size.0, size.1));
+                    true
+                }
+            }
+        });
+        if !changed {
+            return;
+        }
+    }
     let natural = dialog_wanted_height(dialog);
     if natural <= 0 {
         return;
     }
-    stop_height_animation(dialog);
     if dialog.content_height() != natural {
         dialog.set_content_height(natural);
         log_dialog_fit(dialog, natural, false);
@@ -604,32 +628,9 @@ fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
     });
 }
 
-/// Height the dialog is heading for: the end value of a running animation,
-/// otherwise the height it currently has.
+/// Height the dialog currently has pinned, or -1 while unpinned.
 fn dialog_height_target(dialog: &adw::Dialog) -> i32 {
-    HEIGHT_ANIMATIONS.with(|slot| {
-        let mut animations = slot.borrow_mut();
-        animations.retain(|(watched, animation)| {
-            watched.upgrade().is_some() && animation.state() == adw::AnimationState::Playing
-        });
-        animations
-            .iter()
-            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
-            .map(|(_, animation)| animation.value_to().round() as i32)
-            .unwrap_or_else(|| dialog.content_height())
-    })
-}
-
-fn stop_height_animation(dialog: &adw::Dialog) {
-    HEIGHT_ANIMATIONS.with(|slot| {
-        let mut animations = slot.borrow_mut();
-        for (watched, animation) in animations.iter() {
-            if watched.upgrade().as_ref() == Some(dialog) {
-                animation.pause();
-            }
-        }
-        animations.retain(|(watched, _)| watched.upgrade().as_ref() != Some(dialog));
-    });
+    dialog.content_height()
 }
 
 #[cfg(debug_assertions)]
@@ -648,73 +649,50 @@ fn log_dialog_fit(dialog: &adw::Dialog, target: i32, animated: bool) {
 #[cfg(not(debug_assertions))]
 fn log_dialog_fit(_dialog: &adw::Dialog, _target: i32, _animated: bool) {}
 
-/// Animate the sheet to `to`, starting from the height it has right now, so a
-/// retarget while it is still moving continues from the current frame instead
-/// of jumping. AdwAnimation skips the whole thing and sets the end value when
-/// the user turned animations off or the dialog is not mapped, which is
-/// exactly the reduced motion behaviour we want.
-fn animate_dialog_height(
-    dialog: &adw::Dialog,
-    from: i32,
-    to: i32,
-    duration_ms: u32,
-    easing: adw::Easing,
-) {
-    stop_height_animation(dialog);
-    let target = adw::CallbackAnimationTarget::new({
-        let dialog = dialog.clone();
-        move |value| {
-            dialog.set_content_height(value.round() as i32);
-            #[cfg(debug_assertions)]
-            if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
-                println!(
-                    "DIALOG-FRAME t_ms={} h={}",
-                    glib::monotonic_time() / 1000,
-                    value.round()
-                );
-            }
-        }
-    });
-    let animation = adw::TimedAnimation::new(dialog, from as f64, to as f64, duration_ms, target);
-    animation.set_easing(easing);
-    animation.play();
-    let weak = glib::WeakRef::new();
-    weak.set(Some(dialog));
-    HEIGHT_ANIMATIONS.with(|slot| {
-        let mut animations = slot.borrow_mut();
-        animations.retain(|(watched, animation)| {
-            watched.upgrade().is_some() && animation.state() == adw::AnimationState::Playing
-        });
-        animations.push((weak, animation));
-    });
-    log_dialog_fit(dialog, to, true);
-}
-
-/// Fit a dialog whose content changed after it was shown, and animate the
-/// change. Adw.Dialog measures its child once, so content that lands later
-/// (artwork cards, a group that became visible, a page the flow returned to)
-/// only reports its real natural height after the following layout passes:
-/// fit now, then keep watching while the content settles. The watch stops as
-/// soon as three checks in a row agree, so it costs nothing once the dialog is
-/// stable. The first fit also arms the window size watcher, so the sheet
-/// keeps following the window it lives in afterwards (see
+/// Fit a dialog whose content changed after it was shown. Adw.Dialog measures
+/// its child once, so content that lands later (artwork cards, a group that
+/// became visible, a page the flow returned to) only reports its real
+/// natural height after the following layout passes: fit now, then keep
+/// watching while the content settles. Settling waits until the wanted
+/// height is stable across two checks, so an expander reveal or a page
+/// transition in flight does not pin intermediate heights step by step and
+/// make the sheet jump around. The watch stops as soon as the height has
+/// been stable and pinned, so it costs nothing once the dialog is settled.
+/// The first fit also arms the window size watcher, so the sheet keeps
+/// following the window it lives in afterwards (see
 /// `arm_dialog_resize_watcher`).
 pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     arm_dialog_resize_watcher(dialog);
-    settle_dialog_height(dialog);
+    propagate_natural_height(dialog);
+    // An unpinned sheet gets its first height right away. A sheet that
+    // already has one waits for the debounced settle below, so a transition
+    // already under way is not chased pin by pin.
+    if dialog.content_height() < 0 {
+        settle_dialog_height(dialog);
+    }
     let watched = dialog.clone();
     let mut settled = 0u32;
     let mut checks = 0u32;
+    let mut previous_wanted: Option<i32> = None;
     glib::timeout_add_local(Duration::from_millis(120), move || {
         checks += 1;
-        let natural = dialog_wanted_height(&watched);
-        if (natural - dialog_height_target(&watched)).abs() > 2 {
-            settle_dialog_height(&watched);
-            settled = 0;
-        } else {
+        let wanted = dialog_wanted_height(&watched);
+        let stable = previous_wanted.is_some_and(|previous| (wanted - previous).abs() <= 2);
+        previous_wanted = Some(wanted);
+        if stable {
+            if (wanted - dialog_height_target(&watched)).abs() > 2 {
+                settle_dialog_height(&watched);
+            }
             settled += 1;
+        } else {
+            settled = 0;
         }
-        if settled >= 3 || checks >= 25 {
+        if settled >= 2 {
+            glib::ControlFlow::Break
+        } else if checks >= 25 {
+            if (dialog_wanted_height(&watched) - dialog_height_target(&watched)).abs() > 2 {
+                settle_dialog_height(&watched);
+            }
             glib::ControlFlow::Break
         } else {
             glib::ControlFlow::Continue
@@ -722,82 +700,25 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     });
 }
 
-/// Send a running height animation to a new end value. Changing the end value of
-/// a timed animation in flight makes the sheet jump, because the animation
-/// recomputes its value from the original start: being part way along the
-/// curve, a larger target moves it by tens of pixels at once. Instead, the
-/// running animation is replaced by one that starts where the sheet is right
-/// now and keeps only the time the old one had left, which is continuous and
-/// takes no extra time.
-fn retarget_height_animation(dialog: &adw::Dialog, to: i32) -> bool {
-    let running = HEIGHT_ANIMATIONS.with(|slot| {
-        let animations = slot.borrow();
-        animations
-            .iter()
-            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
-            .filter(|(_, animation)| animation.state() == adw::AnimationState::Playing)
-            .map(|(_, animation)| {
-                (
-                    animation.value_from(),
-                    animation.value_to(),
-                    animation.duration(),
-                    animation.value(),
-                )
-            })
-    });
-    let Some((from, to_old, duration, current)) = running else {
-        return false;
-    };
-    if (to_old - to as f64).abs() <= 2.0 {
-        log_dialog_fit(dialog, to, true);
-        return true;
-    }
-    let travelled = if (to_old - from).abs() < 1.0 {
-        1.0
-    } else {
-        ((current - from) / (to_old - from)).clamp(0.0, 1.0)
-    };
-    // Never squeeze the correction into the last few milliseconds of the old
-    // animation: a long distance covered in 60 ms reads as a jump. A retarget
-    // gets a real animation of its own, starting from where the sheet is.
-    let remaining = ((duration as f64) * (1.0 - travelled)).clamp(150.0, duration as f64) as u32;
-    // A correction continues a movement that is already under way, so it uses
-    // ease-out: the sheet keeps its momentum instead of slowing to a halt and
-    // starting again, which is what ease-in-out would do mid flight.
-    animate_dialog_height(
-        dialog,
-        current.round() as i32,
-        to,
-        remaining,
-        adw::Easing::EaseOutCubic,
-    );
-    true
-}
-
-/// Move a dialog to the height its content needs, animating when the change is
-/// big enough to be worth watching and the sheet is already on screen.
+/// Move a dialog to the height its content needs, instantly. There is no
+/// app-side height animation on purpose: libadwaita animates expander
+/// reveals and navigation page transitions itself, and animating the sheet
+/// height on top of those fights them and reads as jumping around,
+/// especially on fractional display scales where every retarget lands on a
+/// different device pixel rounding. Pinning once lands the sheet at its
+/// final size while the internal animations play inside it, and a size
+/// change that libadwaita itself drives (a page push, an expander toggle)
+/// stays one clean step instead of a chase between two animations.
 fn settle_dialog_height(dialog: &adw::Dialog) {
     let natural = dialog_wanted_height(dialog);
     if natural <= 0 {
         return;
     }
-    if retarget_height_animation(dialog, natural) {
-        return;
-    }
-    let current = dialog.content_height();
-    if dialog.is_mapped() && (natural - current).abs() >= HEIGHT_ANIMATION_MIN_DELTA {
-        animate_dialog_height(
-            dialog,
-            current,
-            natural,
-            HEIGHT_ANIMATION_MS,
-            adw::Easing::EaseInOutCubic,
-        );
-    } else {
-        // Pin the measured height rather than dropping back to "size to
-        // content" (-1): the content of a preferences page does not report a
-        // height, so -1 lets libadwaita pick a smaller one and the sheet dips
-        // even though nothing about the page changed.
+    // Pin the measured height rather than dropping back to "size to
+    // content" (-1): the content of a preferences page does not report a
+    // height, so -1 lets libadwaita pick a smaller one and the sheet dips
+    // even though nothing about the page changed.
+    if dialog.content_height() != natural {
         dialog.set_content_height(natural);
         log_dialog_fit(dialog, natural, false);
     }

@@ -548,6 +548,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     }
 
     crate::present_dialog("add", &dialog, &refs.window);
+    // Pin the opening page too, like every other dialog that fits. Without
+    // this the select page keeps libadwaita's own natural height, which can
+    // come up a few pixels short against its scroller and shows a scrollbar
+    // on hover over content that visibly fits.
+    ui_common::fit_dialog_to_content_later(&dialog);
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_SHOW_DROP").is_some() {
         let overlay = drop_overlay.clone();
