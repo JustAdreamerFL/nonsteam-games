@@ -17,6 +17,7 @@ mod add_search;
 mod artwork_ui;
 mod edit_dialog;
 mod grid_keys;
+mod help_dialog;
 mod i18n;
 mod image_cache;
 mod library;
@@ -481,6 +482,13 @@ fn build_ui(app: &adw::Application) {
     });
     window.add_action(&check_updates_action);
 
+    let help_action = gio::SimpleAction::new("help", None);
+    help_action.connect_activate({
+        let refs = refs.clone();
+        move |_, _| help_dialog::open_help_dialog(&refs)
+    });
+    window.add_action(&help_action);
+
     let about_action = gio::SimpleAction::new("about", None);
     about_action.connect_activate({
         let refs = refs.clone();
@@ -493,6 +501,7 @@ fn build_ui(app: &adw::Application) {
         ("win.refresh", shortcut_accel("r")),
         ("win.shortcuts", shortcut_accel("question")),
         ("win.preferences", shortcut_accel("comma")),
+        ("win.help", "F1".to_string()),
         ("win.close-window", shortcut_accel("w")),
         ("app.quit", shortcut_accel("q")),
     ] {
@@ -609,6 +618,14 @@ fn build_ui(app: &adw::Application) {
     }
 
     #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_HELP").is_some() {
+        let refs = refs.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            help_dialog::open_help_dialog(&refs);
+        });
+    }
+
+    #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_ABOUT").is_some() {
         let refs = refs.clone();
         glib::timeout_add_seconds_local_once(1, move || {
@@ -628,6 +645,7 @@ fn build_menu() -> gio::Menu {
     app_section.append(Some(&tr("Check for updates")), Some("win.check-updates"));
     app_section.append(Some(&tr("Refresh library")), Some("win.refresh"));
     app_section.append(Some(&tr("Keyboard Shortcuts")), Some("win.shortcuts"));
+    app_section.append(Some(&tr("Help")), Some("win.help"));
     menu.append_section(None, &app_section);
 
     let system_section = gio::Menu::new();
@@ -795,6 +813,7 @@ fn show_shortcuts(refs: &UiRefs) {
         (tr("Refresh library"), "R"),
         (tr("Keyboard Shortcuts…"), "?"),
         (tr("Preferences"), ","),
+        (tr("Help"), "F1"),
         (tr("Close window"), "W"),
         (tr("Quit"), "Q"),
     ] {
