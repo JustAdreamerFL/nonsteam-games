@@ -303,6 +303,82 @@ fn check_stages_a_newer_version() -> Result<()> {
 }
 
 #[test]
+fn check_only_reports_newer_without_downloading_the_artifact() -> Result<()> {
+    let (temp, layout) = setup_("1.0.0", "old")?;
+    // Same missing artifact as the up-to-date check test, but the manifest is
+    // newer. A check-only must answer from the manifest alone, so reaching
+    // the download would fail here.
+    let missing = temp.path().join("missing.zip");
+    let manifest = Manifest {
+        schema: 1,
+        app: "test".into(),
+        channel: "stable".into(),
+        version: "2.0.0".into(),
+        min_supported: None,
+        released_at: None,
+        expires: None,
+        artifacts: vec![nonsteam_updater::Artifact {
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            kind: "full".into(),
+            from: None,
+            to: None,
+            url: file_url(&missing),
+            size: 1,
+            sha256: "00".to_string(),
+            format: "zip".into(),
+        }],
+    };
+    let (manifest_path, sig_path) = write_manifest(temp.path(), &manifest)?;
+    let status = layout.check_only(
+        &file_url(&manifest_path),
+        &file_url(&sig_path),
+        &public_hex(),
+        "linux",
+        "x86_64",
+    )?;
+    assert_eq!(status.current, "1.0.0");
+    assert_eq!(status.latest, "2.0.0");
+    assert!(status.update_available());
+    assert!(!status.update_ready());
+    assert!(!layout.pending_path().exists());
+    Ok(())
+}
+
+#[test]
+fn stage_with_progress_reports_downloaded_bytes() -> Result<()> {
+    let (temp, layout) = setup_("1.0.0", "old")?;
+    let zip = temp.path().join("v2.zip");
+    make_zip(&zip, &[("nonsteam-games", "new")])?;
+    let size = fs::metadata(&zip)?.len();
+    let manifest = Manifest {
+        schema: 1,
+        app: "test".into(),
+        channel: "stable".into(),
+        version: "2.0.0".into(),
+        min_supported: None,
+        released_at: None,
+        expires: None,
+        artifacts: vec![artifact("linux", "x86_64", "full", &zip, None, None)?],
+    };
+    let (manifest_path, sig_path) = write_manifest(temp.path(), &manifest)?;
+    let mut progress: Vec<(u64, Option<u64>)> = Vec::new();
+    let pending = layout.stage_with_progress(
+        &file_url(&manifest_path),
+        &file_url(&sig_path),
+        &public_hex(),
+        "linux",
+        "x86_64",
+        &mut |downloaded, total| progress.push((downloaded, total)),
+    )?;
+    assert_eq!(pending.version, "2.0.0");
+    let last = progress.last().copied().expect("progress reported");
+    assert_eq!(last, (size, Some(size)));
+    assert!(progress.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    Ok(())
+}
+
+#[test]
 fn check_reuses_a_staged_update_without_the_network() -> Result<()> {
     let (temp, layout) = setup_("1.0.0", "old")?;
     fs::create_dir_all(layout.state_dir())?;

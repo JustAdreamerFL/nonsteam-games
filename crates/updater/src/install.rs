@@ -5,9 +5,11 @@ use crate::manifest::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
+use std::env;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 use time::OffsetDateTime;
 
@@ -26,9 +28,11 @@ pub struct Pending {
 /// so a stale file can never turn into a restart loop.
 pub const RELAUNCH_FLAG: &str = "relaunch-after-update";
 
-/// Result of asking the feed what it offers. `pending` is filled when a newer
-/// version was staged and can be installed, so a manual check is also the
-/// download, not just a version comparison.
+/// Result of asking the feed what it offers. `pending` is filled only when a
+/// newer version was already downloaded and staged, so it can be installed
+/// right away. A plain check (`check_only`) reports `latest` without
+/// downloading anything, and the download starts only when the user presses
+/// install.
 #[derive(Debug, Clone)]
 pub struct UpdateStatus {
     pub current: String,
@@ -39,6 +43,21 @@ pub struct UpdateStatus {
 impl UpdateStatus {
     pub fn update_ready(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// The manifest offers a version newer than the running one, whether or
+    /// not its artifact has been downloaded yet.
+    pub fn update_available(&self) -> bool {
+        if self.pending.is_some() {
+            return true;
+        }
+        let (Ok(current), Ok(latest)) = (
+            semver::Version::parse(&self.current),
+            semver::Version::parse(&self.latest),
+        ) else {
+            return false;
+        };
+        latest > current
     }
 }
 
@@ -172,6 +191,65 @@ impl InstallLayout {
         })
     }
 
+    /// Compare `current` with a verified manifest without downloading the
+    /// artifact. This is the manual check: a few kilobytes and a signature
+    /// verification, so it answers in well under a second on a healthy
+    /// network. A staged update still answers instantly from `pending.json`.
+    pub fn check_only(
+        &self,
+        manifest_url: &str,
+        signature_url: &str,
+        public_key_hex: &str,
+        os: &str,
+        arch: &str,
+    ) -> Result<UpdateStatus> {
+        let current = self.current_version()?;
+        let log = self.log()?;
+        let current_version = semver::Version::parse(&current)?;
+        if let Some(pending) = self.pending()?
+            && semver::Version::parse(&pending.version)
+                .map(|version| version > current_version)
+                .unwrap_or(false)
+        {
+            return Ok(UpdateStatus {
+                current,
+                latest: pending.version.clone(),
+                pending: Some(pending),
+            });
+        }
+        let manifest = self.fetch_manifest(manifest_url, signature_url, public_key_hex)?;
+        let latest_version = semver::Version::parse(&manifest.version)?;
+        if latest_version <= current_version {
+            log.write(
+                "INFO",
+                &format!(
+                    "current {current}, manifest {} (up to date)",
+                    manifest.version
+                ),
+            );
+            return Ok(UpdateStatus {
+                current,
+                latest: manifest.version,
+                pending: None,
+            });
+        }
+        // Selection is local manifest logic only. It proves this platform has
+        // an artifact to download without touching the artifact itself.
+        let _selected = select_artifact(&manifest, os, arch, &current_version)?;
+        log.write(
+            "INFO",
+            &format!(
+                "current {current}, manifest {} (update available, not downloaded)",
+                manifest.version
+            ),
+        );
+        Ok(UpdateStatus {
+            current,
+            latest: manifest.version,
+            pending: None,
+        })
+    }
+
     pub fn stage(
         &self,
         manifest_url: &str,
@@ -180,9 +258,34 @@ impl InstallLayout {
         os: &str,
         arch: &str,
     ) -> Result<Pending> {
+        let mut no_op = |_downloaded: u64, _total: Option<u64>| {};
+        self.stage_with_progress(
+            manifest_url,
+            signature_url,
+            public_key_hex,
+            os,
+            arch,
+            &mut no_op,
+        )
+    }
+
+    /// Download and stage the update the manifest offers, reporting bytes
+    /// downloaded so far and the total size when the server announces one.
+    /// This is the long half of an update. It stays out of every check, so
+    /// the UI can run it in the background behind a progress bar that only
+    /// starts once the user presses install.
+    pub fn stage_with_progress(
+        &self,
+        manifest_url: &str,
+        signature_url: &str,
+        public_key_hex: &str,
+        os: &str,
+        arch: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Pending> {
         let manifest = self.fetch_manifest(manifest_url, signature_url, public_key_hex)?;
         let current = self.current_version()?;
-        self.stage_manifest(&manifest, &current, os, arch)
+        self.stage_manifest_with_progress(&manifest, &current, os, arch, progress)
     }
 
     fn stage_manifest(
@@ -191,6 +294,18 @@ impl InstallLayout {
         current: &str,
         os: &str,
         arch: &str,
+    ) -> Result<Pending> {
+        let mut no_op = |_downloaded: u64, _total: Option<u64>| {};
+        self.stage_manifest_with_progress(manifest, current, os, arch, &mut no_op)
+    }
+
+    fn stage_manifest_with_progress(
+        &self,
+        manifest: &Manifest,
+        current: &str,
+        os: &str,
+        arch: &str,
+        progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<Pending> {
         let log = self.log()?;
         fs::create_dir_all(self.staging_dir())?;
@@ -220,7 +335,7 @@ impl InstallLayout {
         );
         let artifact_path = self.staging_dir().join(&artifact_name);
         let partial = artifact_path.with_extension("part");
-        fetch_to_file(&selected.artifact.url, &partial)?;
+        fetch_to_file_with_progress(&selected.artifact.url, &partial, progress)?;
         let actual = sha256_file(&partial)?;
         if actual != selected.artifact.sha256.to_lowercase() {
             let _ = fs::remove_file(&partial);
@@ -450,25 +565,66 @@ fn local_path_from_url(path: &str) -> PathBuf {
 }
 
 fn fetch_to_file(url: &str, destination: &Path) -> Result<()> {
+    let mut no_op = |_downloaded: u64, _total: Option<u64>| {};
+    fetch_to_file_with_progress(url, destination, &mut no_op)
+}
+
+fn fetch_to_file_with_progress(
+    url: &str,
+    destination: &Path,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<()> {
     if let Some(path) = url.strip_prefix("file://") {
         let path = local_path_from_url(path);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(&path, destination).with_context(|| format!("copy local {}", path.display()))?;
-        return Ok(());
+        let total = fs::metadata(&path).ok().map(|meta| meta.len());
+        let mut reader =
+            File::open(&path).with_context(|| format!("open local {}", path.display()))?;
+        return copy_with_progress(&mut reader, total, destination, progress);
     }
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(120))
         .build()?;
     let mut response = client.get(url).send()?.error_for_status()?;
+    let total = response.content_length();
+    copy_with_progress(&mut response, total, destination, progress)
+}
+
+fn copy_with_progress(
+    reader: &mut dyn Read,
+    total: Option<u64>,
+    destination: &Path,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<()> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)?;
     }
     let mut file = File::create(destination)?;
-    response.copy_to(&mut file)?;
+    let mut downloaded: u64 = 0;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        file.write_all(&buffer[..read])?;
+        downloaded += read as u64;
+        progress(downloaded, total);
+        #[cfg(debug_assertions)]
+        download_chunk_delay();
+    }
     file.flush()?;
     Ok(())
+}
+
+/// Debug harness: stretch a download chunk by chunk so the progress bar is
+/// photographable. Release builds never wait.
+#[cfg(debug_assertions)]
+fn download_chunk_delay() {
+    if let Ok(ms) = env::var("NONSTEAM_TEST_DOWNLOAD_DELAY_MS")
+        && let Ok(ms) = ms.parse::<u64>()
+    {
+        thread::sleep(Duration::from_millis(ms.min(1_000)));
+    }
 }
 
 pub fn fetch_manifest_bytes(url: &str) -> Result<Vec<u8>> {

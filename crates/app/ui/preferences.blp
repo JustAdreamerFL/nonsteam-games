@@ -54,6 +54,23 @@ Adw.PreferencesDialog preferences_dialog {
             styles ["suggested-action"]
           }
         }
+
+        Adw.PreferencesRow download_row {
+          visible: false;
+
+          Gtk.Box {
+            margin-top: 6;
+            margin-bottom: 6;
+            margin-start: 12;
+            margin-end: 12;
+
+            Gtk.ProgressBar download_bar {
+              hexpand: true;
+              valign: center;
+              show-text: true;
+            }
+          }
+        }
       }
 
       Adw.ActionRow managed_row {

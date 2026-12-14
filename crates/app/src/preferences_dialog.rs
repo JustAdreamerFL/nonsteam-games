@@ -5,6 +5,8 @@ use nonsteam_core::update_prefs::{CheckResult, UpdateSettings};
 use nonsteam_core::{live_artwork, paths, sgdb};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread;
 
 use crate::i18n::{tr, tr_args};
 use crate::live_status::{self, StatusRow};
@@ -59,6 +61,8 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let update_button: gtk::Button = builder.object("update_button").expect("update button");
     let install_button: gtk::Button = builder.object("install_button").expect("install button");
     let managed_row: adw::ActionRow = builder.object("managed_row").expect("managed row");
+    let download_row: adw::PreferencesRow = builder.object("download_row").expect("download row");
+    let download_bar: gtk::ProgressBar = builder.object("download_bar").expect("download bar");
 
     updates_group.set_title(&tr("Updates"));
     auto_row.set_title(&tr("Check for updates automatically"));
@@ -84,6 +88,9 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         update_button,
         install_button,
         managed_row,
+        download_row,
+        download_bar,
+        downloading: Cell::new(false),
         availability: update::availability(),
     });
     bind_updates(&updates, refs, check_now);
@@ -300,6 +307,9 @@ struct UpdatesUi {
     update_button: gtk::Button,
     install_button: gtk::Button,
     managed_row: adw::ActionRow,
+    download_row: adw::PreferencesRow,
+    download_bar: gtk::ProgressBar,
+    downloading: Cell<bool>,
     availability: update::Availability,
 }
 
@@ -326,19 +336,14 @@ fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
                 move |_| start_check(&ui)
             });
             ui.install_button.connect_clicked({
+                let ui = ui.clone();
                 let root = root.clone();
                 let refs = refs.clone();
                 move |_| {
-                    // The running binary cannot replace its own files, so this
-                    // quits and lets the launcher apply and restart. The flag
-                    // is written first: if it fails there is nothing to do
-                    // after the quit.
-                    if let Err(error) = update::request_install_and_restart(&root) {
-                        ui_common::toast(&refs.toast, &error.to_string());
-                        return;
-                    }
-                    if let Some(app) = refs.window.application() {
-                        app.quit();
+                    if update::pending_version(&root).is_some() {
+                        quit_and_restart(&root, &refs);
+                    } else {
+                        start_download(&ui, &refs);
                     }
                 }
             });
@@ -361,8 +366,10 @@ fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
 }
 
-/// Run the check on a worker thread. The result is stored by the updater and
-/// read back here, so the row and the file can never disagree.
+/// Run the check on a worker thread. The manual check fetches only the
+/// manifest, so it answers quickly. Downloading the package waits for the
+/// Install button in `start_download`. The result is stored by the updater
+/// and read back here, so the row and the file can never disagree.
 fn start_check(ui: &Rc<UpdatesUi>) {
     ui.spinner.set_visible(true);
     ui.update_button.set_sensitive(false);
@@ -373,7 +380,7 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     ui.update_row.set_subtitle("");
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
     let done = ui.clone();
-    ui_common::run_async(update::check_now, move |report| {
+    ui_common::run_async(update::check_only, move |report| {
         done.spinner.set_visible(false);
         done.update_button.set_sensitive(true);
         done.install_button.set_sensitive(true);
@@ -388,18 +395,124 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     });
 }
 
+/// Quit and let the launcher apply the staged update and restart. The flag
+/// is written first: if it fails there is nothing to do after the quit.
+fn quit_and_restart(root: &std::path::Path, refs: &Rc<UiRefs>) {
+    if let Err(error) = update::request_install_and_restart(root) {
+        ui_common::toast(&refs.toast, &error.to_string());
+        return;
+    }
+    if let Some(app) = refs.window.application() {
+        app.quit();
+    }
+}
+
+/// Download the offered package in the background behind a slim progress
+/// bar under the install button. The check that found the update never
+/// downloads anything, so this is where the long wait lives, and it only
+/// starts on an explicit press. Progress arrives over a channel and a
+/// 100 ms poll paints it. Closing the sheet stops the painting, not the
+/// download, which finishes staging on disk for the next visit.
+fn start_download(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>) {
+    if ui.downloading.get() {
+        return;
+    }
+    ui.downloading.set(true);
+    ui.spinner.set_visible(false);
+    ui.install_button.set_sensitive(false);
+    ui.update_button.set_sensitive(false);
+    ui.download_bar.set_fraction(0.0);
+    ui.download_row.set_visible(true);
+    ui.expander.set_expanded(true);
+    ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
+
+    let (progress_tx, progress_rx) = mpsc::channel::<(u64, Option<u64>)>();
+    let (done_tx, done_rx) = mpsc::channel::<Result<String, String>>();
+    thread::spawn(move || {
+        let sender = progress_tx;
+        let result = update::download_update(move |downloaded, total| {
+            let _ = sender.send((downloaded, total));
+        });
+        let _ = done_tx.send(result);
+    });
+
+    let closed = Rc::new(Cell::new(false));
+    let closed_flag = closed.clone();
+    ui.dialog.connect_closed(move |_| closed_flag.set(true));
+
+    let poll_ui = ui.clone();
+    let poll_refs = refs.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        if closed.get() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        while let Ok((downloaded, total)) = progress_rx.try_recv() {
+            match total {
+                Some(total) if total > 0 => {
+                    poll_ui
+                        .download_bar
+                        .set_fraction(downloaded as f64 / total as f64);
+                }
+                _ => poll_ui.download_bar.pulse(),
+            }
+        }
+        match done_rx.try_recv() {
+            Ok(Ok(_version)) => {
+                poll_ui.downloading.set(false);
+                if let update::Availability::Ready { root, .. } = &poll_ui.availability {
+                    quit_and_restart(root, &poll_refs);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(message)) => {
+                poll_ui.downloading.set(false);
+                poll_ui.download_row.set_visible(false);
+                poll_ui.download_bar.set_fraction(0.0);
+                poll_ui.install_button.set_sensitive(true);
+                poll_ui.update_button.set_sensitive(true);
+                let first_line = message.lines().next().unwrap_or("").to_string();
+                if !first_line.is_empty() {
+                    ui_common::toast(&poll_refs.toast, &first_line);
+                }
+                render_updates(&poll_ui);
+                ui_common::fit_dialog_to_content_later(poll_ui.dialog.upcast_ref());
+                gtk::glib::ControlFlow::Break
+            }
+            Err(mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                poll_ui.downloading.set(false);
+                poll_ui.download_row.set_visible(false);
+                poll_ui.install_button.set_sensitive(true);
+                poll_ui.update_button.set_sensitive(true);
+                render_updates(&poll_ui);
+                ui_common::fit_dialog_to_content_later(poll_ui.dialog.upcast_ref());
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn render_updates(ui: &Rc<UpdatesUi>) {
     let settings = UpdateSettings::load();
-    let pending = match &ui.availability {
-        update::Availability::Ready { root, .. } => update::pending_version(root),
-        _ => None,
+    let (pending, current) = match &ui.availability {
+        update::Availability::Ready { root, .. } => (
+            update::pending_version(root),
+            update::current_version(Some(root)),
+        ),
+        _ => (None, String::new()),
     };
     // One action per row: while an update waits, the check button gives way to
-    // the install button instead of sitting next to it. The expander carries a
-    // short state line, the row with the button only says what the button does.
-    ui.update_button.set_visible(pending.is_none());
-    ui.install_button.set_visible(pending.is_some());
-    if let Some(version) = pending {
+    // the install button instead of sitting next to it. An update counts as
+    // waiting whether its package is already staged or only the quick
+    // manifest check has found it. The download starts on the install press.
+    // The expander carries a short state line, the row with the button only
+    // says what the button does.
+    let offered = pending
+        .clone()
+        .or_else(|| update::available_version(&settings, &current));
+    ui.update_button.set_visible(offered.is_none());
+    ui.install_button.set_visible(offered.is_some());
+    if let Some(version) = offered {
         ui.expander.set_subtitle(&tr_args(
             "Version {version} is available",
             &[("version", &version)],
