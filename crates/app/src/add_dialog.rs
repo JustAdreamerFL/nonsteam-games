@@ -143,9 +143,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let change_match = change_match.clone();
         let name_row = name_row.clone();
         let appid_row = appid_row.clone();
-        // A spinner on the match row is the whole loading state: no placeholder
-        // subtitle or description is swapped in and out, so the sheet does not
-        // change height on text that only says "working".
+        // A spinner on the match row is the whole loading state: the subtitle
+        // and the group description stay empty until the result lands, so
+        // nothing on screen changes text (and re-measures) between the group
+        // appearing and the match arriving. Everything that belongs to the
+        // searching state is set synchronously before the fit below, so the
+        // group, the app ID row and the spinner appear in the same frame.
         let search_spinner = ui_common::loading_spinner();
         let spinner_shown = Rc::new(Cell::new(false));
         #[cfg(debug_assertions)]
@@ -155,24 +158,31 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let term = name_row.text().trim().to_string();
             match_group.set_visible(true);
             appid_row.set_visible(true);
-            // Grow the sheet as soon as the match rows appear, so the dialog
-            // does not stay at the empty-state height while Steam answers.
-            ui_common::fit_dialog_to_content_later(&dialog);
+            change_match.set_visible(false);
+            match_row.set_subtitle("");
+            match_group.set_description(None);
             if term.is_empty() {
+                if spinner_shown.get() {
+                    match_row.remove(&search_spinner);
+                    spinner_shown.set(false);
+                }
                 match_group.set_description(Some(&tr("Enter a game name first.")));
+                ui_common::fit_dialog_to_content_later(&dialog);
                 return;
             }
             if !spinner_shown.get() {
                 match_row.add_prefix(&search_spinner);
                 spinner_shown.set(true);
             }
-            change_match.set_visible(false);
             {
                 let mut value = state.borrow_mut();
                 value.results.clear();
                 value.selected = None;
                 value.overridden = false;
             }
+            // Grow the sheet as soon as the match rows appear, so the dialog
+            // does not stay at the empty-state height while Steam answers.
+            ui_common::fit_dialog_to_content_later(&dialog);
             let state = state.clone();
             let match_group = match_group.clone();
             let match_row = match_row.clone();
@@ -344,6 +354,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let appid_row = appid_row.clone();
         let name_row = name_row.clone();
         let match_group = match_group.clone();
+        let match_row = match_row.clone();
         let display_match = display_match.clone();
         let dialog = dialog.clone();
         Rc::new(move || {
@@ -357,7 +368,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 return;
             }
             match_group.set_visible(true);
-            match_group.set_description(Some(&tr("Looking up the Steam app ID…")));
+            // Same loading state as the automatic search: blank subtitle and
+            // no description until the lookup lands, not a status text that
+            // is swapped out again a moment later.
+            match_row.set_subtitle("");
+            match_group.set_description(None);
             // The group can appear here before any automatic suggestion ran,
             // so the sheet follows it the same way the search paths do.
             ui_common::fit_dialog_to_content_later(&dialog);
