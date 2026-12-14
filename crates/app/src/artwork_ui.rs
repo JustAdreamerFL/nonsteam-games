@@ -1,4 +1,6 @@
+use gtk::glib;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::artwork::{self, ASSET_SPECS, Artwork, AssetSpec};
@@ -143,6 +145,102 @@ pub fn selected_url(
         .or_else(|| catalog.official.get(key).map(|option| option.url.clone()))
 }
 
+/// Image well of a slot card: a fixed-size stacking surface for the picture
+/// plus its spinner and empty-state label. A plain overlay measures at its
+/// picture's natural size, which is the loaded texture's pixel size, so a
+/// portrait capsule texture made every card in its row hundreds of pixels
+/// tall on a window with room to spare (the size request only sets the
+/// minimum, and the squeezed look on smaller windows hid that). This widget
+/// measures at the well size instead and allocates the picture to fill it
+/// and the overlay children centered at their natural size. GtkOverlay
+/// itself cannot be subclassed in gtk4-rs (it has no Impl trait), hence the
+/// direct Widget parent with manual allocation.
+#[derive(Default)]
+pub struct SlotWellImp {
+    picture: RefCell<Option<gtk::Widget>>,
+    overlays: RefCell<Vec<gtk::Widget>>,
+}
+
+const SLOT_WELL_WIDTH: i32 = 174;
+const SLOT_WELL_HEIGHT: i32 = 154;
+
+#[glib::object_subclass]
+impl ObjectSubclass for SlotWellImp {
+    const NAME: &'static str = "NsgSlotWell";
+    type Type = SlotWell;
+    type ParentType = gtk::Widget;
+}
+
+impl ObjectImpl for SlotWellImp {
+    fn dispose(&self) {
+        if let Some(picture) = self.picture.borrow_mut().take() {
+            picture.unparent();
+        }
+        for child in self.overlays.borrow_mut().drain(..) {
+            child.unparent();
+        }
+    }
+}
+
+impl WidgetImpl for SlotWellImp {
+    fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+        match orientation {
+            gtk::Orientation::Horizontal => (SLOT_WELL_WIDTH, SLOT_WELL_WIDTH, 0, 0),
+            gtk::Orientation::Vertical => (SLOT_WELL_HEIGHT, SLOT_WELL_HEIGHT, 0, 0),
+            _ => (0, 0, 0, 0),
+        }
+    }
+
+    fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+        self.parent_size_allocate(width, height, baseline);
+        if let Some(picture) = self.picture.borrow().as_ref() {
+            picture.size_allocate(&gtk::Allocation::new(0, 0, width.max(0), height.max(0)), -1);
+        }
+        for child in self.overlays.borrow().iter() {
+            let natural_width = child.measure(gtk::Orientation::Horizontal, -1).1;
+            let natural_height = child.measure(gtk::Orientation::Vertical, -1).1;
+            let x = ((width - natural_width) / 2).max(0);
+            let y = ((height - natural_height) / 2).max(0);
+            child.size_allocate(
+                &gtk::Allocation::new(x, y, natural_width.max(0), natural_height.max(0)),
+                -1,
+            );
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct SlotWell(ObjectSubclass<SlotWellImp>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Default for SlotWell {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SlotWell {
+    pub fn new() -> Self {
+        glib::Object::new()
+    }
+
+    pub fn set_child(&self, child: &impl glib::object::IsA<gtk::Widget>) {
+        let child = child.clone().upcast::<gtk::Widget>();
+        if let Some(previous) = self.imp().picture.borrow_mut().replace(child.clone()) {
+            previous.unparent();
+        }
+        child.set_parent(self);
+    }
+
+    pub fn add_overlay(&self, child: &impl glib::object::IsA<gtk::Widget>) {
+        let child = child.clone().upcast::<gtk::Widget>();
+        self.imp().overlays.borrow_mut().push(child.clone());
+        child.set_parent(self);
+    }
+}
+
 pub fn slot_card<F>(
     catalog: Option<&ArtworkCatalog>,
     choices: &BTreeMap<String, String>,
@@ -153,29 +251,66 @@ where
     F: Fn() + 'static,
 {
     let spec = artwork::spec(key).expect("known artwork slot");
-    let builder = crate::ui_builder("slot");
-    let button: gtk::Button = builder.object("card").expect("artwork slot");
-    let well: gtk::Overlay = builder.object("well").expect("slot well");
-    let picture: gtk::Picture = builder.object("picture").expect("slot picture");
-    let spinner_slot: adw::Spinner = builder.object("spinner").expect("slot spinner");
-    let empty_label: gtk::Label = builder.object("empty_label").expect("empty label");
-    // Blueprint text is a placeholder: the catalogue only picks up tr() calls,
-    // so the visible label is set here like every other runtime string.
-    empty_label.set_text(&tr("No artwork"));
-    let label: gtk::Label = builder.object("caption_label").expect("slot caption");
+    // Built in code rather than from the old slot template: the well has to
+    // be the fixed-measure SlotWell above, which a template cannot name.
+    let button = gtk::Button::new();
+    button.add_css_class("card");
+    button.set_size_request(190, 210);
+    button.set_tooltip_text(Some(&tr("Change artwork")));
 
-    well.set_size_request(174, 154);
-    picture.set_size_request(174, 154);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_margin_top(8);
+    content.set_margin_bottom(8);
+    content.set_margin_start(8);
+    content.set_margin_end(8);
+    content.set_valign(gtk::Align::Fill);
+
+    let well = SlotWell::new();
+    well.set_size_request(SLOT_WELL_WIDTH, SLOT_WELL_HEIGHT);
+    well.set_valign(gtk::Align::Fill);
+    well.set_vexpand(true);
+    well.set_overflow(gtk::Overflow::Hidden);
+    well.add_css_class("rounded-art");
+
+    let picture = gtk::Picture::new();
     picture.set_hexpand(true);
     picture.set_vexpand(true);
-
-    button.set_tooltip_text(Some(&tr("Change artwork")));
-    label.set_label(&slot_label(spec.key));
+    picture.set_can_shrink(true);
     picture.set_content_fit(if matches!(key, "portrait" | "logo" | "icon") {
         gtk::ContentFit::Contain
     } else {
         gtk::ContentFit::Cover
     });
+    well.set_child(&picture);
+
+    let spinner_slot = adw::Spinner::new();
+    spinner_slot.set_size_request(24, 24);
+    spinner_slot.set_halign(gtk::Align::Center);
+    spinner_slot.set_valign(gtk::Align::Center);
+    spinner_slot.set_visible(false);
+    well.add_overlay(&spinner_slot);
+
+    let empty_label = gtk::Label::new(Some(&tr("No artwork")));
+    empty_label.set_halign(gtk::Align::Center);
+    empty_label.set_valign(gtk::Align::Center);
+    empty_label.add_css_class("dim-label");
+    empty_label.add_css_class("caption");
+    empty_label.set_visible(false);
+    well.add_overlay(&empty_label);
+
+    content.append(&well);
+
+    let label = gtk::Label::new(None);
+    label.set_xalign(0.0);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_single_line_mode(true);
+    label.set_size_request(-1, 34);
+    label.set_valign(gtk::Align::Start);
+    label.add_css_class("caption");
+    label.set_label(&slot_label(spec.key));
+    content.append(&label);
+
+    button.set_child(Some(&content));
 
     match catalog {
         Some(catalog) => {
