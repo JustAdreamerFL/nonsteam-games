@@ -10,7 +10,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <property name="title">nonsteam games</property>
     <property name="default-width">1000</property>
     <property name="default-height">760</property>
-    <property name="width-request">680</property>
     <property name="height-request">520</property>
     <child>
       <object class="AdwToolbarView">
