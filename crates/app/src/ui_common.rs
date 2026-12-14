@@ -325,6 +325,17 @@ fn dialog_window(dialog: &adw::Dialog) -> Option<gtk::Window> {
         .and_then(|widget| widget.downcast::<gtk::Window>().ok())
 }
 
+/// Width of the window the sheet lives in, or the sheet's own content width
+/// while it has none. Lets callers estimate the width a sheet will actually
+/// be allocated (a bottom-sheet breakout in a narrow window gets the window
+/// width, not its content width) before the first allocation happens.
+pub fn dialog_host_width(dialog: &adw::Dialog) -> i32 {
+    dialog_window(dialog)
+        .map(|window| window.width())
+        .filter(|width| *width > 0)
+        .unwrap_or_else(|| dialog.content_width())
+}
+
 /// The tallest a sheet may become before its content has to scroll.
 ///
 /// A preferences page does not ask for a height, it takes the one it is given,

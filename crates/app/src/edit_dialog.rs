@@ -2,7 +2,7 @@ use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use nonsteam_core::{artwork, live_artwork, sgdb, steam};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -410,6 +410,18 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     loading_box.append(&spinner);
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
+    // Same responsive wrapping as the add flow's artwork page: the column
+    // count follows the width the sheet is allocated, so a narrow window
+    // gets two or one columns instead of a clipped third.
+    let slot_cards: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
+    let slot_columns = Rc::new(Cell::new(artwork_ui::initial_slots_columns(&dialog)));
+    artwork_ui::wire_slots_reflow(
+        &slots_grid,
+        &dialog,
+        slot_cards.clone(),
+        slot_columns.clone(),
+    );
+
     dialog.set_title(&tr("Artwork"));
     variant_title.set_title(&tr("Artwork"));
     intro_group.set_title(&game.name);
@@ -440,6 +452,8 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         loading_box_for_load.set_visible(true);
         let game = game_for_load.clone();
         let slots_grid = slots_grid.clone();
+        let slot_cards = slot_cards.clone();
+        let slot_columns = slot_columns.clone();
         let catalog_slot = catalog_for_load.clone();
         let parent = dialog_for_load.clone();
         let apply = apply_for_load.clone();
@@ -471,7 +485,8 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 while let Some(child) = slots_grid.first_child() {
                     slots_grid.remove(&child);
                 }
-                for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
+                let mut built = Vec::new();
+                for spec in artwork_ui::slot_specs().iter() {
                     let key = spec.key.to_string();
                     let catalog_for_card = catalog_value.clone();
                     let choices_for_card = choices.clone();
@@ -508,8 +523,10 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                                 );
                             }
                         });
-                    slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
+                    built.push(card);
                 }
+                *slot_cards.borrow_mut() = built.clone();
+                artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
                 status.set_label("");
                 apply.set_sensitive(false);
                 ui_common::fit_dialog_to_content_later(&parent);

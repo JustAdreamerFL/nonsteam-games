@@ -603,6 +603,18 @@ fn build_review_page(
     }
     install.set_sensitive(false);
 
+    // The cards wrap to the width the sheet actually gets: at a full-size
+    // dialog that is the designed three columns, in a bottom-sheet breakout
+    // in a narrow window it is two or one instead of a clipped third column.
+    let slot_cards: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
+    let slot_columns = Rc::new(Cell::new(artwork_ui::initial_slots_columns(parent)));
+    artwork_ui::wire_slots_reflow(
+        &slots_grid,
+        parent,
+        slot_cards.clone(),
+        slot_columns.clone(),
+    );
+
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let holder: RebuildHolder = Rc::new(RefCell::new(None));
@@ -612,12 +624,15 @@ fn build_review_page(
         let holder = holder.clone();
         let parent = parent.clone();
         let slots_grid = slots_grid.clone();
+        let slot_cards = slot_cards.clone();
+        let slot_columns = slot_columns.clone();
         Rc::new(move || {
             while let Some(child) = slots_grid.first_child() {
                 slots_grid.remove(&child);
             }
             let catalog_value = catalog.borrow().clone();
-            for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
+            let mut built = Vec::new();
+            for spec in artwork_ui::slot_specs().iter() {
                 let key = spec.key.to_string();
                 let catalog_for_card = catalog_value.clone();
                 let choices_for_card = choices.clone();
@@ -655,8 +670,10 @@ fn build_review_page(
                             );
                         }
                     });
-                slots_grid.attach(&card, (index % 3) as i32, (index / 3) as i32, 1, 1);
+                built.push(card);
             }
+            *slot_cards.borrow_mut() = built.clone();
+            artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
             ui_common::fit_dialog_to_content_later(&parent);
         })
     };

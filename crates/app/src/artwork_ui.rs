@@ -205,6 +205,94 @@ where
     button
 }
 
+/// Width one slot card column needs: the 174 px well plus button padding,
+/// at the 10 px column spacing the grids use. Three columns is the design
+/// width at a full-size dialog; narrower sheets (a bottom-sheet breakout
+/// in a small window) get two or one instead of clipping the third column
+/// off the right edge, which is what a fixed three-column grid does when
+/// the sheet is allocated less than its content width.
+const SLOT_COLUMN_WIDTH: i32 = 190;
+
+pub fn slots_columns_for_width(available_width: i32) -> i32 {
+    ((available_width + 10) / SLOT_COLUMN_WIDTH).clamp(1, 3)
+}
+
+/// Column count to start with, estimated from the window the dialog lives
+/// in before the first allocation says the real width. The estimate only
+/// has to be right at the common widths; the size-allocate reflow below
+/// corrects it on the first frame that disagrees.
+pub fn initial_slots_columns(dialog: &adw::Dialog) -> i32 {
+    let host = ui_common::dialog_host_width(dialog);
+    // A sheet wider than its window breaks out to a bottom sheet spanning
+    // the window (minus its margins); otherwise it keeps its content width.
+    let sheet = if host < dialog.content_width() {
+        host - 25
+    } else {
+        dialog.content_width()
+    };
+    // Page margins, group margins and the preferences clamp together take
+    // roughly 96 px off the sheet width before the grid is measured.
+    slots_columns_for_width((sheet - 96).max(SLOT_COLUMN_WIDTH))
+}
+
+/// Attach cards to the grid at `columns` per row.
+pub fn attach_slot_cards(grid: &gtk::Grid, cards: &[gtk::Button], columns: i32) {
+    for (index, card) in cards.iter().enumerate() {
+        let index = index as i32;
+        grid.attach(card, index % columns, index / columns, 1, 1);
+    }
+}
+
+/// Keep the slot grid wrapped to the width it is actually allocated. Card
+/// pictures report their texture size as natural width, so a wrapping
+/// container would put one card per row at every width; instead the grid
+/// keeps its fixed columns and this watch re-attaches the same cards at a
+/// new column count whenever the allocated width crosses a threshold.
+/// GTK4 has no allocation signal, so the width is polled at the same
+/// 120 ms cadence as the window size watcher and stops with the dialog.
+/// Re-attaching triggers a resize, but at the new column count the next
+/// poll computes the same count and does nothing, so it cannot loop.
+pub fn wire_slots_reflow(
+    grid: &gtk::Grid,
+    dialog: &adw::Dialog,
+    cards: Rc<RefCell<Vec<gtk::Button>>>,
+    columns: Rc<Cell<i32>>,
+) {
+    let closed = Rc::new(Cell::new(false));
+    let closed_flag = closed.clone();
+    dialog.connect_closed(move |_| closed_flag.set(true));
+    let grid_weak = grid.downgrade();
+    let dialog_weak = dialog.downgrade();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
+        if closed.get() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        let Some(grid) = grid_weak.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        // The grid reports its own natural width when it overflows, so the
+        // width that decides the column count is the sheet's allocated
+        // width: the grid wraps to what is left of it after the page and
+        // group margins, the same estimate the initial count uses.
+        let sheet_width = dialog_weak
+            .upgrade()
+            .and_then(|dialog| dialog.child())
+            .map(|child| child.width())
+            .unwrap_or(0);
+        if sheet_width > 0 {
+            let wanted = slots_columns_for_width((sheet_width - 96).max(SLOT_COLUMN_WIDTH));
+            if wanted != columns.get() {
+                columns.set(wanted);
+                while let Some(child) = grid.first_child() {
+                    grid.remove(&child);
+                }
+                attach_slot_cards(&grid, &cards.borrow(), wanted);
+            }
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+}
+
 fn load_picture(
     picture: &gtk::Picture,
     spinner: Option<&adw::Spinner>,
