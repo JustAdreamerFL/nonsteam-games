@@ -16,6 +16,7 @@ mod add_dialog;
 mod add_search;
 mod artwork_ui;
 mod edit_dialog;
+mod grid_keys;
 mod i18n;
 mod image_cache;
 mod library;
@@ -402,7 +403,12 @@ fn build_ui(app: &adw::Application) {
         cef_banner,
     });
 
+    grid_keys::install(&refs);
     library::refresh(&refs);
+    // The header's add button takes the first focus so the grid does not start
+    // with an invisible focus on its first card. A first Tab then walks the
+    // grid from that card on, which is what a keyboard user expects.
+    add.grab_focus();
 
     add.connect_clicked({
         let refs = refs.clone();

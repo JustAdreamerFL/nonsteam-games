@@ -49,6 +49,7 @@ pub fn refresh(refs: &Rc<UiRefs>) {
     for game in &games {
         let card = game_card(refs, game);
         refs.flow.append(&card);
+        crate::grid_keys::relax_cell(&card);
     }
 }
 
