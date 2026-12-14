@@ -8,14 +8,14 @@ Adw.Dialog setup_dialog {
   Adw.ToolbarView {
     [top]
     Adw.HeaderBar {
-      title-widget: Adw.WindowTitle {
+      title-widget: Adw.WindowTitle setup_title {
         title: "SteamGridDB artwork";
       };
     }
 
     content: Adw.PreferencesPage {
-      Adw.PreferencesGroup welcome_group {
-        title: "Welcome to nonsteam games";
+      Adw.PreferencesGroup key_group {
+        title: "SteamGridDB API key";
         description: "SteamGridDB provides better artwork. Paste your API key below, or skip and keep plain Steam artwork.";
 
         Adw.ActionRow link_row {

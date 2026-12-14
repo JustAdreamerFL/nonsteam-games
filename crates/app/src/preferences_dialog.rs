@@ -128,8 +128,9 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         move |_| {
             let refs_done = refs.clone();
             let status_done = status.clone();
+            let dialog_done = dialog.clone();
             live_status::restart_steam(&refs, &dialog, move || {
-                refresh_status(&refs_done, &status_done);
+                refresh_status(&refs_done, &status_done, dialog_done.clone());
             });
         }
     });
@@ -137,7 +138,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let enabled = live_artwork::enabled();
     live_row.set_active(enabled);
     live_expander.set_expanded(enabled);
-    refresh_status(refs, &status);
+    refresh_status(refs, &status, dialog.clone());
 
     let updating = Rc::new(Cell::new(false));
     let updating_for_signal = updating.clone();
@@ -163,7 +164,11 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
             };
             match live_artwork::set_enabled(&root, false) {
                 Ok(()) => {
-                    refresh_status(&refs_for_signal, &status_for_signal);
+                    refresh_status(
+                        &refs_for_signal,
+                        &status_for_signal,
+                        dialog_for_signal.clone(),
+                    );
                     ui_common::toast(
                         &refs_for_signal.toast,
                         &tr("Live artwork disabled. Restart Steam to close the debug port."),
@@ -177,10 +182,13 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
             return;
         }
 
+        // Short on purpose: the full warnings already stand in the expander
+        // rows above the switch. This dialog only states the consequence
+        // and asks whether the user is sure.
         let alert = adw::AlertDialog::builder()
             .heading(tr("Enable Steam's debug port?"))
             .body(tr(
-                "nonsteam games will ask Steam to open its internal CEF debugging port so artwork changes can apply without a restart.\n\nWhile it is on, any program running as your user can control Steam, change settings, or show fake dialogs. Enable it only on a computer you trust, and leave it off on shared PCs and Steam Decks.\n\nSteam must be restarted after this change.",
+                "Any program running as you can control Steam while the debug port is on. Steam must restart after this change.\n\nAre you sure?",
             ))
             .build();
         alert.add_response("cancel", &tr("Cancel"));
@@ -194,6 +202,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         let refs = refs_for_signal.clone();
         let status = status_for_signal.clone();
         let dialog = dialog_for_signal.clone();
+        let dialog_for_refresh = dialog.clone();
         alert.connect_response(None, move |_, response| {
             if response != "enable" {
                 set_switch(&row, &updating, false);
@@ -206,7 +215,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
             };
             match live_artwork::set_enabled(&root, true) {
                 Ok(()) => {
-                    refresh_status(&refs, &status);
+                    refresh_status(&refs, &status, dialog_for_refresh.clone());
                     ui_common::toast(
                         &refs.toast,
                         &tr("Live artwork enabled. Restart Steam to activate the debug port."),
@@ -222,12 +231,25 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         alert.present(Some(&dialog));
     });
 
+    // The key dialog stacks on top of Preferences instead of replacing it,
+    // so closing it lands back here with the row already refreshed.
     setup.connect_clicked({
         let dialog = dialog.clone();
         let refs = refs.clone();
+        let key_row = key_row.clone();
+        let setup = setup.clone();
         move |_| {
-            dialog.close();
-            setup_dialog::open_setup_dialog(&refs);
+            let key_row = key_row.clone();
+            let setup = setup.clone();
+            setup_dialog::open_setup_dialog(&refs, &dialog, move || {
+                let has_key = sgdb::has_key();
+                key_row.set_subtitle(&if has_key {
+                    tr("Configured")
+                } else {
+                    tr("Not configured")
+                });
+                setup.set_label(&if has_key { tr("Change") } else { tr("Set up") });
+            });
         }
     });
 
@@ -253,12 +275,17 @@ fn set_switch(row: &adw::SwitchRow, updating: &Rc<Cell<bool>>, active: bool) {
 }
 
 /// Re-read the CEF state and paint the pill, the tinted row and the library
-/// banner. The probe talks HTTP, so it runs on a worker thread.
-fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow) {
+/// banner. The probe talks HTTP, so it runs on a worker thread. The sheet is
+/// refitted when the answer lands: the status text replaces the placeholder
+/// from the blueprint, and that text can be a line taller or shorter, so
+/// without the refit the sheet keeps the placeholder height and the last row
+/// hides behind a scrollbar that a few pixels of height would remove.
+fn refresh_status(refs: &Rc<UiRefs>, status: &StatusRow, dialog: adw::PreferencesDialog) {
     let status = status.clone();
     let banner = refs.cef_banner.clone();
     ui_common::run_async(live_status::detect, move |state| {
         status.set_state(state);
+        ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
         live_status::apply_banner(&banner, state);
     });
 }

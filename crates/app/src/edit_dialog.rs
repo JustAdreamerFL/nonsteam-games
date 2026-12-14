@@ -82,27 +82,28 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let saved_id = Rc::new(RefCell::new(steam::stored_store_appid(game)));
     save.set_visible(false);
 
-    if sgdb::has_key() {
-        artwork_row.set_title(&tr("Artwork Variants"));
-        artwork_row.set_subtitle(&tr("Pick a different SteamGridDB variant for each type."));
-        artwork_button.set_label(&tr("Change"));
-        let refs_for_change = refs.clone();
-        let game_for_change = game.clone();
-        artwork_button.connect_clicked(move |_| {
-            open_variant_editor(&refs_for_change, &game_for_change);
-        });
-    } else {
-        artwork_row.set_title(&tr("SteamGridDB API key"));
-        artwork_row.set_subtitle(&tr("Add a key to change artwork variants."));
-        artwork_button.set_label(&tr("Set up"));
-        artwork_button.add_css_class("suggested-action");
-        let refs_for_setup = refs.clone();
-        let dialog_for_setup = dialog.clone();
-        artwork_button.connect_clicked(move |_| {
-            dialog_for_setup.close();
-            crate::setup_dialog::open_setup_dialog(&refs_for_setup);
-        });
-    }
+    // One handler decided at click time: after a key is saved in the stacked
+    // setup dialog the same button opens the variant editor, and the edit
+    // sheet underneath keeps any half typed name and app ID throughout.
+    refresh_artwork_row(&artwork_row, &artwork_button);
+    let refs_for_artwork = refs.clone();
+    let game_for_artwork = game.clone();
+    let dialog_for_artwork = dialog.clone();
+    let row_for_refresh = artwork_row.clone();
+    let button_for_refresh = artwork_button.clone();
+    artwork_button.connect_clicked(move |_| {
+        if sgdb::has_key() {
+            open_variant_editor(&refs_for_artwork, &game_for_artwork);
+        } else {
+            let row = row_for_refresh.clone();
+            let button = button_for_refresh.clone();
+            crate::setup_dialog::open_setup_dialog(
+                &refs_for_artwork,
+                &dialog_for_artwork,
+                move || refresh_artwork_row(&row, &button),
+            );
+        }
+    });
 
     let refs_for_reset = refs.clone();
     let game_for_reset = game.clone();
@@ -297,6 +298,22 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     }
 }
 
+/// The artwork row follows the key state: with a key it opens the variant
+/// editor, without one it offers the stacked setup dialog instead.
+fn refresh_artwork_row(row: &adw::ActionRow, button: &gtk::Button) {
+    if sgdb::has_key() {
+        row.set_title(&tr("Artwork Variants"));
+        row.set_subtitle(&tr("Pick a different SteamGridDB variant for each type."));
+        button.set_label(&tr("Change"));
+        button.remove_css_class("suggested-action");
+    } else {
+        row.set_title(&tr("SteamGridDB API key"));
+        row.set_subtitle(&tr("Add a key to change artwork variants."));
+        button.set_label(&tr("Set up"));
+        button.add_css_class("suggested-action");
+    }
+}
+
 fn confirm_reset(
     refs: &Rc<UiRefs>,
     game: &steam::LibraryGame,
@@ -375,6 +392,7 @@ fn confirm_remove(
 fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
+    let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
     let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
     let status: gtk::Label = builder.object("status_label").expect("status label");
@@ -385,6 +403,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
     dialog.set_title(&tr("Artwork"));
+    variant_title.set_title(&tr("Artwork"));
     intro_group.set_title(&game.name);
     intro_group.set_description(Some(&tr(
         "This is what Steam uses now. Click a card to change only that artwork.",
@@ -428,6 +447,10 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                             "Could not load the artwork: {error}",
                             &[("error", &error)],
                         ));
+                        // The loading box is gone now, so the sheet has to
+                        // give its height back instead of keeping the empty
+                        // strip it measured while loading.
+                        ui_common::fit_dialog_to_content_later(&parent);
                         return;
                     }
                 };

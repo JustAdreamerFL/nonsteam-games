@@ -14,7 +14,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child type="top">
           <object class="AdwHeaderBar">
             <property name="title-widget">
-              <object class="AdwWindowTitle">
+              <object class="AdwWindowTitle" id="artwork_title">
                 <property name="title">Artwork</property>
               </object>
             </property>

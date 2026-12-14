@@ -544,7 +544,7 @@ fn build_ui(app: &adw::Application) {
     if !sgdb::has_key() && !sgdb::setup_dismissed() {
         let refs = refs.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
-            setup_dialog::open_setup_dialog(&refs);
+            setup_dialog::open_setup_dialog(&refs, &refs.window, || {});
         });
     }
 
@@ -574,7 +574,7 @@ fn build_ui(app: &adw::Application) {
     if std::env::var_os("NONSTEAM_TEST_OPEN_SETUP").is_some() {
         let refs = refs.clone();
         glib::timeout_add_seconds_local_once(1, move || {
-            setup_dialog::open_setup_dialog(&refs);
+            setup_dialog::open_setup_dialog(&refs, &refs.window, || {});
         });
     }
 

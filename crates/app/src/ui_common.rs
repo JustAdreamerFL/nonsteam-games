@@ -3,7 +3,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -230,6 +230,10 @@ thread_local! {
     /// those reports to one refit per frame instead of one per report.
     static RESIZE_PENDING: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
         const { RefCell::new(Vec::new()) };
+
+    /// Dialogs that already run the window size poll described below.
+    static WINDOW_POLL_WATCHED: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Keep the sheet at least as tall as it is right now, until the matching
@@ -431,7 +435,53 @@ fn arm_dialog_resize_watcher(dialog: &adw::Dialog) {
     });
 }
 
+/// Fallback size watcher for backends whose surface layout signal does not
+/// report every toplevel resize. The sheet then kept the height fitted into
+/// the old window after the window grew, scrollbar included, even though the
+/// surface handler was connected. Polling the window size while the sheet is
+/// open costs two integer compares per tick at the same 120 ms cadence as
+/// the content settle poll, and stops on the dialog's own `closed` signal.
+fn start_window_size_poll(dialog: &adw::Dialog) {
+    let already = WINDOW_POLL_WATCHED.with(|slot| {
+        let mut watched = slot.borrow_mut();
+        watched.retain(|entry| entry.upgrade().is_some());
+        if watched
+            .iter()
+            .any(|entry| entry.upgrade().as_ref() == Some(dialog))
+        {
+            return true;
+        }
+        watched.push(dialog.downgrade());
+        false
+    });
+    if already {
+        return;
+    }
+    let closed = Rc::new(Cell::new(false));
+    let closed_flag = closed.clone();
+    dialog.connect_closed(move |_| closed_flag.set(true));
+    let target = dialog.downgrade();
+    let mut last_size: Option<(i32, i32)> = None;
+    glib::timeout_add_local(Duration::from_millis(120), move || {
+        if closed.get() {
+            return glib::ControlFlow::Break;
+        }
+        let Some(dialog) = target.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        if let Some(window) = dialog_window(&dialog) {
+            let size = (window.width(), window.height());
+            if last_size.is_some_and(|last| last != size) {
+                schedule_dialog_resize_refit(&dialog);
+            }
+            last_size = Some(size);
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
 fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
+    start_window_size_poll(dialog);
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
         println!(

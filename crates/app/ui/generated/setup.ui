@@ -14,7 +14,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child type="top">
           <object class="AdwHeaderBar">
             <property name="title-widget">
-              <object class="AdwWindowTitle">
+              <object class="AdwWindowTitle" id="setup_title">
                 <property name="title">SteamGridDB artwork</property>
               </object>
             </property>
@@ -23,8 +23,8 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <property name="content">
           <object class="AdwPreferencesPage">
             <child>
-              <object class="AdwPreferencesGroup" id="welcome_group">
-                <property name="title">Welcome to nonsteam games</property>
+              <object class="AdwPreferencesGroup" id="key_group">
+                <property name="title">SteamGridDB API key</property>
                 <property name="description">SteamGridDB provides better artwork. Paste your API key below, or skip and keep plain Steam artwork.</property>
                 <child>
                   <object class="AdwActionRow" id="link_row">

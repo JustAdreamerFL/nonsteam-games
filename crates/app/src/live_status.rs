@@ -35,8 +35,15 @@ pub enum CefState {
 /// Blocking probe: HTTP call plus a TCP connect, so call it from
 /// [`crate::ui_common::run_async`], never on the GTK main loop.
 pub fn detect() -> CefState {
+    // When live apply is off the state is Off no matter what the port does,
+    // so the HTTP probe is skipped entirely. Probing anyway made the
+    // off state arrive up to a second late, after the preferences sheet
+    // had already settled at the placeholder height.
+    if !live_artwork::enabled() {
+        return CefState::Off;
+    }
     classify(
-        live_artwork::enabled(),
+        true,
         live_artwork::probe(),
         live_artwork::port_listening(),
         paths::steam_running(),

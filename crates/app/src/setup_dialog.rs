@@ -8,11 +8,19 @@ use crate::i18n::tr;
 use crate::ui_common;
 use crate::{UiRefs, rebuild_menu, ui_builder};
 
-pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
+/// Open the SteamGridDB key dialog on `parent`, so a dialog that led here
+/// (Preferences, or the edit sheet) stays open underneath and the user
+/// returns to it when this closes. `on_closed` runs after the key state was
+/// re-read by the caller, never by this dialog.
+pub fn open_setup_dialog(
+    refs: &Rc<UiRefs>,
+    parent: &impl IsA<gtk::Widget>,
+    on_closed: impl Fn() + 'static,
+) {
     let builder = ui_builder("setup");
     let dialog: adw::Dialog = builder.object("setup_dialog").expect("setup dialog");
-    let welcome_group: adw::PreferencesGroup =
-        builder.object("welcome_group").expect("welcome group");
+    let setup_title: adw::WindowTitle = builder.object("setup_title").expect("setup title");
+    let key_group: adw::PreferencesGroup = builder.object("key_group").expect("key group");
     let link_row: adw::ActionRow = builder.object("link_row").expect("link row");
     let link_button: gtk::LinkButton = builder.object("link_button").expect("link button");
     let key_row: adw::PasswordEntryRow = builder.object("key_row").expect("key row");
@@ -21,8 +29,9 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
     let save: gtk::Button = builder.object("save_button").expect("save button");
 
     dialog.set_title(&tr("SteamGridDB artwork"));
-    welcome_group.set_title(&tr("Welcome to nonsteam games"));
-    welcome_group.set_description(Some(&tr(
+    setup_title.set_title(&tr("SteamGridDB artwork"));
+    key_group.set_title(&tr("SteamGridDB API key"));
+    key_group.set_description(Some(&tr(
         "SteamGridDB provides better artwork. Paste your API key below, or skip and keep plain Steam artwork.",
     )));
     link_row.set_title(&tr("Get API key manually"));
@@ -55,10 +64,15 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
             if key.is_empty() {
                 status_row.set_title(&tr("Paste your API key first."));
                 status_row.set_visible(true);
+                // The row was hidden at present time, so the sheet measured
+                // without it. Growing it now keeps the footer from covering
+                // the status text.
+                ui_common::fit_dialog_to_content_later(&dialog);
                 return;
             }
             status_row.set_title(&tr("Checking key…"));
             status_row.set_visible(true);
+            ui_common::fit_dialog_to_content_later(&dialog);
             key_row.set_sensitive(false);
             save.set_sensitive(false);
             let dialog = dialog.clone();
@@ -74,6 +88,7 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
                         if let Err(error) = sgdb::save_key(key_row.text().trim()) {
                             status_row.set_title(&format!("{}: {error}", tr("Save key")));
                             save.set_sensitive(true);
+                            ui_common::fit_dialog_to_content_later(&dialog);
                             return;
                         }
                         status_row.set_title(&tr("Key saved. SteamGridDB artwork is ready."));
@@ -85,18 +100,21 @@ pub fn open_setup_dialog(refs: &Rc<UiRefs>) {
                             "That key didn't work. Check it and your connection, or skip.",
                         ));
                         save.set_sensitive(true);
+                        ui_common::fit_dialog_to_content_later(&dialog);
                     }
                 },
             );
         }
     });
 
+    let on_closed = Rc::new(on_closed);
     dialog.connect_closed({
         let refs = refs.clone();
         move |_| {
             sgdb::mark_setup_dismissed();
             rebuild_menu(&refs);
+            on_closed();
         }
     });
-    crate::present_dialog("setup", &dialog, &refs.window);
+    crate::present_dialog("setup", &dialog, parent);
 }

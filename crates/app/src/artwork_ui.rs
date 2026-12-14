@@ -253,11 +253,13 @@ pub fn open_picker_dialog(
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
     let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
+    let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
     let flow: gtk::FlowBox = builder.object("picker_flow").expect("picker flow");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
 
     dialog.set_title(&slot_label(spec.key));
+    picker_title.set_title(&slot_label(spec.key));
     let items = picker_items(key, catalog);
     if items.is_empty() {
         empty.set_title(&tr("No variants available"));
@@ -337,6 +339,7 @@ fn open_preview_dialog(
 ) {
     let builder = crate::ui_builder("preview");
     let dialog: adw::Dialog = builder.object("preview_dialog").expect("preview dialog");
+    let preview_title: adw::WindowTitle = builder.object("preview_title").expect("preview title");
     let previous: gtk::Button = builder.object("previous_button").expect("previous");
     let next: gtk::Button = builder.object("next_button").expect("next");
     let zoom_out: gtk::Button = builder.object("zoom_out_button").expect("zoom out");
@@ -347,6 +350,7 @@ fn open_preview_dialog(
     let use_button: gtk::Button = builder.object("use_button").expect("use button");
 
     dialog.set_title(&slot_label(key));
+    preview_title.set_title(&slot_label(key));
     previous.set_tooltip_text(Some(&tr("Previous variant")));
     next.set_tooltip_text(Some(&tr("Next variant")));
     zoom_out.set_tooltip_text(Some(&tr("Zoom out")));

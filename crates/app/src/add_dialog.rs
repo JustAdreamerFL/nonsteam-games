@@ -44,6 +44,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     let builder = ui_builder("add-select");
     let select_page: adw::NavigationPage = builder.object("select_page").expect("select page");
+    let select_title: adw::WindowTitle = builder.object("select_title").expect("select title");
+    let executable_group: adw::PreferencesGroup = builder
+        .object("executable_group")
+        .expect("executable group");
     let executable_row: adw::ActionRow = builder.object("executable_row").expect("executable row");
     let drop_hint: adw::ActionRow = builder.object("drop_hint").expect("drop hint");
     let choose_button: gtk::Button = builder.object("choose_button").expect("choose button");
@@ -58,6 +62,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     dialog.set_title(&tr("Add Game"));
     select_page.set_title(&tr("Add Game"));
+    // The visible header title is the page's own WindowTitle, not the
+    // dialog title, so it needs the translated string too.
+    select_title.set_title(&tr("Add Game"));
+    executable_group.set_title(&tr("Game executable"));
     executable_row.set_title(&tr("Game executable"));
     executable_row.set_subtitle(&tr("Choose the game executable first."));
     drop_hint.set_title(&tr("Drag and drop"));
@@ -70,6 +78,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         "It will be used exactly like a file chosen with Choose….",
     ));
     name_row.set_title(&tr("Game name"));
+    search_button.set_label(&tr("Search Steam"));
+    appid_row.set_title(&tr("Steam app ID"));
+    use_appid.set_label(&tr("Use"));
+    continue_button.set_label(&tr("Continue"));
     match_group.set_title(&tr("Steam match"));
     match_row.set_title(&tr("Matching game"));
     match_row.set_subtitle(&tr("Search to find a match"));
@@ -333,6 +345,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let name_row = name_row.clone();
         let match_group = match_group.clone();
         let display_match = display_match.clone();
+        let dialog = dialog.clone();
         Rc::new(move || {
             let raw = appid_row.text().trim().to_string();
             let Ok(id) = raw.parse::<u64>() else {
@@ -345,9 +358,13 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             }
             match_group.set_visible(true);
             match_group.set_description(Some(&tr("Looking up the Steam app ID…")));
+            // The group can appear here before any automatic suggestion ran,
+            // so the sheet follows it the same way the search paths do.
+            ui_common::fit_dialog_to_content_later(&dialog);
             let fallback_name = name_row.text().trim().to_string();
             let display_match = display_match.clone();
             let match_group = match_group.clone();
+            let dialog_for_done = dialog.clone();
             ui_common::run_async(
                 move || artwork::app_details(id),
                 move |details| {
@@ -366,6 +383,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                     match_group.set_description(Some(&tr(
                         "Matching game overridden by the Steam app ID.",
                     )));
+                    ui_common::fit_dialog_to_content_later(&dialog_for_done);
                 },
             );
         })
@@ -548,6 +566,7 @@ fn build_review_page(
 ) -> adw::NavigationPage {
     let builder = ui_builder("add-artwork");
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
+    let artwork_title: adw::WindowTitle = builder.object("artwork_title").expect("artwork title");
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
     let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
     let install: gtk::Button = builder.object("install_button").expect("install button");
@@ -557,6 +576,7 @@ fn build_review_page(
         .expect("add another label");
 
     page.set_title(&tr("Artwork"));
+    artwork_title.set_title(&tr("Artwork"));
     group.set_title(name);
     group.set_description(Some(&tr(
         "These images will be used for the game in your Steam library. Click an artwork to change its variant.",
