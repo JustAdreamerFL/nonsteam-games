@@ -64,7 +64,16 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.value }}
           LINUX_SKIP_INSTALLER: "1"
-        run: ./packaging/linux-build.sh "$VERSION"
+          # Build identity for the About debug info. The values come from the
+          # workflow, not from git inside the build: the container checkout
+          # is owned by another user, so git calls there fail and the binary
+          # used to report itself as a local build.
+          NSG_BUILD_COMMIT: ${{ github.sha }}
+          NSG_BUILD_LOCAL: "0"
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then export NSG_BUILD_TAG="$GITHUB_REF_NAME"; fi
+          export NSG_BUILD_DATE="$(git -c safe.directory='*' log -1 --format=%cs 2>/dev/null || true)"
+          ./packaging/linux-build.sh "$VERSION"
       - name: Package the payload for the installer job
         run: |
           set -euo pipefail
@@ -171,8 +180,15 @@ jobs:
       - name: Build Windows packages
         env:
           VERSION: ${{ steps.version.outputs.value }}
+          # Same build identity as the Linux job: the git subprocess of the
+          # build script does not work here, so the workflow supplies the
+          # commit and the serviced flag itself.
+          NSG_BUILD_COMMIT: ${{ github.sha }}
+          NSG_BUILD_LOCAL: "0"
         run: |
           set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then export NSG_BUILD_TAG="$GITHUB_REF_NAME"; fi
+          export NSG_BUILD_DATE="$(git -c safe.directory='*' log -1 --format=%cs 2>/dev/null || true)"
           export MINGW_PREFIX=/clang64
           export PATH="/c/Users/runneradmin/.cargo/bin:/clang64/bin:$PATH"
           export PKG_CONFIG_PATH=/clang64/lib/pkgconfig

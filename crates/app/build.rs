@@ -71,7 +71,11 @@ fn main() {
 /// runtime stack and, for a real build, the exact commit.
 fn emit_about_metadata(manifest_dir: &Path) {
     let git = |args: &[&str]| -> Option<String> {
+        // CI builds run as a different user than the checkout owner (root in
+        // the Fedora container), and git then refuses with "dubious
+        // ownership" unless the directory is marked safe.
         let output = Command::new("git")
+            .args(["-c", "safe.directory=*"])
             .args(args)
             .current_dir(manifest_dir)
             .output()
@@ -83,16 +87,36 @@ fn emit_about_metadata(manifest_dir: &Path) {
         (!text.is_empty()).then_some(text)
     };
 
-    let commit = git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_else(|| "unknown".into());
-    let tag = git(&["describe", "--tags", "--exact-match"]).unwrap_or_default();
-    let date = git(&["log", "-1", "--format=%cs"]).unwrap_or_default();
+    // Packaging can supply the build identity itself. The release workflow
+    // does, because asking git from inside the build is not reliable there:
+    // the Linux container checkout fails the ownership check and the Windows
+    // job has no working git subprocess, so every serviced binary came out
+    // as "Local build". An explicit `NSG_BUILD_*` value wins over git, and
+    // `NSG_BUILD_LOCAL=0` marks a serviced build outright.
+    let env_value = |name: &str| {
+        println!("cargo:rerun-if-env-changed={name}");
+        env::var(name).ok().filter(|value| !value.is_empty())
+    };
+    let commit = env_value("NSG_BUILD_COMMIT")
+        .map(|value| value.chars().take(12).collect())
+        .unwrap_or_else(|| {
+            git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_else(|| "unknown".into())
+        });
+    let tag = env_value("NSG_BUILD_TAG")
+        .unwrap_or_else(|| git(&["describe", "--tags", "--exact-match"]).unwrap_or_default());
+    let date = env_value("NSG_BUILD_DATE")
+        .unwrap_or_else(|| git(&["log", "-1", "--format=%cs"]).unwrap_or_default());
     let dirty = git(&["status", "--porcelain"])
         .map(|text| !text.is_empty())
         .unwrap_or(true);
     let profile = env::var("PROFILE").unwrap_or_default();
     // A debug build, or a release built from a dirty tree, is a local build:
     // its commit does not describe the binary that is running.
-    let local = dirty || profile != "release";
+    let local = match env_value("NSG_BUILD_LOCAL").as_deref() {
+        Some("0") => false,
+        Some(_) => true,
+        None => dirty || profile != "release",
+    };
     let rust = Command::new(env::var("RUSTC").unwrap_or_else(|_| "rustc".into()))
         .arg("--version")
         .output()
