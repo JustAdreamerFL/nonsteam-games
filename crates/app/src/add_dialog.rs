@@ -17,7 +17,7 @@ use crate::{UiRefs, add_search, library, ui_builder};
 
 type Rebuild = Rc<dyn Fn()>;
 type RebuildHolder = Rc<RefCell<Option<Rebuild>>>;
-type DisplayMatch = Rc<dyn Fn(artwork::SearchResult, &str, bool)>;
+type DisplayMatch = Rc<dyn Fn(artwork::SearchResult, &str)>;
 
 #[derive(Default, Clone)]
 struct AddState {
@@ -25,7 +25,6 @@ struct AddState {
     name: String,
     results: Vec<artwork::SearchResult>,
     selected: Option<artwork::SearchResult>,
-    overridden: bool,
 }
 
 pub fn open_add_dialog(refs: &Rc<UiRefs>) {
@@ -56,8 +55,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let match_row: adw::ActionRow = builder.object("match_row").expect("match row");
     let change_match: gtk::Button = builder.object("change_match").expect("change match");
     let search_button: gtk::Button = builder.object("search_button").expect("search button");
-    let appid_row: adw::EntryRow = builder.object("appid_row").expect("appid row");
-    let use_appid: gtk::Button = builder.object("use_appid").expect("use appid");
     let continue_button: gtk::Button = builder.object("continue_button").expect("continue button");
 
     dialog.set_title(&tr("Add Game"));
@@ -79,8 +76,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     ));
     name_row.set_title(&tr("Game name"));
     search_button.set_label(&tr("Search Steam"));
-    appid_row.set_title(&tr("Steam app ID"));
-    use_appid.set_label(&tr("Use"));
     continue_button.set_label(&tr("Continue"));
     match_group.set_title(&tr("Steam match"));
     match_row.set_title(&tr("Matching game"));
@@ -113,16 +108,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     let state = Rc::new(RefCell::new(AddState::default()));
 
-    // Display one explicit match: a pick from the Steam search page or a
-    // manually overridden Steam app ID.
+    // Display one explicit match: a pick from the Steam search page or the
+    // matching-game list.
     let display_match: DisplayMatch = {
         let state = state.clone();
         let match_row = match_row.clone();
         let match_group = match_group.clone();
         let change_match = change_match.clone();
-        let appid_row = appid_row.clone();
-        Rc::new(move |picked, subtitle, overridden| {
-            appid_row.set_text(&picked.id.to_string());
+        Rc::new(move |picked, subtitle| {
             match_row.set_subtitle(&format!("{} · {}", picked.name, picked.id));
             change_match.set_visible(false);
             match_group.set_visible(true);
@@ -130,7 +123,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let mut value = state.borrow_mut();
             value.results.clear();
             value.selected = Some(picked);
-            value.overridden = overridden;
         })
     };
 
@@ -142,13 +134,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_row = match_row.clone();
         let change_match = change_match.clone();
         let name_row = name_row.clone();
-        let appid_row = appid_row.clone();
         // A spinner on the match row is the whole loading state: the subtitle
         // and the group description stay empty until the result lands, so
         // nothing on screen changes text (and re-measures) between the group
         // appearing and the match arriving. Everything that belongs to the
         // searching state is set synchronously before the fit below, so the
-        // group, the app ID row and the spinner appear in the same frame.
+        // group and the spinner appear in the same frame.
         let search_spinner = ui_common::loading_spinner();
         let spinner_shown = Rc::new(Cell::new(false));
         #[cfg(debug_assertions)]
@@ -157,7 +148,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         Rc::new(move || {
             let term = name_row.text().trim().to_string();
             match_group.set_visible(true);
-            appid_row.set_visible(true);
             change_match.set_visible(false);
             match_row.set_subtitle("");
             match_group.set_description(None);
@@ -178,7 +168,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 let mut value = state.borrow_mut();
                 value.results.clear();
                 value.selected = None;
-                value.overridden = false;
             }
             // Grow the sheet as soon as the match rows appear, so the dialog
             // does not stay at the empty-state height while Steam answers.
@@ -187,7 +176,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let match_group = match_group.clone();
             let match_row = match_row.clone();
             let change_match = change_match.clone();
-            let appid_row = appid_row.clone();
             let search_spinner = search_spinner.clone();
             let spinner_shown = spinner_shown.clone();
             #[cfg(debug_assertions)]
@@ -207,16 +195,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             match_row.set_subtitle(&tr("No Steam match"));
                             change_match.set_visible(false);
                             match_group.set_description(Some(&tr(
-                                "No Steam match. Generated artwork will be used. You can search Steam or enter an app ID.",
+                                "No Steam match. Generated artwork will be used. You can search Steam to pick a match.",
                             )));
                         }
                         Ok(results) => {
                             let first = results[0].clone();
-                            appid_row.set_text(&first.id.to_string());
                             match_row.set_subtitle(&format!("{} · {}", first.name, first.id));
                             change_match.set_visible(results.len() > 1);
                             match_group.set_description(Some(&tr(
-                                "Automatic suggestion. Use Change, Search Steam or the app ID to change it.",
+                                "Automatic suggestion. Use Change or Search Steam to change it.",
                             )));
                             let mut value = state.borrow_mut();
                             value.selected = Some(first);
@@ -254,7 +241,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let executable_row = executable_row.clone();
         let name_row = name_row.clone();
         let search_button = search_button.clone();
-        let appid_row = appid_row.clone();
         let run_auto_search = run_auto_search.clone();
         Rc::new(move |path| {
             let detected = detection::detect_name(&path);
@@ -265,11 +251,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 value.name = detected.clone();
                 value.results.clear();
                 value.selected = None;
-                value.overridden = false;
             }
             name_row.set_sensitive(true);
             search_button.set_sensitive(true);
-            appid_row.set_visible(true);
             name_row.set_text(&detected);
             run_auto_search();
         })
@@ -312,7 +296,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let display_match = display_match.clone();
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
                 let subtitle = tr("Selected from Steam search.");
-                display_match(picked, &subtitle, false);
+                display_match(picked, &subtitle);
                 navigation_for_pick.pop();
             });
             let page = add_search::build_search_page(&dialog, &query, on_pick);
@@ -330,7 +314,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let state = state.clone();
         let match_row = match_row.clone();
         let match_group = match_group.clone();
-        let appid_row = appid_row.clone();
         move |_| {
             let value = state.borrow();
             if value.results.len() < 2 {
@@ -340,116 +323,17 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 let state = state.clone();
                 let match_row = match_row.clone();
                 let match_group = match_group.clone();
-                let appid_row = appid_row.clone();
                 let navigation = navigation.clone();
                 Rc::new(move |picked| {
-                    appid_row.set_text(&picked.id.to_string());
                     match_row.set_subtitle(&format!("{} · {}", picked.name, picked.id));
                     match_group.set_description(Some(&tr("Selected suggestion.")));
                     let mut value = state.borrow_mut();
                     value.selected = Some(picked);
-                    value.overridden = false;
                     navigation.pop();
                 })
             };
             let page = build_match_page(&value.results, value.selected.as_ref(), on_pick);
             navigation.push(&page);
-        }
-    });
-
-    let apply_appid: Rc<dyn Fn()> = {
-        let appid_row = appid_row.clone();
-        let name_row = name_row.clone();
-        let match_group = match_group.clone();
-        let display_match = display_match.clone();
-        let dialog = dialog.clone();
-        Rc::new(move || {
-            let raw = appid_row.text().trim().to_string();
-            let Ok(id) = raw.parse::<u64>() else {
-                match_group.set_description(Some(&tr("Enter a numeric Steam app ID.")));
-                return;
-            };
-            if id == 0 {
-                match_group.set_description(Some(&tr("Enter a numeric Steam app ID.")));
-                return;
-            }
-            match_group.set_visible(true);
-            // The previous result stays on screen while the lookup runs and
-            // is replaced in one synchronous change when it lands; clearing
-            // it here only shrank the sheet by the subtitle and description
-            // lines and grew it back a moment later.
-            // The group can appear here before any automatic suggestion ran,
-            // so the sheet follows it the same way the search paths do.
-            ui_common::fit_dialog_to_content_later(&dialog);
-            let fallback_name = name_row.text().trim().to_string();
-            let display_match = display_match.clone();
-            let match_group = match_group.clone();
-            let dialog_for_done = dialog.clone();
-            ui_common::run_async(
-                move || artwork::app_details(id),
-                move |details| {
-                    let picked = details.unwrap_or_else(|| artwork::SearchResult {
-                        id,
-                        name: if fallback_name.is_empty() {
-                            id.to_string()
-                        } else {
-                            fallback_name
-                        },
-                        tiny_image: String::new(),
-                        kind: "game".to_string(),
-                    });
-                    let subtitle = tr("Overridden by Steam app ID.");
-                    display_match(picked, &subtitle, true);
-                    match_group.set_description(Some(&tr(
-                        "Matching game overridden by the Steam app ID.",
-                    )));
-                    ui_common::fit_dialog_to_content_later(&dialog_for_done);
-                },
-            );
-        })
-    };
-
-    use_appid.connect_clicked({
-        let apply_appid = apply_appid.clone();
-        move |_| apply_appid()
-    });
-
-    appid_row.connect_apply({
-        let apply_appid = apply_appid.clone();
-        move |_| apply_appid()
-    });
-
-    // Enter in the app ID field applies it, like the Use button. The apply
-    // signal does not fire on Enter in this build (same as the name field
-    // below), so Return is caught in the capture phase on the row; the
-    // apply button click still arrives through the signal above.
-    let appid_keys = gtk::EventControllerKey::new();
-    appid_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let apply_appid_for_keys = apply_appid.clone();
-    appid_keys.connect_key_pressed(move |_, key, _, _| {
-        if key == gdk::Key::Return || key == gdk::Key::KP_Enter {
-            apply_appid_for_keys();
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    appid_row.add_controller(appid_keys.clone());
-
-    appid_row.connect_changed({
-        let state = state.clone();
-        let match_group = match_group.clone();
-        move |row| {
-            let value = state.borrow();
-            let Some(selected) = value.selected.as_ref() else {
-                return;
-            };
-            let text = row.text().trim().to_string();
-            if text != selected.id.to_string() {
-                match_group.set_description(Some(&tr("App ID changed. Press Use to override.")));
-            } else if value.overridden {
-                match_group.set_description(Some(&tr("Overridden by Steam app ID.")));
-            }
         }
     });
 
@@ -493,7 +377,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_group = match_group.clone();
         let match_row = match_row.clone();
         let change_match = change_match.clone();
-        let appid_row = appid_row.clone();
         Rc::new(move || {
             executable_row.set_subtitle(&tr("Choose the game executable first."));
             name_row.set_text("");
@@ -503,14 +386,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             match_group.set_visible(false);
             match_row.set_subtitle(&tr("Search to find a match"));
             change_match.set_visible(false);
-            appid_row.set_text("");
-            appid_row.set_visible(false);
             let mut value = state.borrow_mut();
             value.path = None;
             value.name.clear();
             value.results.clear();
             value.selected = None;
-            value.overridden = false;
         })
     };
 

@@ -78,20 +78,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     </child>
                   </object>
                 </child>
-                <child>
-                  <object class="AdwEntryRow" id="appid_row">
-                    <property name="title">Steam app ID</property>
-                    <property name="input-purpose">2</property>
-                    <property name="show-apply-button">true</property>
-                    <property name="visible">false</property>
-                    <child type="suffix">
-                      <object class="GtkButton" id="use_appid">
-                        <property name="label">Use</property>
-                        <property name="valign">3</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
               </object>
             </child>
           </object>

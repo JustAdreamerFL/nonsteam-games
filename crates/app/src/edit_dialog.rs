@@ -21,9 +21,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
     let name_label: gtk::Label = builder.object("name_label").expect("name label");
-    let store_label: gtk::Label = builder.object("store_label").expect("store label");
     let name_entry: gtk::Entry = builder.object("name_entry").expect("name entry");
-    let store_entry: gtk::Entry = builder.object("store_entry").expect("store entry");
     let save: gtk::Button = builder.object("save_button").expect("save button");
     let artwork_row: adw::ActionRow = builder.object("artwork_row").expect("artwork row");
     let artwork_button: gtk::Button = builder.object("artwork_button").expect("artwork button");
@@ -59,10 +57,6 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         name_label.upcast_ref()
     ])]);
     name_entry.set_text(&game.name);
-    store_label.set_label(&tr("Steam app ID"));
-    store_entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
-        store_label.upcast_ref()
-    ])]);
     save.set_label(&tr("Save changes"));
     artwork_group.set_title(&tr("Artwork"));
     danger_group.set_title(&tr("Danger zone"));
@@ -74,10 +68,6 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     remove_row.set_title(&tr("Remove from Steam"));
     remove_row.set_subtitle(&tr("Deletes the shortcut and its artwork."));
     remove.set_label(&tr("Remove"));
-
-    if let Some(saved) = steam::stored_store_appid(game) {
-        store_entry.set_text(&saved.to_string());
-    }
 
     let saved_id = Rc::new(RefCell::new(steam::stored_store_appid(game)));
     save.set_visible(false);
@@ -138,19 +128,11 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let update_save = {
         let save = save.clone();
         let name_entry = name_entry.clone();
-        let store_entry = store_entry.clone();
-        let saved_id = saved_id.clone();
         let original_name = game.name.clone();
         let dialog_for_update = dialog.clone();
         Rc::new(move || {
             let current_name = name_entry.text().trim().to_string();
-            let current_id = store_entry.text().trim().to_string();
-            let saved_text = saved_id
-                .borrow()
-                .map(|value| value.to_string())
-                .unwrap_or_default();
-            let dirty = !current_name.is_empty()
-                && (current_name != original_name || current_id != saved_text);
+            let dirty = !current_name.is_empty() && current_name != original_name;
             if save.is_visible() != dirty {
                 save.set_visible(dirty);
                 ui_common::fit_dialog_to_content_later(&dialog_for_update);
@@ -161,41 +143,23 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let update_save = update_save.clone();
         move |_| update_save()
     });
-    store_entry.connect_changed({
-        let update_save = update_save.clone();
-        move |_| update_save()
-    });
     update_save();
 
     let dialog_for_save = dialog.clone();
     let refs_for_save = refs.clone();
     let game_for_save = game.clone();
     let saved_id_for_save = saved_id.clone();
-    let store_entry_for_save = store_entry.clone();
     let edit_toast_for_save = edit_toast.clone();
     save.connect_clicked(move |_| {
         let new_name = name_entry.text().trim().to_string();
-        let id_text = store_entry_for_save.text().trim().to_string();
         if new_name.is_empty() {
-            edit_toast_for_save
-                .add_toast(adw::Toast::new(&tr("The game name cannot be empty.")));
+            edit_toast_for_save.add_toast(adw::Toast::new(&tr("The game name cannot be empty.")));
             return;
         }
-        let new_store = if id_text.is_empty() {
-            None
-        } else {
-            match id_text.parse::<u64>() {
-                Ok(value) => Some(value),
-                Err(_) => {
-                    edit_toast_for_save
-                        .add_toast(adw::Toast::new(&tr("The Steam app ID must be a number.")));
-                    return;
-                }
-            }
-        };
-        let old_store = *saved_id_for_save.borrow();
         if new_name != game_for_save.name {
-            let result = steam::rename_game(&game_for_save, &new_name, new_store);
+            // Keep the stored store app ID as it was: renaming must not
+            // change which Steam game the artwork belongs to.
+            let result = steam::rename_game(&game_for_save, &new_name, *saved_id_for_save.borrow());
             if result.ok {
                 ui_common::toast(&refs_for_save.toast, &result.message);
                 dialog_for_save.close();
@@ -203,83 +167,10 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             } else {
                 edit_toast_for_save.add_toast(adw::Toast::new(&result.message));
             }
-        } else if new_store != old_store {
-            let result = steam::set_store_appid(game_for_save.appid, new_store);
-            match result {
-                Ok(()) => {
-                    if let Some(id) = new_store {
-                        let game = game_for_save.clone();
-                        let refs = refs_for_save.clone();
-                        let dialog = dialog_for_save.clone();
-                        ui_common::run_async(
-                            move || {
-                                let _ = id;
-                                let messages = artwork::ensure_artwork(&game, true);
-                                let live = if live_artwork::enabled() {
-                                    match live_artwork::apply_game(&game) {
-                                        Ok(applied) if applied > 0 => Some(true),
-                                        Ok(_) => None,
-                                        Err(_) => Some(false),
-                                    }
-                                } else {
-                                    None
-                                };
-                                (messages, live)
-                            },
-                            move |(messages, live)| {
-                                let mut text = if messages.is_empty() {
-                                    tr("Artwork is ready")
-                                } else {
-                                    messages.join("\n")
-                                };
-                                if live == Some(true) {
-                                    text.push('\n');
-                                    text.push_str(&tr("Artwork applied live."));
-                                } else if live == Some(false) {
-                                    text.push('\n');
-                                    text.push_str(&tr(
-                                        "Artwork saved. Live apply failed; restart Steam to see it.",
-                                    ));
-                                } else {
-                                    text.push('\n');
-                                    text.push_str(&tr("Restart Steam to see the artwork."));
-                                }
-                                ui_common::toast(&refs.toast, &text);
-                                dialog.close();
-                                library::refresh(&refs);
-                            },
-                        );
-                    } else {
-                        dialog_for_save.close();
-                        library::refresh(&refs_for_save);
-                    }
-                }
-                Err(error) => edit_toast_for_save
-                    .add_toast(adw::Toast::new(&error.to_string())),
-            }
         } else {
             dialog_for_save.close();
         }
     });
-
-    if steam::stored_store_appid(game).is_none() {
-        let game = game.clone();
-        let store_entry = store_entry.clone();
-        let saved_id = saved_id.clone();
-        let update_save = update_save.clone();
-        ui_common::run_async(
-            move || steam::store_appid_for(&game),
-            move |resolved| {
-                if let Some(id) = resolved
-                    && store_entry.text().trim().is_empty()
-                {
-                    store_entry.set_text(&id.to_string());
-                    *saved_id.borrow_mut() = Some(id);
-                    update_save();
-                }
-            },
-        );
-    }
 
     crate::present_dialog("edit", &dialog, &refs.window);
     ui_common::fit_dialog_to_content_later(&dialog);
