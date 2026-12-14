@@ -672,7 +672,7 @@ fn build_ui(app: &adw::Application) {
             .find(|game| {
                 wanted
                     .as_ref()
-                    .map_or(true, |needle| game.name.to_lowercase().contains(needle))
+                    .is_none_or(|needle| game.name.to_lowercase().contains(needle))
             })
             .cloned();
         if let Some(game) = game {
