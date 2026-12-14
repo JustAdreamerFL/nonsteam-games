@@ -5,6 +5,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -219,6 +220,18 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// Dialogs that already follow the size of the window they live in.
+    static RESIZE_WATCHED: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+        const { RefCell::new(Vec::new()) };
+
+    /// Dialogs with a resize refit already queued for the next idle turn.
+    /// A window drag reports a size change per frame, and this queue keeps
+    /// those reports to one refit per frame instead of one per report.
+    static RESIZE_PENDING: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+        const { RefCell::new(Vec::new()) };
+}
+
 /// Keep the sheet at least as tall as it is right now, until the matching
 /// `release_height_floor`. Call before pushing a page, so the new page can only
 /// grow the sheet.
@@ -270,6 +283,16 @@ fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
         .unwrap_or(0)
 }
 
+/// The window the sheet lives in, if it is attached to one. An attached
+/// sheet hangs in an `Adw.DialogHost` inside that window, so its content
+/// root reports a widget root and only the ancestor walk finds the window.
+fn dialog_window(dialog: &adw::Dialog) -> Option<gtk::Window> {
+    dialog
+        .child()
+        .and_then(|child| child.ancestor(gtk::Window::static_type()))
+        .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+}
+
 /// The tallest a sheet may become before its content has to scroll.
 ///
 /// A preferences page does not ask for a height, it takes the one it is given,
@@ -279,10 +302,7 @@ fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
 /// sheet lives in is the limit. A floating sheet has no window ancestor, so it
 /// falls back to the monitor it sits on.
 fn dialog_height_cap(dialog: &adw::Dialog) -> i32 {
-    let window = dialog
-        .child()
-        .and_then(|child| child.ancestor(gtk::Window::static_type()))
-        .and_then(|widget| widget.downcast::<gtk::Window>().ok());
+    let window = dialog_window(dialog);
     let window_height = window
         .as_ref()
         .map(|window| window.height())
@@ -306,6 +326,143 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
     dialog_natural_height(dialog)
         .max(dialog_height_floor(dialog))
         .min(dialog_height_cap(dialog))
+}
+
+/// Move the sheet straight to its wanted height. A window resize is itself
+/// the motion the user is driving, so an animation here would only trail
+/// behind the window edge (and a maximise is a jump anyway).
+fn settle_dialog_height_instant(dialog: &adw::Dialog) {
+    let natural = dialog_wanted_height(dialog);
+    if natural <= 0 {
+        return;
+    }
+    stop_height_animation(dialog);
+    if dialog.content_height() != natural {
+        dialog.set_content_height(natural);
+        log_dialog_fit(dialog, natural, false);
+    }
+}
+
+/// Queue one instant refit for the next idle turn, coalescing the stream of
+/// size reports a window drag produces into one refit per frame.
+fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {
+    let already = RESIZE_PENDING.with(|slot| {
+        let mut pending = slot.borrow_mut();
+        pending.retain(|watched| watched.upgrade().is_some());
+        if pending
+            .iter()
+            .any(|watched| watched.upgrade().as_ref() == Some(dialog))
+        {
+            return true;
+        }
+        pending.push(dialog.downgrade());
+        false
+    });
+    if already {
+        return;
+    }
+    let mut target = Some(dialog.downgrade());
+    glib::idle_add_local(move || {
+        let Some(target) = target.take() else {
+            return glib::ControlFlow::Break;
+        };
+        let Some(dialog) = target.upgrade() else {
+            RESIZE_PENDING.with(|slot| {
+                slot.borrow_mut()
+                    .retain(|watched| watched.upgrade().is_some());
+            });
+            return glib::ControlFlow::Break;
+        };
+        RESIZE_PENDING.with(|slot| {
+            slot.borrow_mut()
+                .retain(|watched| watched.upgrade().as_ref() != Some(&dialog));
+        });
+        settle_dialog_height_instant(&dialog);
+        glib::ControlFlow::Break
+    });
+}
+
+/// Follow the size of the window the sheet lives in. The cap in
+/// `dialog_wanted_height` is read from that window, so a height fitted into
+/// a small window stayed pinned there after the window grew (the sheet only
+/// ever came down, clipped by the host, and never went back up). Watching
+/// the window size refits in both directions: up to the natural height of
+/// the content once the window can show it, and down to the cap when the
+/// window shrinks past it.
+fn arm_dialog_resize_watcher(dialog: &adw::Dialog) {
+    let already = RESIZE_WATCHED.with(|slot| {
+        let mut watched = slot.borrow_mut();
+        watched.retain(|entry| entry.upgrade().is_some());
+        if watched
+            .iter()
+            .any(|entry| entry.upgrade().as_ref() == Some(dialog))
+        {
+            return true;
+        }
+        watched.push(dialog.downgrade());
+        false
+    });
+    if already {
+        return;
+    }
+    if let Some(window) = dialog_window(dialog) {
+        connect_dialog_resize_handlers(dialog, &window);
+        return;
+    }
+    // Dialogs are fitted while they are built, before they are presented,
+    // so the window ancestor does not exist yet. Arm on the first map,
+    // which is when the sheet joins the window it lives in.
+    let target = dialog.downgrade();
+    dialog.connect_map(move |_| {
+        let Some(dialog) = target.upgrade() else {
+            return;
+        };
+        #[cfg(debug_assertions)]
+        if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+            println!(
+                "RESIZE-ARM map title={:?} window={}",
+                dialog.title().to_string(),
+                dialog_window(&dialog).is_some()
+            );
+        }
+        if let Some(window) = dialog_window(&dialog) {
+            connect_dialog_resize_handlers(&dialog, &window);
+        }
+    });
+}
+
+fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!(
+            "RESIZE-ARM handlers title={:?} window_h={}",
+            dialog.title().to_string(),
+            window.height()
+        );
+    }
+    // `width` and `height` on a widget are accessors over the allocation,
+    // not GObject properties, so no notify signal ever fires for them, and
+    // the old allocation signal is gone in GTK4. The layout signal on the
+    // window surface is the resize report a toplevel resize produces.
+    let Some(surface) = window.surface() else {
+        return;
+    };
+    let handler_ids = Rc::new(RefCell::new(Vec::new()));
+    let target = dialog.downgrade();
+    let handler = surface.connect_layout(move |_, _, _| {
+        if let Some(dialog) = target.upgrade() {
+            schedule_dialog_resize_refit(&dialog);
+        }
+    });
+    handler_ids.borrow_mut().push(handler);
+    // The window outlives the sheet, so its handlers would otherwise hold
+    // the closed dialog (and stack up) for every dialog ever opened.
+    let handler_ids = Rc::clone(&handler_ids);
+    dialog.connect_closed(move |_| {
+        for handler in handler_ids.borrow_mut().drain(..) {
+            surface.disconnect(handler);
+        }
+    });
 }
 
 /// Height the dialog is heading for: the end value of a running animation,
@@ -400,8 +557,11 @@ fn animate_dialog_height(
 /// only reports its real natural height after the following layout passes:
 /// fit now, then keep watching while the content settles. The watch stops as
 /// soon as three checks in a row agree, so it costs nothing once the dialog is
-/// stable.
+/// stable. The first fit also arms the window size watcher, so the sheet
+/// keeps following the window it lives in afterwards (see
+/// `arm_dialog_resize_watcher`).
 pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
+    arm_dialog_resize_watcher(dialog);
     settle_dialog_height(dialog);
     let watched = dialog.clone();
     let mut settled = 0u32;
