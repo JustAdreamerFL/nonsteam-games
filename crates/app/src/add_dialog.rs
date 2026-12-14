@@ -759,6 +759,17 @@ fn build_review_page(
         let navigation_for_install = navigation_for_install.clone();
         let reset_form_for_click = reset_form_for_click.clone();
         install_for_click.set_sensitive(false);
+        // Show what is happening: a spinner in the button while the shortcut
+        // and its artwork are written, instead of a silent disabled button.
+        // The label under it stays the button's own, so nothing about the
+        // footer's height changes and no new string is needed.
+        let busy_spinner = ui_common::loading_spinner();
+        let busy_caption = gtk::Label::new(install_for_click.label().as_deref());
+        let busy_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        busy_box.append(&busy_spinner);
+        busy_box.append(&busy_caption);
+        install_for_click.set_child(Some(&busy_box));
+        add_another_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
                 let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
@@ -802,7 +813,9 @@ fn build_review_page(
                     if add_another.is_active() {
                         navigation_for_install.pop_to_tag("add-select");
                         reset_form_for_click();
+                        install_for_cb.set_label(&tr("Create Shortcut"));
                         install_for_cb.set_sensitive(true);
+                        add_another.set_sensitive(true);
                     } else {
                         dialog.close();
                     }
@@ -812,7 +825,9 @@ fn build_review_page(
                         &refs.toast,
                         &tr_args("Install failed: {error}", &[("error", &error)]),
                     );
+                    install_for_cb.set_label(&tr("Create Shortcut"));
                     install_for_cb.set_sensitive(true);
+                    add_another.set_sensitive(true);
                 }
             },
         );
