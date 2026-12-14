@@ -416,6 +416,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     intro_group.set_description(Some(&tr(
         "This is what Steam uses now. Click a card to change only that artwork.",
     )));
+    // While the catalog loads the sheet is just its title and the spinner.
+    // The intro appears together with the cards it explains.
+    intro_group.set_visible(false);
     status.set_label("");
     apply.set_label(&tr("Save changes"));
     apply.set_sensitive(false);
@@ -430,8 +433,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let apply_for_load = apply.clone();
     let choices_for_load = choices.clone();
     let dialog_for_load = dialog.clone();
+    let intro_group_for_load = intro_group.clone();
     let load: Rc<dyn Fn()> = Rc::new(move || {
-        status_for_load.set_label(&tr("Loading artwork…"));
+        status_for_load.set_label("");
         spinner_for_load.set_visible(true);
         loading_box_for_load.set_visible(true);
         let game = game_for_load.clone();
@@ -443,11 +447,13 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let status = status_for_load.clone();
         let spinner = spinner_for_load.clone();
         let loading_box = loading_box_for_load.clone();
+        let intro_group = intro_group_for_load.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
                 spinner.set_visible(false);
                 loading_box.set_visible(false);
+                intro_group.set_visible(true);
                 let catalog_value = match result {
                     Ok(value) => value,
                     Err(error) => {
