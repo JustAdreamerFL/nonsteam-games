@@ -913,15 +913,17 @@ fn show_shortcuts(refs: &UiRefs) {
     artwork.set_title(&tr("Artwork"));
 
     for (title, key) in [
-        (tr("Add Game…"), "N"),
-        (tr("Refresh library"), "R"),
-        (tr("Keyboard Shortcuts…"), "?"),
-        (tr("Preferences"), ","),
-        (tr("Help"), "F1"),
-        (tr("Close window"), "W"),
-        (tr("Quit"), "Q"),
+        (tr("Add Game…"), shortcut_label("N")),
+        (tr("Refresh library"), shortcut_label("R")),
+        (tr("Keyboard Shortcuts…"), shortcut_label("?")),
+        (tr("Preferences"), shortcut_label(",")),
+        // Help is plain F1 with no modifier (see its accel registration), so
+        // it must not go through shortcut_label like the other rows.
+        (tr("Help"), "F1".to_string()),
+        (tr("Close window"), shortcut_label("W")),
+        (tr("Quit"), shortcut_label("Q")),
     ] {
-        shortcut_row(&general, &title, &shortcut_label(key));
+        shortcut_row(&general, &title, &key);
     }
     for (title, accel) in [
         (tr("Previous / next variant"), String::from("← / →")),

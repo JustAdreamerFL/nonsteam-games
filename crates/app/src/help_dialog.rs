@@ -49,7 +49,7 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &library_group,
         &tr("Editing a card"),
         &tr(
-            "Click a card to open its edit sheet. Name and Steam app ID changes are saved with the Save changes button in the header. Artwork picked in the variant editor is written straight away and has no Save button. Reset to official Steam artwork asks first because it replaces every slot, including artwork picked by hand. Remove from Steam deletes the shortcut and its artwork files.",
+            "Click a card to open its edit sheet. Name changes are saved with the Save changes button in the header. Artwork picked in the variant editor is written straight away and has no Save button. Reset to official Steam artwork asks first because it replaces every slot, including artwork picked by hand. Remove from Steam deletes the shortcut and its artwork files.",
         ),
     );
 
@@ -57,7 +57,7 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &artwork_group,
         &tr("Steam match"),
         &tr(
-            "The match links your shortcut to a Steam store page, and the official artwork comes from that page: the portrait cover, the wide capsule, the hero banner, the logo and an icon cropped from the portrait. A wrong match means wrong artwork, so correct the name or set the app ID by hand when the automatic suggestion misses. With no match the app falls back to generated artwork.",
+            "The match links your shortcut to a Steam store page, and the official artwork comes from that page: the portrait cover, the wide capsule, the hero banner, the logo and an icon cropped from the portrait. A wrong match means wrong artwork, so pick the right match with Change or Search Steam when the automatic suggestion misses. With no match the app falls back to generated artwork.",
         ),
     );
     help_row(
