@@ -256,12 +256,16 @@ fn child_parts_info(dialog: &adw::Dialog) -> String {
     let mut current = child.first_child();
     while let Some(node) = current {
         let (min_h, nat_h, _, _) = node.measure(gtk::Orientation::Vertical, width);
+        let (min_w, nat_w, _, _) = node.measure(gtk::Orientation::Horizontal, -1);
         parts.push(format!(
-            "{} alloc={} min={} nat={}",
+            "{} alloc={}x{} min={} nat={} min_w={} nat_w={}",
             node.type_().name(),
+            node.width(),
             node.height(),
             min_h,
-            nat_h
+            nat_h,
+            min_w,
+            nat_w
         ));
         current = node.next_sibling();
     }
@@ -585,7 +589,21 @@ fn build_ui(app: &adw::Application) {
     live_status::start_banner_watch(&refs);
 
     #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TEST_OPEN_EDIT").is_some() {
+    if std::env::var_os("NONSTEAM_TEST_MAXIMIZE").is_some() {
+        let window = window.clone();
+        let delay_ms = std::env::var("NONSTEAM_TEST_MAXIMIZE_MS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(500);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(delay_ms), move || {
+            window.maximize()
+        });
+    }
+
+    // A synthetic Half-Life 2 edit dialog on its own env name, so it cannot
+    // stack on top of the real first-game hook below when both are set.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_FAKE_EDIT").is_some() {
         let refs = refs.clone();
         glib::timeout_add_seconds_local_once(1, move || {
             let game = steam::LibraryGame {
@@ -641,13 +659,28 @@ fn build_ui(app: &adw::Application) {
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_EDIT").is_some()
         && let Some(root) = paths::steam_root()
-        && let Some(game) = steam::list_games(&root, None).unwrap_or_default().first()
     {
-        let refs = refs.clone();
-        let game = game.clone();
-        glib::timeout_add_seconds_local_once(1, move || {
-            edit_dialog::open_edit_dialog(&refs, &game);
-        });
+        // NONSTEAM_TEST_OPEN_GAME picks the first shortcut whose name contains
+        // the value, so a specific game's dialogs can be probed in a library
+        // with several shortcuts. Without it the first game opens as before.
+        let wanted = std::env::var("NONSTEAM_TEST_OPEN_GAME")
+            .ok()
+            .map(|value| value.to_lowercase());
+        let games = steam::list_games(&root, None).unwrap_or_default();
+        let game = games
+            .iter()
+            .find(|game| {
+                wanted
+                    .as_ref()
+                    .map_or(true, |needle| game.name.to_lowercase().contains(needle))
+            })
+            .cloned();
+        if let Some(game) = game {
+            let refs = refs.clone();
+            glib::timeout_add_seconds_local_once(1, move || {
+                edit_dialog::open_edit_dialog(&refs, &game);
+            });
+        }
     }
 
     #[cfg(debug_assertions)]
