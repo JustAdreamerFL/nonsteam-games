@@ -97,10 +97,14 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         } else {
             let row = row_for_refresh.clone();
             let button = button_for_refresh.clone();
+            let dialog_for_refresh = dialog_for_artwork.clone();
             crate::setup_dialog::open_setup_dialog(
                 &refs_for_artwork,
                 &dialog_for_artwork,
-                move || refresh_artwork_row(&row, &button),
+                move || {
+                    refresh_artwork_row(&row, &button);
+                    ui_common::fit_dialog_to_content_later(&dialog_for_refresh);
+                },
             );
         }
     });
@@ -137,6 +141,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let store_entry = store_entry.clone();
         let saved_id = saved_id.clone();
         let original_name = game.name.clone();
+        let dialog_for_update = dialog.clone();
         Rc::new(move || {
             let current_name = name_entry.text().trim().to_string();
             let current_id = store_entry.text().trim().to_string();
@@ -144,10 +149,12 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 .borrow()
                 .map(|value| value.to_string())
                 .unwrap_or_default();
-            save.set_visible(
-                !current_name.is_empty()
-                    && (current_name != original_name || current_id != saved_text),
-            );
+            let dirty = !current_name.is_empty()
+                && (current_name != original_name || current_id != saved_text);
+            if save.is_visible() != dirty {
+                save.set_visible(dirty);
+                ui_common::fit_dialog_to_content_later(&dialog_for_update);
+            }
         })
     };
     name_entry.connect_changed({
@@ -275,6 +282,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     }
 
     crate::present_dialog("edit", &dialog, &refs.window);
+    ui_common::fit_dialog_to_content_later(&dialog);
 
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_VARIANTS").is_some() {

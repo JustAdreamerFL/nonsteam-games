@@ -215,14 +215,24 @@ fn push_dialog(kind: Option<&'static str>, dialog: &adw::Dialog) {
                     .child()
                     .map(|child| (child.width(), child.height()))
                     .unwrap_or((0, 0));
+                let child_min_h = dialog
+                    .child()
+                    .map(|child| {
+                        child
+                            .measure(gtk::Orientation::Vertical, dialog.content_width())
+                            .0
+                    })
+                    .unwrap_or(0);
                 println!(
-                    "DIALOG-METRICS t_ms={} sample={samples} title={title:?} w={} h={} content_w={} content_h={} follows={} child_natural_h={natural} child_w={child_w} child_h={child_h}",
+                    "DIALOG-METRICS t_ms={} sample={samples} title={title:?} w={} h={} content_w={} content_h={} follows={} child_natural_h={natural} child_min_h={child_min_h} child_w={child_w} child_h={child_h} parts=[{}] scrollers=[{}]",
                     glib::monotonic_time() / 1000,
                     dialog.width(),
                     dialog.height(),
                     dialog.content_width(),
                     dialog.content_height(),
-                    dialog.follows_content_size()
+                    dialog.follows_content_size(),
+                    child_parts_info(&dialog),
+                    scroller_info(&dialog)
                 );
                 if samples >= limit {
                     glib::ControlFlow::Break
@@ -232,6 +242,67 @@ fn push_dialog(kind: Option<&'static str>, dialog: &adw::Dialog) {
             });
         });
     }
+}
+
+/// Debug harness: allocation and measured sizes of the dialog child's own
+/// children, to see how the total natural height is composed.
+#[cfg(debug_assertions)]
+fn child_parts_info(dialog: &adw::Dialog) -> String {
+    let Some(child) = dialog.child() else {
+        return String::new();
+    };
+    let width = dialog.content_width();
+    let mut parts = Vec::new();
+    let mut current = child.first_child();
+    while let Some(node) = current {
+        let (min_h, nat_h, _, _) = node.measure(gtk::Orientation::Vertical, width);
+        parts.push(format!(
+            "{} alloc={} min={} nat={}",
+            node.type_().name(),
+            node.height(),
+            min_h,
+            nat_h
+        ));
+        current = node.next_sibling();
+    }
+    parts.join(";")
+}
+
+/// Debug harness: the adjustment of every scrolled window inside a dialog.
+/// When the sheet height and the measured natural height agree but a
+/// scrollbar still shows on hover, the gap lives here: `upper` is what the
+/// content asked for and `page` is the viewport it actually got.
+#[cfg(debug_assertions)]
+fn scroller_info(dialog: &adw::Dialog) -> String {
+    let Some(child) = dialog.child() else {
+        return String::new();
+    };
+    let mut stack = vec![child];
+    let mut infos = Vec::new();
+    while let Some(widget) = stack.pop() {
+        if let Ok(scroller) = widget.clone().downcast::<gtk::ScrolledWindow>() {
+            let adjustment = scroller.vadjustment();
+            let (scroller_min_h, scroller_nat_h, _, _) =
+                scroller.measure(gtk::Orientation::Vertical, scroller.width());
+            infos.push(format!(
+                "upper={:.0} page={:.0} value={:.0} vpol={:?} vbar={} alloc={}x{} child_alloc={} min_h={scroller_min_h} nat_h={scroller_nat_h}",
+                adjustment.upper(),
+                adjustment.page_size(),
+                adjustment.value(),
+                scroller.vscrollbar_policy(),
+                scroller.vscrollbar().is_visible(),
+                scroller.width(),
+                scroller.height(),
+                scroller.child().map(|child| child.height()).unwrap_or(-1)
+            ));
+        }
+        let mut current = widget.first_child();
+        while let Some(node) = current {
+            stack.push(node.clone());
+            current = node.next_sibling();
+        }
+    }
+    infos.join(";")
 }
 
 fn forget_dialog(closed: &glib::WeakRef<adw::Dialog>) {
@@ -835,6 +906,7 @@ fn show_shortcuts(refs: &UiRefs) {
         shortcut_row(&artwork, &title, &accel);
     }
     crate::present_dialog("shortcuts", dialog.upcast_ref(), &refs.window);
+    ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
 }
 
 /// The banner's own button restarts Steam, so the one fix for a dead debug

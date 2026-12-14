@@ -218,6 +218,17 @@ thread_local! {
     /// page is popped.
     static HEIGHT_FLOORS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
         const { RefCell::new(Vec::new()) };
+
+    /// Height that actually fits the content, keyed by dialog and by the
+    /// measured natural height it was learned for. The natural measure can
+    /// come up short against a scroller's own upper bound (a header bar
+    /// allocated at its minimum contributes more than its natural height to
+    /// the total), which leaves the sheet a few pixels short and a
+    /// scrollbar showing on hover over content that visibly fits. The
+    /// correction is learned from the scroller overflow at the pinned
+    /// height and reused while the measured natural height is unchanged.
+    static HEIGHT_NEEDED: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32, i32)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 thread_local! {
@@ -324,11 +335,89 @@ fn dialog_height_cap(dialog: &adw::Dialog) -> i32 {
     }
 }
 
+/// How much taller than its viewport the tallest scroller inside the dialog
+/// reports its content to be. Zero while nothing is allocated yet, which
+/// keeps the pre-present fit on the plain measured height.
+fn scroller_overflow(dialog: &adw::Dialog) -> i32 {
+    let Some(child) = dialog.child() else {
+        return 0;
+    };
+    let mut stack = vec![child];
+    let mut overflow = 0;
+    while let Some(widget) = stack.pop() {
+        if let Ok(scroller) = widget.clone().downcast::<gtk::ScrolledWindow>() {
+            let adjustment = scroller.vadjustment();
+            if adjustment.page_size() > 0.0 {
+                let missing = (adjustment.upper() - adjustment.page_size()).ceil() as i32;
+                overflow = overflow.max(missing.max(0));
+            }
+        }
+        let mut current = widget.first_child();
+        while let Some(node) = current {
+            stack.push(node.clone());
+            current = node.next_sibling();
+        }
+    }
+    overflow
+}
+
+fn height_animation_running(dialog: &adw::Dialog) -> bool {
+    HEIGHT_ANIMATIONS.with(|slot| {
+        slot.borrow().iter().any(|(watched, animation)| {
+            watched.upgrade().as_ref() == Some(dialog)
+                && animation.state() == adw::AnimationState::Playing
+        })
+    })
+}
+
 /// Height the sheet should aim for: what its content asks for, never below a
-/// floor another page asked to hold, and capped to what the window can show.
+/// floor another page asked to hold, corrected by whatever a scroller inside
+/// still overflows at the pinned height, and capped to what the window can
+/// show. The correction is a ratchet keyed by the measured natural height:
+/// pinning to natural plus the observed overflow lands on the fixed point
+/// where the overflow reads zero, and it stays there because the learned
+/// height is reused while the content measures the same. While a height
+/// animation runs the overflow is mid-flight noise, so nothing is learned.
 fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
-    dialog_natural_height(dialog)
+    let natural = dialog_natural_height(dialog);
+    if natural > 0 && !height_animation_running(dialog) {
+        let target = dialog_height_target(dialog);
+        if target > 0 {
+            let overflow = scroller_overflow(dialog);
+            if overflow > 0 {
+                let needed = target + overflow;
+                HEIGHT_NEEDED.with(|slot| {
+                    let mut entries = slot.borrow_mut();
+                    entries.retain(|(watched, _, _)| watched.upgrade().is_some());
+                    let existing = entries.iter_mut().find(|(watched, key, _)| {
+                        *key == natural && watched.upgrade().as_ref() == Some(dialog)
+                    });
+                    match existing {
+                        Some(entry) => {
+                            if needed > entry.2 {
+                                entry.2 = needed;
+                            }
+                        }
+                        None => {
+                            entries.retain(|(watched, _, _)| {
+                                watched.upgrade().as_ref() != Some(dialog)
+                            });
+                            entries.push((dialog.downgrade(), natural, needed));
+                        }
+                    }
+                });
+            }
+        }
+    }
+    let learned = HEIGHT_NEEDED.with(|slot| {
+        slot.borrow()
+            .iter()
+            .find(|(watched, key, _)| *key == natural && watched.upgrade().as_ref() == Some(dialog))
+            .map(|entry| entry.2)
+    });
+    natural
         .max(dialog_height_floor(dialog))
+        .max(learned.unwrap_or(0))
         .min(dialog_height_cap(dialog))
 }
 
