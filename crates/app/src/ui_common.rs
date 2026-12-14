@@ -653,46 +653,46 @@ fn log_dialog_fit(_dialog: &adw::Dialog, _target: i32, _animated: bool) {}
 /// its child once, so content that lands later (artwork cards, a group that
 /// became visible, a page the flow returned to) only reports its real
 /// natural height after the following layout passes: fit now, then keep
-/// watching while the content settles. Settling waits until the wanted
-/// height is stable across two checks, so an expander reveal or a page
-/// transition in flight does not pin intermediate heights step by step and
-/// make the sheet jump around. The watch stops as soon as the height has
-/// been stable and pinned, so it costs nothing once the dialog is settled.
-/// The first fit also arms the window size watcher, so the sheet keeps
-/// following the window it lives in afterwards (see
-/// `arm_dialog_resize_watcher`).
+/// watching while the content settles. The watch runs at frame rate and
+/// pins every tick, so a height change that libadwaita itself animates (an
+/// expander reveal, a page transition) is followed frame by frame instead
+/// of teleporting the sheet once the transition is over. The watch stops
+/// as soon as the wanted height has been stable and pinned, so it costs
+/// nothing once the dialog is settled. The first fit also arms the window
+/// size watcher, so the sheet keeps following the window it lives in
+/// afterwards (see `arm_dialog_resize_watcher`).
 pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     arm_dialog_resize_watcher(dialog);
     propagate_natural_height(dialog);
-    // An unpinned sheet gets its first height right away. A sheet that
-    // already has one waits for the debounced settle below, so a transition
-    // already under way is not chased pin by pin.
+    // An unpinned sheet gets its first height right away. A pinned one is
+    // steered by the frame-rate watch below.
     if dialog.content_height() < 0 {
         settle_dialog_height(dialog);
     }
     let watched = dialog.clone();
     let mut settled = 0u32;
     let mut checks = 0u32;
-    let mut previous_wanted: Option<i32> = None;
-    glib::timeout_add_local(Duration::from_millis(120), move || {
+    let mut last_settle_ms = 0u64;
+    glib::timeout_add_local(Duration::from_millis(16), move || {
         checks += 1;
         let wanted = dialog_wanted_height(&watched);
-        let stable = previous_wanted.is_some_and(|previous| (wanted - previous).abs() <= 2);
-        previous_wanted = Some(wanted);
-        if stable {
-            if (wanted - dialog_height_target(&watched)).abs() > 2 {
+        if (wanted - dialog_height_target(&watched)).abs() > 2 {
+            // Rate-limit pins to about 20 fps. Frame-by-frame pinning makes
+            // the measured height echo the previous pin through the scroller
+            // contribution, which reads as a few pixels of jitter at the end
+            // of a transition. 48 ms steps still follow a reveal closely,
+            // and the last correction lands within tens of milliseconds of
+            // the wanted height settling.
+            let now_ms = (glib::monotonic_time() / 1000) as u64;
+            if now_ms.saturating_sub(last_settle_ms) >= 48 {
                 settle_dialog_height(&watched);
+                last_settle_ms = now_ms;
             }
-            settled += 1;
-        } else {
             settled = 0;
+        } else {
+            settled += 1;
         }
-        if settled >= 2 {
-            glib::ControlFlow::Break
-        } else if checks >= 25 {
-            if (dialog_wanted_height(&watched) - dialog_height_target(&watched)).abs() > 2 {
-                settle_dialog_height(&watched);
-            }
+        if settled >= 2 || checks >= 90 {
             glib::ControlFlow::Break
         } else {
             glib::ControlFlow::Continue
