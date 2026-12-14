@@ -106,12 +106,14 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     let refs_for_reset = refs.clone();
     let game_for_reset = game.clone();
+    let dialog_for_reset = dialog.clone();
     let edit_toast_for_reset = edit_toast.clone();
     reset.connect_clicked(move |_| {
-        crate::refresh_artwork(
+        confirm_reset(
             &refs_for_reset,
             &game_for_reset,
-            Some(&edit_toast_for_reset),
+            &dialog_for_reset,
+            &edit_toast_for_reset,
         );
     });
 
@@ -293,6 +295,39 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             edit_toast.add_toast(adw::Toast::new("Toast inside the sheet"));
         });
     }
+}
+
+fn confirm_reset(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    parent: &adw::Dialog,
+    toast_overlay: &adw::ToastOverlay,
+) {
+    let alert = adw::AlertDialog::builder()
+        .heading(tr_args(
+            "Reset the artwork for {name}?",
+            &[("name", &game.name)],
+        ))
+        .body(tr(
+            "Steam's official images replace the current artwork, including any you picked by hand. This cannot be undone.",
+        ))
+        .build();
+    alert.add_response("cancel", &tr("Cancel"));
+    alert.add_response("reset", &tr("Reset"));
+    alert.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+    alert.set_default_response(Some("cancel"));
+    alert.set_close_response("cancel");
+    let refs = refs.clone();
+    let game = game.clone();
+    let toast_overlay = toast_overlay.clone();
+    alert.connect_response(None, move |_, response| {
+        if response != "reset" {
+            return;
+        }
+        crate::refresh_artwork(&refs, &game, Some(&toast_overlay));
+    });
+    crate::track_dialog(alert.upcast_ref());
+    alert.present(Some(parent));
 }
 
 fn confirm_remove(
