@@ -184,9 +184,24 @@ impl ObjectImpl for SlotWellImp {
 
 impl WidgetImpl for SlotWellImp {
     fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+        let (request_width, request_height) = self.obj().size_request();
         match orientation {
-            gtk::Orientation::Horizontal => (SLOT_WELL_WIDTH, SLOT_WELL_WIDTH, 0, 0),
-            gtk::Orientation::Vertical => (SLOT_WELL_HEIGHT, SLOT_WELL_HEIGHT, 0, 0),
+            gtk::Orientation::Horizontal => {
+                let width = if request_width > 0 {
+                    request_width
+                } else {
+                    SLOT_WELL_WIDTH
+                };
+                (width, width, 0, 0)
+            }
+            gtk::Orientation::Vertical => {
+                let height = if request_height > 0 {
+                    request_height
+                } else {
+                    SLOT_WELL_HEIGHT
+                };
+                (height, height, 0, 0)
+            }
             _ => (0, 0, 0, 0),
         }
     }
@@ -518,6 +533,11 @@ pub fn open_picker_dialog(
         }
     }
     crate::present_dialog("artwork-picker", &dialog, parent);
+    // Fit like every other dialog: the natural measure is taken at the
+    // design width, so at a narrow bottom-sheet allocation the flow box
+    // wraps to fewer tiles per row than measured and the sheet would keep
+    // the wrong height (varying by slot, since tile sizes differ per slot).
+    ui_common::fit_dialog_to_content_later(&dialog);
 }
 
 #[derive(Clone)]
@@ -769,25 +789,33 @@ fn open_preview_dialog(
 }
 
 fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {
-    let builder = crate::ui_builder("picker-tile");
-    let button: gtk::ToggleButton = builder.object("tile").expect("picker tile");
-    let well: gtk::Box = builder.object("well").expect("picker well");
-    let picture: gtk::Picture = builder.object("picture").expect("picker picture");
-    let title: gtk::Label = builder.object("title_label").expect("picker title");
-    let dims: gtk::Label = builder.object("dims_label").expect("picker dimensions");
-
+    // Built in code with the fixed-measure SlotWell, like slot cards: a
+    // plain box well measures at the picture's texture size, which made
+    // tile and row sizes (and with them the picker sheet height) depend on
+    // each variant's pixel dimensions instead of the designed tile size.
     let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
+    let button = gtk::ToggleButton::new();
+    button.add_css_class("card");
     button.set_size_request(tile_width, tile_height);
-    well.set_size_request(well_width, well_height);
-    picture.set_size_request(well_width, well_height);
-    picture.set_hexpand(false);
-    picture.set_vexpand(false);
-
     // A toggle in its checked state is how Adwaita marks the current choice,
     // so the tile needs no style class of its own.
     button.set_active(selected);
-    title.set_label(&item.title);
-    dims.set_label(&item.dimensions);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    content.set_margin_top(8);
+    content.set_margin_bottom(8);
+    content.set_margin_start(8);
+    content.set_margin_end(8);
+
+    let well = SlotWell::new();
+    well.set_size_request(well_width, well_height);
+    well.set_overflow(gtk::Overflow::Hidden);
+    well.add_css_class("rounded-art");
+
+    let picture = gtk::Picture::new();
+    picture.set_hexpand(true);
+    picture.set_vexpand(true);
+    picture.set_can_shrink(true);
     picture.set_content_fit(if matches!(key, "portrait" | "logo" | "icon") {
         gtk::ContentFit::Contain
     } else {
@@ -796,6 +824,27 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     if key == "logo" {
         picture.add_css_class("osd");
     }
+    well.set_child(&picture);
+    content.append(&well);
+
+    let title = gtk::Label::new(None);
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_single_line_mode(true);
+    title.add_css_class("caption");
+    title.set_label(&item.title);
+    content.append(&title);
+
+    let dims = gtk::Label::new(None);
+    dims.set_xalign(0.0);
+    dims.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    dims.set_single_line_mode(true);
+    dims.add_css_class("caption");
+    dims.add_css_class("dim-label");
+    dims.set_label(&item.dimensions);
+    content.append(&dims);
+
+    button.set_child(Some(&content));
     load_picture(&picture, None, None, &item.thumb);
     button
 }
