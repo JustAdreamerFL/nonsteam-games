@@ -189,6 +189,9 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
     overlay.add_toast(adw::Toast::new(text));
 }
 
+type NeededEntry = (glib::WeakRef<adw::Dialog>, i32, i32, i32);
+type CorrectionEntry = (String, i32, i32, i32, i32);
+
 thread_local! {
     /// Height animations still running, keyed by dialog. Keeping them lets a
     /// new target retarget mid flight instead of stacking a second animation
@@ -205,29 +208,33 @@ thread_local! {
     static HEIGHT_FLOORS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
         const { RefCell::new(Vec::new()) };
 
-    /// Height that actually fits the content, keyed by dialog and by the
-    /// measured natural height it was learned for. The natural measure can
-    /// come up short against a scroller's own upper bound (a header bar
-    /// allocated at its minimum contributes more than its natural height to
-    /// the total), which leaves the sheet a few pixels short and a
-    /// scrollbar showing on hover over content that visibly fits. The
-    /// correction is learned from the scroller overflow at the pinned
-    /// height and reused while the measured natural height is unchanged.
-    static HEIGHT_NEEDED: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32, i32)>> =
-        const { RefCell::new(Vec::new()) };
+    /// Height that actually fits the content, keyed by dialog, by the
+    /// width it was measured at and by the measured natural height it was
+    /// learned for. The natural measure can come up short against a
+    /// scroller's own upper bound (a header bar allocated at its minimum
+    /// contributes more than its natural height to the total), which
+    /// leaves the sheet a few pixels short and a scrollbar showing on
+    /// hover over content that visibly fits. The correction is learned
+    /// from the scroller overflow at the pinned height and reused while
+    /// the measured natural height at that width is unchanged. The
+    /// measured width is part of the key because the same natural height
+    /// can need a different fitting height at a different sheet width.
+    static HEIGHT_NEEDED: RefCell<Vec<NeededEntry>> = const { RefCell::new(Vec::new()) };
 
-    /// Corrections learned for a dialog title, design width and measured
-    /// natural height, kept across dialog instances. The width is part of
-    /// the key because different dialogs share a title (the artwork picker
-    /// and the single artwork preview are both titled after their slot):
-    /// a correction learned for one must never pin the other. The
-    /// correction above dies with its dialog, so without this the first
-    /// fit of every later opening lands a few pixels short and jumps
-    /// taller once the overflow is observable, right after the
-    /// presentation animation finishes. Remembering it by title lets the
-    /// very first pin of a reopened dialog already be the height that
-    /// fits.
-    static HEIGHT_CORRECTIONS: RefCell<Vec<(String, i32, i32, i32)>> =
+    /// Corrections learned for a dialog title, design width, measured
+    /// width and measured natural height, kept across dialog instances
+    /// and across runs. The widths are part of the key because different
+    /// dialogs share a title (the artwork picker and the single artwork
+    /// preview are both titled after their slot), and the same dialog at
+    /// a different sheet width can measure the same natural height yet
+    /// need a different fitting height: a correction learned for one
+    /// must never pin the other. The correction above dies with its
+    /// dialog, so without this the first fit of every later opening lands
+    /// a few pixels short and jumps taller once the overflow is
+    /// observable, right after the presentation animation finishes.
+    /// Remembering it by title lets the very first pin of a reopened
+    /// dialog already be the height that fits.
+    static HEIGHT_CORRECTIONS: RefCell<Vec<CorrectionEntry>> =
         const { RefCell::new(Vec::new()) };
 
     /// Fixed chrome outside the main scroller (header bars, footers and
@@ -249,6 +256,15 @@ thread_local! {
     /// animation instead of the stock one. Inside this window an already
     /// pinned height stays frozen until the presentation is done.
     static PRESENTED_AT: RefCell<Vec<(glib::WeakRef<adw::Dialog>, Instant)>> =
+        const { RefCell::new(Vec::new()) };
+
+    /// Height pinned at the start of the current presentation, keyed by
+    /// dialog. The first settle during a presentation pins once from
+    /// measures and records it here; later settles in the same
+    /// presentation leave it alone, because the allocation based wanted
+    /// height moves around while allocations catch up and would step
+    /// the sheet up and down under the stock slide.
+    static PRESENTATION_PINNED: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
         const { RefCell::new(Vec::new()) };
 }
 
@@ -287,12 +303,15 @@ pub fn mark_dialog_presented(dialog: &adw::Dialog) {
 }
 
 pub fn dialog_presenting(dialog: &adw::Dialog) -> bool {
+    presented_age(dialog).is_some_and(|age| age < PRESENTATION_GUARD)
+}
+
+fn presented_age(dialog: &adw::Dialog) -> Option<Duration> {
     PRESENTED_AT.with(|slot| {
         slot.borrow()
             .iter()
             .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
-            .map(|(_, at)| at.elapsed() < PRESENTATION_GUARD)
-            .unwrap_or(false)
+            .map(|(_, at)| at.elapsed())
     })
 }
 
@@ -361,13 +380,10 @@ fn dialog_height_floor(dialog: &adw::Dialog) -> i32 {
 }
 
 fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
+    let width = dialog_measure_width(dialog);
     dialog
         .child()
-        .map(|child| {
-            child
-                .measure(gtk::Orientation::Vertical, dialog.content_width())
-                .1
-        })
+        .map(|child| child.measure(gtk::Orientation::Vertical, width.max(0)).1)
         .unwrap_or(0)
 }
 
@@ -418,6 +434,165 @@ fn update_stage_flush_class(dialog: &adw::Dialog) {
         dialog.add_css_class("stage-flush");
     } else {
         dialog.remove_css_class("stage-flush");
+    }
+}
+
+/// Width to measure a dialog's content at: the width the sheet will
+/// actually be allocated (see `staged_sheet_width`) once it has a window,
+/// its design width before that. Measuring at the design width in a
+/// narrow window under-measures pages whose labels wrap taller at the
+/// allocated width, which is what made a fresh dialog pin a few pixels
+/// short and then jump taller once the allocation based fit took over.
+fn dialog_measure_width(dialog: &adw::Dialog) -> i32 {
+    match dialog_window(dialog) {
+        Some(window) => staged_sheet_width(dialog.content_width(), window.width()),
+        None => dialog.content_width(),
+    }
+}
+
+thread_local! {
+    static OVERHEAD_LOADED: Cell<bool> = const { Cell::new(false) };
+    static CORRECTIONS_LOADED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Load chrome overheads persisted by earlier runs (see
+/// `persist_overheads`). Without them the first opening of a dialog in
+/// every process pins at the measured natural height, which comes up
+/// short, and only settles to the fitting height when the presentation
+/// animation ends and the allocation based fit takes over.
+fn load_persisted_overheads() {
+    if OVERHEAD_LOADED.with(|slot| slot.replace(true)) {
+        return;
+    }
+    let Some(text) = nonsteam_core::config::read_text("ui-overhead.json") else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    let Some(items) = value.as_array() else {
+        return;
+    };
+    HEIGHT_OVERHEAD_TITLES.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        for item in items {
+            let (Some(title), Some(width), Some(overhead)) = (
+                item.get("title").and_then(|value| value.as_str()),
+                item.get("width").and_then(|value| value.as_i64()),
+                item.get("overhead").and_then(|value| value.as_i64()),
+            ) else {
+                continue;
+            };
+            let (width, overhead) = (width as i32, overhead as i32);
+            if overhead <= 0 {
+                continue;
+            }
+            if !entries
+                .iter()
+                .any(|(known_title, known_width, _)| known_title == title && *known_width == width)
+            {
+                entries.push((title.to_string(), width, overhead));
+            }
+        }
+    });
+}
+
+fn persist_overheads() {
+    load_persisted_overheads();
+    let items: Vec<serde_json::Value> = HEIGHT_OVERHEAD_TITLES.with(|slot| {
+        slot.borrow()
+            .iter()
+            .map(|(title, width, overhead)| {
+                serde_json::json!({"title": title, "width": width, "overhead": overhead})
+            })
+            .collect()
+    });
+    if items.is_empty() {
+        return;
+    }
+    if let Ok(text) = serde_json::to_string(&items) {
+        let _ = nonsteam_core::config::write_config("ui-overhead.json", &text);
+    }
+}
+
+/// Load fitting-height corrections persisted by earlier runs. A measured
+/// natural height comes up a few pixels short of what the content needs
+/// at its pinned height, and the correction learned from that overflow
+/// is what lets a reopened dialog pin the fitting height on its first
+/// frame instead of opening short, showing a scrollbar over content
+/// that visibly fits, and jumping taller once the presentation
+/// animation ends. Persisting it makes that true for the first opening
+/// of a process too, not just later ones.
+fn load_persisted_corrections() {
+    if CORRECTIONS_LOADED.with(|slot| slot.replace(true)) {
+        return;
+    }
+    let Some(text) = nonsteam_core::config::read_text("ui-corrections.json") else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    let Some(items) = value.as_array() else {
+        return;
+    };
+    HEIGHT_CORRECTIONS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        for item in items {
+            let (Some(title), Some(width), Some(natural), Some(needed)) = (
+                item.get("title").and_then(|value| value.as_str()),
+                item.get("width").and_then(|value| value.as_i64()),
+                item.get("natural").and_then(|value| value.as_i64()),
+                item.get("needed").and_then(|value| value.as_i64()),
+            ) else {
+                continue;
+            };
+            // Entries written before the measured width was part of the
+            // key carry no measure field; they stay unloaded because no
+            // real measure width matches their zero.
+            let measure = item
+                .get("measure")
+                .and_then(|value| value.as_i64())
+                .unwrap_or(0) as i32;
+            let (width, natural, needed) = (width as i32, natural as i32, needed as i32);
+            if needed <= 0 {
+                continue;
+            }
+            if !entries.iter().any(
+                |(known_title, known_width, known_measure, known_natural, _)| {
+                    known_title == title
+                        && *known_width == width
+                        && *known_measure == measure
+                        && *known_natural == natural
+                },
+            ) {
+                entries.push((title.to_string(), width, measure, natural, needed));
+            }
+        }
+    });
+}
+
+fn persist_corrections() {
+    load_persisted_corrections();
+    let items: Vec<serde_json::Value> = HEIGHT_CORRECTIONS.with(|slot| {
+        slot.borrow()
+            .iter()
+            .map(|(title, width, measure, natural, needed)| {
+                serde_json::json!({
+                    "title": title,
+                    "width": width,
+                    "measure": measure,
+                    "natural": natural,
+                    "needed": needed,
+                })
+            })
+            .collect()
+    });
+    if items.is_empty() {
+        return;
+    }
+    if let Ok(text) = serde_json::to_string(&items) {
+        let _ = nonsteam_core::config::write_config("ui-corrections.json", &text);
     }
 }
 
@@ -578,7 +753,64 @@ fn propagate_natural_height(dialog: &adw::Dialog) {
 /// pinning to natural plus the observed overflow lands on the fixed point
 /// where the overflow reads zero, and it stays there because the learned
 /// height is reused while the content measures the same.
+/// Correction learned for a measured natural height: this instance's own
+/// overflow lesson first, then the by-title one earlier instances (and
+/// earlier runs, see `load_persisted_corrections`) left behind.
+fn learned_correction(dialog: &adw::Dialog, natural: i32, measure_width: i32) -> Option<i32> {
+    HEIGHT_NEEDED
+        .with(|slot| {
+            slot.borrow()
+                .iter()
+                .find(|(watched, known_measure, key, _)| {
+                    *known_measure == measure_width
+                        && *key == natural
+                        && watched.upgrade().as_ref() == Some(dialog)
+                })
+                .map(|entry| entry.3)
+        })
+        .or_else(|| {
+            let title = dialog.title().to_string();
+            let content_width = dialog.content_width();
+            HEIGHT_CORRECTIONS.with(|slot| {
+                slot.borrow()
+                    .iter()
+                    .find(|(t, width, known_measure, key, _)| {
+                        *t == title
+                            && *width == content_width
+                            && *known_measure == measure_width
+                            && *key == natural
+                    })
+                    .map(|entry| entry.4)
+            })
+        })
+}
+
+/// Height to pin when a presentation starts, from measures only: the
+/// natural height at the allocated sheet width, corrected by whatever
+/// was learned for exactly that measure. Unlike the allocation based
+/// wanted height this value does not move while allocations catch up,
+/// so pinning it once and freezing it for the rest of the presentation
+/// shows the fitting height (with its whitespace and no scrollbar)
+/// from the first frame instead of opening short and jumping taller
+/// when the stock animation ends.
+fn presenting_pin_height(dialog: &adw::Dialog) -> Option<i32> {
+    load_persisted_corrections();
+    let natural = dialog_natural_height(dialog);
+    if natural <= 0 {
+        return None;
+    }
+    let corrected =
+        natural.max(learned_correction(dialog, natural, dialog_measure_width(dialog)).unwrap_or(0));
+    Some(
+        corrected
+            .max(dialog_height_floor(dialog))
+            .min(dialog_height_cap(dialog)),
+    )
+}
+
 fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
+    load_persisted_corrections();
+    let measure_width = dialog_measure_width(dialog);
     let natural = dialog_natural_height(dialog);
     if natural > 0 {
         let target = dialog_height_target(dialog);
@@ -593,21 +825,23 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
                 let needed = target + overflow;
                 HEIGHT_NEEDED.with(|slot| {
                     let mut entries = slot.borrow_mut();
-                    entries.retain(|(watched, _, _)| watched.upgrade().is_some());
-                    let existing = entries.iter_mut().find(|(watched, key, _)| {
-                        *key == natural && watched.upgrade().as_ref() == Some(dialog)
+                    entries.retain(|(watched, _, _, _)| watched.upgrade().is_some());
+                    let existing = entries.iter_mut().find(|(watched, known_measure, key, _)| {
+                        *known_measure == measure_width
+                            && *key == natural
+                            && watched.upgrade().as_ref() == Some(dialog)
                     });
                     match existing {
                         Some(entry) => {
-                            if needed > entry.2 {
-                                entry.2 = needed;
+                            if needed > entry.3 {
+                                entry.3 = needed;
                             }
                         }
                         None => {
-                            entries.retain(|(watched, _, _)| {
+                            entries.retain(|(watched, _, _, _)| {
                                 watched.upgrade().as_ref() != Some(dialog)
                             });
-                            entries.push((dialog.downgrade(), natural, needed));
+                            entries.push((dialog.downgrade(), measure_width, natural, needed));
                         }
                     }
                 });
@@ -617,50 +851,39 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
                 // after the presentation animation (see HEIGHT_CORRECTIONS).
                 let title = dialog.title().to_string();
                 let content_width = dialog.content_width();
+                let mut correction_changed = false;
                 HEIGHT_CORRECTIONS.with(|slot| {
                     let mut entries = slot.borrow_mut();
-                    match entries.iter_mut().find(|(t, width, key, _)| {
-                        *t == title && *width == content_width && *key == natural
-                    }) {
+                    match entries
+                        .iter_mut()
+                        .find(|(t, width, known_measure, key, _)| {
+                            *t == title
+                                && *width == content_width
+                                && *known_measure == measure_width
+                                && *key == natural
+                        }) {
                         Some(entry) => {
-                            if needed > entry.3 {
-                                entry.3 = needed;
+                            if needed > entry.4 {
+                                entry.4 = needed;
+                                correction_changed = true;
                             }
                         }
                         None => {
                             if entries.len() >= 128 {
                                 entries.remove(0);
                             }
-                            entries.push((title, content_width, natural, needed));
+                            entries.push((title, content_width, measure_width, natural, needed));
+                            correction_changed = true;
                         }
                     }
                 });
+                if correction_changed {
+                    persist_corrections();
+                }
             }
         }
     }
-    let learned = HEIGHT_NEEDED.with(|slot| {
-        slot.borrow()
-            .iter()
-            .find(|(watched, key, _)| *key == natural && watched.upgrade().as_ref() == Some(dialog))
-            .map(|entry| entry.2)
-    });
-    // Fall back to a correction learned by an earlier instance of a dialog
-    // with this title, so a reopened dialog starts at the fitting height.
-    let learned = match learned {
-        Some(learned) => Some(learned),
-        None => {
-            let title = dialog.title().to_string();
-            let content_width = dialog.content_width();
-            HEIGHT_CORRECTIONS.with(|slot| {
-                slot.borrow()
-                    .iter()
-                    .find(|(t, width, key, _)| {
-                        *t == title && *width == content_width && *key == natural
-                    })
-                    .map(|entry| entry.3)
-            })
-        }
-    };
+    let learned = learned_correction(dialog, natural, measure_width);
     let direct = scroller_needed_height(dialog);
     let fitted = match direct {
         // Once the chrome overhead is known, overhead plus the current
@@ -691,6 +914,7 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
 /// until a readout has been stored, leaving the caller on the measured
 /// height plus any learned correction.
 fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
+    load_persisted_overheads();
     let child_allocated = dialog.child().map(|child| child.height()).unwrap_or(0);
     if child_allocated <= 0 {
         return None;
@@ -739,16 +963,28 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
                 });
                 let title = dialog.title().to_string();
                 let content_width = dialog.content_width();
+                let mut overhead_changed = false;
                 HEIGHT_OVERHEAD_TITLES.with(|slot| {
                     let mut entries = slot.borrow_mut();
                     match entries
                         .iter_mut()
                         .find(|(t, width, _)| *t == title && *width == content_width)
                     {
-                        Some(entry) => entry.2 = overhead,
-                        None => entries.push((title, content_width, overhead)),
+                        Some(entry) => {
+                            if entry.2 != overhead {
+                                entry.2 = overhead;
+                                overhead_changed = true;
+                            }
+                        }
+                        None => {
+                            entries.push((title, content_width, overhead));
+                            overhead_changed = true;
+                        }
                     }
                 });
+                if overhead_changed {
+                    persist_overheads();
+                }
             }
             Some(overhead)
         }
@@ -790,6 +1026,13 @@ fn height_animation_playing(dialog: &adw::Dialog) -> bool {
 /// the motion the user is driving, so anything else would only trail behind
 /// the window edge (and a maximise is a jump anyway).
 fn settle_dialog_height_instant(dialog: &adw::Dialog) {
+    // A resize that lands during the stock presentation must not step
+    // the sheet height underneath the slide either: the presentation
+    // pin (or the frozen height) stands until the animation is done,
+    // then the fit watch settles to the new wanted height as usual.
+    if dialog_presenting(dialog) {
+        return;
+    }
     if let Some(window) = dialog_window(dialog) {
         let size = (window.width(), window.height());
         let changed = RESIZE_LAST_SIZE.with(|slot| {
@@ -1244,22 +1487,63 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
     if dialog_presenting(dialog) {
         // The stock presentation animation is the only motion allowed right
         // now. An unpinned sheet gets its fitting height pinned once,
-        // before the first frame. After that the height is frozen for the
-        // rest of the presentation: corrections that land while the
-        // allocation is still catching up with the pin (overhead readouts
-        // flipping between measures, a texture arriving mid slide) would
-        // otherwise step the sheet height down and back up underneath the
-        // slide, which reads as the dialog jittering while it animates in.
-        // The fit watch stays alive through the presentation, so anything
-        // frozen here settles normally once the stock animation is done.
-        if dialog.content_height() > 0 {
+        // before the first frame, and so does a sheet libadwaita already
+        // allocated a height for during presenting: that allocation is
+        // measured at the design width and comes up short in a narrow
+        // window, so freezing it would leave the short height (and its
+        // scrollbar) on screen for the whole slide and then jump. The
+        // pin in the first moments is from measures, which do not move
+        // as the allocation catches up, so it lands on the same value
+        // every tick. Only after that initial window does the freeze
+        // apply: corrections that land later (a texture arriving mid
+        // slide, overhead readouts flipping between measures) would step
+        // the sheet height down and back up underneath the slide, which
+        // reads as the dialog jittering while it animates in. The fit
+        // watch stays alive through the presentation, so anything frozen
+        // here settles normally once the stock animation is done.
+        // The stock presentation animation is the only motion allowed right
+        // now. The first settle during the presentation pins the height
+        // once, from measures only (see `presenting_pin_height`), which
+        // already includes the learned correction, so the sheet shows
+        // its fitting height, whitespace and no scrollbar, from the
+        // first frame instead of opening at libadwaita's short measure
+        // and jumping taller when the animation ends. After that pin
+        // the height is frozen for the rest of the presentation:
+        // corrections that land while the allocation is still catching
+        // up (overhead readouts flipping between measures, a texture
+        // arriving mid slide) would otherwise step the sheet height
+        // down and back up underneath the slide, which reads as the
+        // dialog jittering while it animates in. The fit watch stays
+        // alive through the presentation, so anything frozen here
+        // settles normally once the stock animation is done.
+        let already_pinned = PRESENTATION_PINNED.with(|slot| {
+            slot.borrow()
+                .iter()
+                .any(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        });
+        if already_pinned {
             return;
         }
-        stop_height_animation(dialog);
-        if dialog.content_height() != natural {
-            dialog.set_content_height(natural);
-            log_dialog_fit(dialog, natural, false);
+        // Before the first allocation the measures are not settled yet
+        // (a preferences page measures taller before it is laid out), so
+        // wait for the allocation the presentation itself produces and
+        // pin from the measures taken at that point, a frame or two in.
+        if dialog.child().map(|child| child.height()).unwrap_or(0) <= 0 {
+            return;
         }
+        let Some(pin) = presenting_pin_height(dialog) else {
+            return;
+        };
+        stop_height_animation(dialog);
+        if dialog.content_height() != pin {
+            dialog.set_content_height(pin);
+            log_dialog_fit(dialog, pin, false);
+        }
+        PRESENTATION_PINNED.with(|slot| {
+            let mut entries = slot.borrow_mut();
+            entries.retain(|(watched, _)| watched.upgrade().is_some());
+            entries.push((dialog.downgrade(), pin));
+        });
         return;
     }
     if retarget_height_animation(dialog, natural) {
