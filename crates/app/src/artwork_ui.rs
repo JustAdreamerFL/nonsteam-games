@@ -338,12 +338,15 @@ where
         }
         // Before the catalog lands the slot keeps its final size and spins in
         // the well, so the artwork page does not collapse into an empty strip
-        // and then jump when the cards appear.
+        // and then jump when the cards appear. The card stays sensitive on
+        // purpose: an insensitive button gets Adwaita's disabled opacity
+        // filter, which veils the whole card while loading and then lifts off
+        // every card at once when the catalog arrives. The click handler
+        // already ignores presses while the catalog is absent.
         None => {
             picture.set_visible(false);
             empty_label.set_visible(false);
             spinner_slot.set_visible(true);
-            button.set_sensitive(false);
         }
     }
 
