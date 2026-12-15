@@ -349,6 +349,14 @@ pub(crate) fn present_dialog(
     if dialog_open(kind) {
         return false;
     }
+    // Pin the fitting height from measures before the stock presentation
+    // animation draws its first frame, so the sheet never steps to its
+    // fitting height a frame into the slide. About keeps libadwaita's own
+    // sizing; every other dialog here already runs the fit system after
+    // presenting, this only moves the first pin ahead of the animation.
+    if kind != "about" {
+        ui_common::pin_dialog_height_before_present(dialog, parent);
+    }
     push_dialog(Some(kind), dialog);
     arm_dialog_shortcuts(dialog);
     dialog.present(Some(parent));

@@ -273,6 +273,16 @@ thread_local! {
     /// the sheet up and down under the stock slide.
     static PRESENTATION_PINNED: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
         const { RefCell::new(Vec::new()) };
+
+    /// Host window registered for a dialog that is about to be presented.
+    /// Before `present` the dialog has no window ancestor, so measuring it
+    /// would use the monitor height and the design width instead of the
+    /// window it will actually live in, and the first correct pin would
+    /// land a frame into the stock presentation slide. Registering the
+    /// presentation parent window lets the pre-present pin measure and
+    /// cap exactly as the sheet will be allocated.
+    static HOST_WINDOWS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, gtk::Window)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Dialog height transitions use libadwaita's own idiom: a 200 ms timed
@@ -398,10 +408,99 @@ fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
 /// sheet hangs in an `Adw.DialogHost` inside that window, so its content
 /// root reports a widget root and only the ancestor walk finds the window.
 fn dialog_window(dialog: &adw::Dialog) -> Option<gtk::Window> {
-    dialog
+    let actual = dialog
         .child()
         .and_then(|child| child.ancestor(gtk::Window::static_type()))
-        .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+        .and_then(|widget| widget.downcast::<gtk::Window>().ok());
+    actual.or_else(|| {
+        HOST_WINDOWS.with(|slot| {
+            slot.borrow()
+                .iter()
+                .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+                .map(|(_, window)| window.clone())
+        })
+    })
+}
+
+/// Remember which window `dialog` is about to be presented on, by walking
+/// the presentation parent up to its window. Called from `present_dialog`
+/// so the fitting pin below measures at the real host size.
+pub fn register_dialog_host_window(dialog: &adw::Dialog, parent: &impl IsA<gtk::Widget>) {
+    let widget = parent.upcast_ref::<gtk::Widget>();
+    let window = widget
+        .ancestor(gtk::Window::static_type())
+        .and_then(|ancestor| ancestor.downcast::<gtk::Window>().ok())
+        .or_else(|| widget.clone().downcast::<gtk::Window>().ok());
+    let Some(window) = window else {
+        return;
+    };
+    HOST_WINDOWS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        match entries
+            .iter_mut()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            Some(entry) => entry.1 = window,
+            None => entries.push((dialog.downgrade(), window)),
+        }
+    });
+}
+
+/// Pin the fitting height from measures before the stock presentation
+/// animation draws its first frame. Without this the sheet opens at
+/// libadwaita's own allocation and the first settle a frame in steps it to
+/// the fitting height underneath the slide, which reads as the dialog
+/// resizing while it animates in. The registered host window makes the
+/// measures and the height cap match the window the sheet will live in;
+/// after presenting, `dialog_window` finds that same window as an
+/// ancestor, so the override only matters until the map.
+pub fn pin_dialog_height_before_present(dialog: &adw::Dialog, parent: &impl IsA<gtk::Widget>) {
+    register_dialog_host_window(dialog, parent);
+    // Arm the watcher first so the design width is recorded before staging
+    // changes the live content width, then stage explicitly: a caller that
+    // already fitted before presenting armed the watcher without a host
+    // window, so its staging could not know the narrow width yet.
+    arm_dialog_resize_watcher(dialog);
+    update_stage_content_width(dialog);
+    propagate_natural_height(dialog);
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!(
+            "PIN-BEFORE title={:?} content_h={} wanted={} natural={} measure_w={} host_w={}",
+            dialog.title().to_string(),
+            dialog.content_height(),
+            dialog_wanted_height(dialog),
+            dialog_natural_height(dialog),
+            dialog_measure_width(dialog),
+            dialog_window(dialog)
+                .map(|window| window.width())
+                .unwrap_or(-1)
+        );
+    }
+    // AdwDialog starts at a default content height of 200, not -1, so an
+    // unset-height check would never pin and the first correct height would
+    // land a frame into the presentation slide instead.
+    settle_dialog_height(dialog);
+    // The pre-present pin is the presentation pin: record it so the first
+    // settle during the slide does not step the sheet again when measures
+    // taken after the first allocation differ by a few pixels. The fit
+    // watch still settles to the allocation based height once the stock
+    // animation is done.
+    let pin = dialog.content_height();
+    if pin > 0 {
+        PRESENTATION_PINNED.with(|slot| {
+            let mut entries = slot.borrow_mut();
+            entries.retain(|(watched, _)| watched.upgrade().is_some());
+            match entries
+                .iter_mut()
+                .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            {
+                Some(entry) => entry.1 = pin,
+                None => entries.push((dialog.downgrade(), pin)),
+            }
+        });
+    }
 }
 
 /// Width of the window the sheet lives in, or the sheet's own content width
@@ -1111,6 +1210,9 @@ fn settle_dialog_height_instant(dialog: &adw::Dialog) {
 /// from the start instead of being revealed only as the height animation
 /// catches up.
 pub fn fit_dialog_now(dialog: &adw::Dialog) {
+    if dialog_presenting(dialog) {
+        return;
+    }
     let natural = dialog_wanted_height(dialog);
     if natural <= 0 {
         return;
@@ -1156,6 +1258,9 @@ fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {
             slot.borrow_mut()
                 .retain(|watched| watched.upgrade().as_ref() != Some(&dialog));
         });
+        if dialog_presenting(&dialog) {
+            return glib::ControlFlow::Break;
+        }
         update_stage_content_width(&dialog);
         settle_dialog_height_instant(&dialog);
         glib::ControlFlow::Break
@@ -1257,6 +1362,12 @@ fn start_window_size_poll(dialog: &adw::Dialog) {
             return glib::ControlFlow::Break;
         };
         if let Some(window) = dialog_window(&dialog) {
+            if dialog_presenting(&dialog) {
+                // Leave last_size untouched so the first tick after the
+                // presentation schedules the deferred refit instead of
+                // swallowing this size change.
+                return glib::ControlFlow::Continue;
+            }
             let size = (window.width(), window.height());
             if last_size.is_some_and(|last| last != size) {
                 schedule_dialog_resize_refit(&dialog);
