@@ -599,7 +599,7 @@ pub fn open_picker_dialog(
         } else {
             dialog.content_width()
         };
-        if sheet_width > 0 && tile_count > 0 {
+        if sheet_width > 0 && tile_count > 0 && !ui_common::dialog_presenting(&dialog) {
             let margin = picker_center_margin(sheet_width, tile_width, tile_count);
             if flow_for_poll.margin_start() != margin {
                 flow_for_poll.set_margin_start(margin);
@@ -912,7 +912,7 @@ fn open_preview_dialog(
             return glib::ControlFlow::Break;
         };
         let width = dialog.child().map(|child| child.width()).unwrap_or(0);
-        if width > 0 {
+        if width > 0 && !ui_common::dialog_presenting(&dialog) {
             preview_title_for_poll.set_visible(width >= 600);
         }
         glib::ControlFlow::Continue

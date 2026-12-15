@@ -216,14 +216,19 @@ thread_local! {
     static HEIGHT_NEEDED: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32, i32)>> =
         const { RefCell::new(Vec::new()) };
 
-    /// Corrections learned for a dialog title and measured natural height,
-    /// kept across dialog instances. The correction above dies with its
-    /// dialog, so without this the first fit of every later opening lands a
-    /// few pixels short and jumps taller once the overflow is observable,
-    /// right after the presentation animation finishes. Remembering it by
-    /// title lets the very first pin of a reopened dialog already be the
-    /// height that fits.
-    static HEIGHT_CORRECTIONS: RefCell<Vec<(String, i32, i32)>> = const { RefCell::new(Vec::new()) };
+    /// Corrections learned for a dialog title, design width and measured
+    /// natural height, kept across dialog instances. The width is part of
+    /// the key because different dialogs share a title (the artwork picker
+    /// and the single artwork preview are both titled after their slot):
+    /// a correction learned for one must never pin the other. The
+    /// correction above dies with its dialog, so without this the first
+    /// fit of every later opening lands a few pixels short and jumps
+    /// taller once the overflow is observable, right after the
+    /// presentation animation finishes. Remembering it by title lets the
+    /// very first pin of a reopened dialog already be the height that
+    /// fits.
+    static HEIGHT_CORRECTIONS: RefCell<Vec<(String, i32, i32, i32)>> =
+        const { RefCell::new(Vec::new()) };
 
     /// Fixed chrome outside the main scroller (header bars, footers and
     /// margins), measured whenever a scroller is stretched over its
@@ -234,15 +239,15 @@ thread_local! {
     /// expand/collapse cycle instead of drifting with learned entries.
     static HEIGHT_OVERHEAD: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
         const { RefCell::new(Vec::new()) };
-    static HEIGHT_OVERHEAD_TITLES: RefCell<Vec<(String, i32)>> =
+    static HEIGHT_OVERHEAD_TITLES: RefCell<Vec<(String, i32, i32)>> =
         const { RefCell::new(Vec::new()) };
 
     /// When each dialog was presented, keyed by dialog. Height fitting must
     /// not run its own animation on top of libadwaita's stock presentation
     /// animation: a bottom sheet sliding up while also growing or shrinking
     /// under our 200 ms height animation reads as a stretching custom
-    /// animation instead of the stock one. Inside this window settles pin
-    /// instantly instead of animating.
+    /// animation instead of the stock one. Inside this window an already
+    /// pinned height stays frozen until the presentation is done.
     static PRESENTED_AT: RefCell<Vec<(glib::WeakRef<adw::Dialog>, Instant)>> =
         const { RefCell::new(Vec::new()) };
 }
@@ -281,7 +286,7 @@ pub fn mark_dialog_presented(dialog: &adw::Dialog) {
     });
 }
 
-fn dialog_presenting(dialog: &adw::Dialog) -> bool {
+pub fn dialog_presenting(dialog: &adw::Dialog) -> bool {
     PRESENTED_AT.with(|slot| {
         slot.borrow()
             .iter()
@@ -582,22 +587,22 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
                 // height on the first frame instead of jumping taller right
                 // after the presentation animation (see HEIGHT_CORRECTIONS).
                 let title = dialog.title().to_string();
+                let content_width = dialog.content_width();
                 HEIGHT_CORRECTIONS.with(|slot| {
                     let mut entries = slot.borrow_mut();
-                    match entries
-                        .iter_mut()
-                        .find(|(t, key, _)| *t == title && *key == natural)
-                    {
+                    match entries.iter_mut().find(|(t, width, key, _)| {
+                        *t == title && *width == content_width && *key == natural
+                    }) {
                         Some(entry) => {
-                            if needed > entry.2 {
-                                entry.2 = needed;
+                            if needed > entry.3 {
+                                entry.3 = needed;
                             }
                         }
                         None => {
                             if entries.len() >= 128 {
                                 entries.remove(0);
                             }
-                            entries.push((title, natural, needed));
+                            entries.push((title, content_width, natural, needed));
                         }
                     }
                 });
@@ -616,11 +621,14 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
         Some(learned) => Some(learned),
         None => {
             let title = dialog.title().to_string();
+            let content_width = dialog.content_width();
             HEIGHT_CORRECTIONS.with(|slot| {
                 slot.borrow()
                     .iter()
-                    .find(|(t, key, _)| *t == title && *key == natural)
-                    .map(|entry| entry.2)
+                    .find(|(t, width, key, _)| {
+                        *t == title && *width == content_width && *key == natural
+                    })
+                    .map(|entry| entry.3)
             })
         }
     };
@@ -701,11 +709,15 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
                     }
                 });
                 let title = dialog.title().to_string();
+                let content_width = dialog.content_width();
                 HEIGHT_OVERHEAD_TITLES.with(|slot| {
                     let mut entries = slot.borrow_mut();
-                    match entries.iter_mut().find(|(t, _)| *t == title) {
-                        Some(entry) => entry.1 = overhead,
-                        None => entries.push((title, overhead)),
+                    match entries
+                        .iter_mut()
+                        .find(|(t, width, _)| *t == title && *width == content_width)
+                    {
+                        Some(entry) => entry.2 = overhead,
+                        None => entries.push((title, content_width, overhead)),
                     }
                 });
             }
@@ -720,11 +732,12 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
             })
             .or_else(|| {
                 let title = dialog.title().to_string();
+                let content_width = dialog.content_width();
                 HEIGHT_OVERHEAD_TITLES.with(|slot| {
                     slot.borrow()
                         .iter()
-                        .find(|(t, _)| *t == title)
-                        .map(|entry| entry.1)
+                        .find(|(t, width, _)| *t == title && *width == content_width)
+                        .map(|entry| entry.2)
                 })
             }),
     };
@@ -1178,10 +1191,18 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
     }
     if dialog_presenting(dialog) {
         // The stock presentation animation is the only motion allowed right
-        // now. Pin the fitting height instantly instead of animating the
-        // sheet to it: a second animation curve underneath the slide or
-        // fade makes the sheet stretch or shrink while it presents, which
-        // is exactly what a bottom sheet must not do.
+        // now. An unpinned sheet gets its fitting height pinned once,
+        // before the first frame. After that the height is frozen for the
+        // rest of the presentation: corrections that land while the
+        // allocation is still catching up with the pin (overhead readouts
+        // flipping between measures, a texture arriving mid slide) would
+        // otherwise step the sheet height down and back up underneath the
+        // slide, which reads as the dialog jittering while it animates in.
+        // The fit watch stays alive through the presentation, so anything
+        // frozen here settles normally once the stock animation is done.
+        if dialog.content_height() > 0 {
+            return;
+        }
         stop_height_animation(dialog);
         if dialog.content_height() != natural {
             dialog.set_content_height(natural);
