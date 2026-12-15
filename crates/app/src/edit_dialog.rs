@@ -382,6 +382,13 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         ArtworkCatalog::default()
                     }
                 };
+                // The cards are focusable while the catalog loads, so focus
+                // can sit on one of them when the rebuild replaces them all.
+                // Destroying the focused widget drops keyboard focus out of
+                // the dialog's sheet, and then the bottom sheet's Escape
+                // shortcut never sees the key. Remember the slot so the same
+                // position takes focus back once the new cards are attached.
+                let focused_slot = slot_cards.borrow().iter().position(|card| card.has_focus());
                 while let Some(child) = slots_grid.first_child() {
                     slots_grid.remove(&child);
                 }
@@ -427,6 +434,11 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 }
                 *slot_cards.borrow_mut() = built.clone();
                 artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
+                if let Some(index) = focused_slot
+                    && let Some(card) = built.get(index).or_else(|| built.first())
+                {
+                    crate::flow_keys::focus_when_ready(card.clone().upcast(), "slot after catalog");
+                }
                 if !failed {
                     status.set_label("");
                 }
