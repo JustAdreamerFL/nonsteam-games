@@ -224,6 +224,18 @@ thread_local! {
     /// title lets the very first pin of a reopened dialog already be the
     /// height that fits.
     static HEIGHT_CORRECTIONS: RefCell<Vec<(String, i32, i32)>> = const { RefCell::new(Vec::new()) };
+
+    /// Fixed chrome outside the main scroller (header bars, footers and
+    /// margins), measured whenever a scroller is stretched over its
+    /// viewport, keyed by dialog and also by title across instances. The
+    /// readout is structural it does not depend on the content state, so
+    /// one measurement makes the fitting height a pure function of the
+    /// content upper bound: overhead plus upper, the same after every
+    /// expand/collapse cycle instead of drifting with learned entries.
+    static HEIGHT_OVERHEAD: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
+        const { RefCell::new(Vec::new()) };
+    static HEIGHT_OVERHEAD_TITLES: RefCell<Vec<(String, i32)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Dialog height transitions use libadwaita's own idiom: a 200 ms timed
@@ -474,11 +486,18 @@ const REVEALER_SYNC_MS: u32 = 250;
 fn revealer_final_height(dialog: &adw::Dialog) -> Option<i32> {
     let revealer = animating_expander_revealer(dialog)?;
     let revealer_child = revealer.child()?;
-    let width = dialog
-        .child()
-        .map(|child| child.width())
-        .filter(|width| *width > 0)
-        .unwrap_or_else(|| dialog.content_width());
+    // Measure the delta at the width the revealer content is actually laid
+    // out at, not the sheet's design width: labels inside it wrap at the
+    // clamped page width, and measuring wider undercounts their height.
+    let width = if revealer_child.width() > 0 {
+        revealer_child.width()
+    } else {
+        dialog
+            .child()
+            .map(|child| child.width())
+            .filter(|width| *width > 0)
+            .unwrap_or_else(|| dialog.content_width())
+    };
     let delta = revealer_child.measure(gtk::Orientation::Vertical, width).1;
     if delta <= 0 {
         return None;
@@ -632,65 +651,124 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
             })
         }
     };
-    // Fall back to the correction learned for a different height of this
-    // same dialog. The correction is the header chrome deficit (allocated
-    // header height minus its natural contribution), which does not depend
-    // on the page content, so the value learned for one reveal state holds
-    // for the other. Without this, the first collapse in a session lands on
-    // the plain natural height at the end of the reveal and steps back up
-    // once the overflow at that height teaches the exact entry.
-    let learned = match learned {
-        Some(learned) => Some(learned),
-        None => {
-            let from_instance = HEIGHT_NEEDED.with(|slot| {
-                slot.borrow()
-                    .iter()
-                    .rfind(|(watched, _, _)| watched.upgrade().as_ref() == Some(dialog))
-                    .map(|entry| natural + (entry.2 - entry.1))
-            });
-            match from_instance {
-                Some(learned) => Some(learned),
-                None => {
-                    let title = dialog.title().to_string();
-                    HEIGHT_CORRECTIONS.with(|slot| {
-                        slot.borrow()
-                            .iter()
-                            .rfind(|(t, _, _)| *t == title)
-                            .map(|entry| natural + (entry.2 - entry.1))
-                    })
-                }
-            }
-        }
+    let direct = scroller_needed_height(dialog);
+    let fitted = match direct {
+        // Once the chrome overhead is known, overhead plus the current
+        // content upper bound is the fitting height, full stop: it is the
+        // same value at every allocation and after every transition path,
+        // unlike the measured natural height and the learned corrections,
+        // which fluctuate with how labels happened to wrap at measure time.
+        Some(direct) => direct,
+        None => natural.max(learned.unwrap_or(0)),
     };
-    natural
+    fitted
         .max(dialog_height_floor(dialog))
-        .max(learned.unwrap_or(0))
-        .max(scroller_needed_height(dialog))
         .min(dialog_height_cap(dialog))
 }
 
-/// Height at which an overflowing scroller inside the dialog would fit, from
-/// the current allocation: the allocated height plus however much the
-/// tallest scroller still overflows by. The overhead outside the scroller
-/// (header bars and other fixed chrome) is allocation independent while the
-/// scroller is stretched over its viewport, which an overflowing scroller
-/// always is, so this is the fixed point the ratchet learns one step later.
-/// Using it directly lands a page push on its final height in the first
-/// settle instead of animating to the short measure and stepping taller
-/// once the overflow becomes learnable. Zero while nothing overflows, which
-/// keeps shrinking transitions on the plain measured height: there the
-/// overhead readout is polluted by the empty space under a scroller that
-/// no longer fills its page.
-fn scroller_needed_height(dialog: &adw::Dialog) -> i32 {
-    let overflow = scroller_overflow(dialog);
-    if overflow <= 0 {
-        return 0;
-    }
+/// Height at which the tallest scroller inside the dialog fits without
+/// overflowing: the fixed chrome outside that scroller plus its content
+/// upper bound. The chrome readout (allocated sheet height minus the
+/// scroller's own allocation) is only meaningful while the scroller is
+/// stretched over its viewport: overflowing, or filling its parent
+/// exactly. When the content is shorter than the viewport the scroller
+/// sits at its natural height with empty space below it inside the page,
+/// and the readout would include that empty space. So the chrome is
+/// measured at stretched moments and remembered; it is structural (same
+/// header and footer at every content state), and it is only stored at
+/// steady moments (no reveal, navigation or height animation running),
+/// where the readout cannot be a mid-animation transient. Returns None
+/// until a readout has been stored, leaving the caller on the measured
+/// height plus any learned correction.
+fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
     let child_allocated = dialog.child().map(|child| child.height()).unwrap_or(0);
     if child_allocated <= 0 {
-        return 0;
+        return None;
     }
-    child_allocated + overflow
+    let mut max_upper = 0;
+    let mut stretched_overhead: Option<(i32, i32)> = None;
+    for_each_scroller(dialog, |scroller| {
+        let allocated = scroller.height();
+        if allocated <= 0 {
+            return;
+        }
+        let adjustment = scroller.vadjustment();
+        if adjustment.page_size() <= 0.0 || adjustment.upper() <= 0.0 {
+            return;
+        }
+        let upper = adjustment.upper().ceil() as i32;
+        max_upper = max_upper.max(upper);
+        let overflowing = adjustment.upper() > adjustment.page_size();
+        let fills_parent = scroller
+            .parent()
+            .map(|parent| parent.height() == allocated)
+            .unwrap_or(false);
+        if overflowing || fills_parent {
+            let overhead = child_allocated - allocated;
+            if stretched_overhead.is_none_or(|(best_upper, _)| upper > best_upper) {
+                stretched_overhead = Some((upper, overhead));
+            }
+        }
+    });
+    let steady = !expander_revealer_animating(dialog)
+        && !navigation_transitioning(dialog)
+        && !height_animation_playing(dialog);
+    let overhead = match stretched_overhead {
+        Some((_, overhead)) => {
+            if steady {
+                HEIGHT_OVERHEAD.with(|slot| {
+                    let mut entries = slot.borrow_mut();
+                    entries.retain(|(watched, _)| watched.upgrade().is_some());
+                    match entries
+                        .iter_mut()
+                        .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+                    {
+                        Some(entry) => entry.1 = overhead,
+                        None => entries.push((dialog.downgrade(), overhead)),
+                    }
+                });
+                let title = dialog.title().to_string();
+                HEIGHT_OVERHEAD_TITLES.with(|slot| {
+                    let mut entries = slot.borrow_mut();
+                    match entries.iter_mut().find(|(t, _)| *t == title) {
+                        Some(entry) => entry.1 = overhead,
+                        None => entries.push((title, overhead)),
+                    }
+                });
+            }
+            Some(overhead)
+        }
+        None => HEIGHT_OVERHEAD
+            .with(|slot| {
+                slot.borrow()
+                    .iter()
+                    .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+                    .map(|entry| entry.1)
+            })
+            .or_else(|| {
+                let title = dialog.title().to_string();
+                HEIGHT_OVERHEAD_TITLES.with(|slot| {
+                    slot.borrow()
+                        .iter()
+                        .find(|(t, _)| *t == title)
+                        .map(|entry| entry.1)
+                })
+            }),
+    };
+    match overhead {
+        Some(overhead) if max_upper > 0 => Some(overhead + max_upper),
+        _ => None,
+    }
+}
+
+/// Whether a sheet height animation is currently playing for this dialog.
+fn height_animation_playing(dialog: &adw::Dialog) -> bool {
+    HEIGHT_ANIMATIONS.with(|slot| {
+        slot.borrow().iter().any(|(watched, animation)| {
+            watched.upgrade().as_ref() == Some(dialog)
+                && animation.state() == adw::AnimationState::Playing
+        })
+    })
 }
 
 /// Move the sheet straight to its wanted height. A window resize is itself
@@ -1069,7 +1147,7 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     glib::timeout_add_local(Duration::from_millis(16), move || {
         checks += 1;
         let wanted = dialog_wanted_height(&watched);
-        if (wanted - dialog_height_target(&watched)).abs() > 2 {
+        if wanted != dialog_height_target(&watched) {
             // One settle path for every tick: normally it animates or
             // retargets, during an expander reveal it heads for the
             // reveal's final height once and then leaves the running
