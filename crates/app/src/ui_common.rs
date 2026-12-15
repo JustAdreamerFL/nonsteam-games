@@ -258,6 +258,13 @@ thread_local! {
     static PRESENTED_AT: RefCell<Vec<(glib::WeakRef<adw::Dialog>, Instant)>> =
         const { RefCell::new(Vec::new()) };
 
+    /// Design width each dialog was built with, captured when its resize
+    /// watcher arms. The staged content width changes with the host
+    /// width (see `update_stage_content_width`), so anything keyed by
+    /// width must key by this instead of the live property.
+    static DESIGN_WIDTHS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
+        const { RefCell::new(Vec::new()) };
+
     /// Height pinned at the start of the current presentation, keyed by
     /// dialog. The first settle during a presentation pins once from
     /// measures and records it here; later settles in the same
@@ -412,10 +419,11 @@ pub fn dialog_host_width(dialog: &adw::Dialog) -> i32 {
 /// width, or the host width minus the side margins of whichever stage the
 /// sheet is in. Above 360 px of host width the sheet keeps 30 px margins
 /// on each side (the floating sheet's window margins, and the bottom
-/// sheet margins our stage-sheet CSS restores, see `install_css`); at or
-/// below 360 px it goes flush to the edges like stock narrow does. 360 px
-/// is the bottom sheet minimum natural width libadwaita itself uses, and
-/// the width at which a stock narrow dialog such as About goes flush.
+/// sheet margins the staged content width leaves, see
+/// `update_stage_content_width`); at or below 360 px it goes flush to
+/// the edges like stock narrow does. 360 px is the bottom sheet minimum
+/// natural width libadwaita itself uses, and the width at which a stock
+/// narrow dialog such as About goes flush.
 pub fn staged_sheet_width(content_width: i32, host_width: i32) -> i32 {
     if host_width <= 360 {
         host_width
@@ -424,16 +432,42 @@ pub fn staged_sheet_width(content_width: i32, host_width: i32) -> i32 {
     }
 }
 
-/// Keep the flush stage of our two-stage bottom sheets in sync with the
-/// host width. Dialogs fitted through this module carry the `stage-sheet`
-/// marker class (added when the resize watcher arms); apart from the CSS
-/// rule below it, which keeps 30 px side margins on bottom sheets until
-/// this function adds `stage-flush` at a host width of 360 px or less.
-fn update_stage_flush_class(dialog: &adw::Dialog) {
-    if dialog_host_width(dialog) <= 360 {
-        dialog.add_css_class("stage-flush");
+/// The width this dialog was built with, before any staging changed the
+/// live content width. Learned overheads and corrections are keyed by
+/// it so staging does not fragment them per host width.
+fn design_width(dialog: &adw::Dialog) -> i32 {
+    DESIGN_WIDTHS
+        .with(|slot| {
+            slot.borrow()
+                .iter()
+                .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+                .map(|entry| entry.1)
+        })
+        .unwrap_or_else(|| dialog.content_width())
+}
+
+/// Keep the dialog's content width in the stage the host width calls
+/// for, so a wide dialog shows the stock two-stage narrowing a narrow
+/// dialog such as About gets for free: floating at its design width,
+/// then a bottom sheet at its own width with symmetric side margins
+/// (host width minus 60 px) between 450 px and 360 px of host width,
+/// then edge to edge at or below 360 px. Staging by content width
+/// instead of by CSS margins on the sheet matters: margins on the
+/// sheet widget are applied asymmetrically by the bottom sheet
+/// allocation in a narrow window, leaving the left margin in place
+/// while the right side runs off the window edge and clips the
+/// content there.
+fn update_stage_content_width(dialog: &adw::Dialog) {
+    let host = dialog_host_width(dialog);
+    let target = if host <= 360 {
+        host
+    } else if host <= 450 {
+        host - 60
     } else {
-        dialog.remove_css_class("stage-flush");
+        design_width(dialog)
+    };
+    if dialog.content_width() != target {
+        dialog.set_content_width(target);
     }
 }
 
@@ -445,7 +479,7 @@ fn update_stage_flush_class(dialog: &adw::Dialog) {
 /// short and then jump taller once the allocation based fit took over.
 fn dialog_measure_width(dialog: &adw::Dialog) -> i32 {
     match dialog_window(dialog) {
-        Some(window) => staged_sheet_width(dialog.content_width(), window.width()),
+        Some(window) => staged_sheet_width(design_width(dialog), window.width()),
         None => dialog.content_width(),
     }
 }
@@ -770,7 +804,7 @@ fn learned_correction(dialog: &adw::Dialog, natural: i32, measure_width: i32) ->
         })
         .or_else(|| {
             let title = dialog.title().to_string();
-            let content_width = dialog.content_width();
+            let content_width = design_width(dialog);
             HEIGHT_CORRECTIONS.with(|slot| {
                 slot.borrow()
                     .iter()
@@ -850,7 +884,7 @@ fn dialog_wanted_height(dialog: &adw::Dialog) -> i32 {
                 // height on the first frame instead of jumping taller right
                 // after the presentation animation (see HEIGHT_CORRECTIONS).
                 let title = dialog.title().to_string();
-                let content_width = dialog.content_width();
+                let content_width = design_width(dialog);
                 let mut correction_changed = false;
                 HEIGHT_CORRECTIONS.with(|slot| {
                     let mut entries = slot.borrow_mut();
@@ -962,7 +996,7 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
                     }
                 });
                 let title = dialog.title().to_string();
-                let content_width = dialog.content_width();
+                let content_width = design_width(dialog);
                 let mut overhead_changed = false;
                 HEIGHT_OVERHEAD_TITLES.with(|slot| {
                     let mut entries = slot.borrow_mut();
@@ -997,7 +1031,7 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
             })
             .or_else(|| {
                 let title = dialog.title().to_string();
-                let content_width = dialog.content_width();
+                let content_width = design_width(dialog);
                 HEIGHT_OVERHEAD_TITLES.with(|slot| {
                     slot.borrow()
                         .iter()
@@ -1122,7 +1156,7 @@ fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {
             slot.borrow_mut()
                 .retain(|watched| watched.upgrade().as_ref() != Some(&dialog));
         });
-        update_stage_flush_class(&dialog);
+        update_stage_content_width(&dialog);
         settle_dialog_height_instant(&dialog);
         glib::ControlFlow::Break
     });
@@ -1151,8 +1185,17 @@ fn arm_dialog_resize_watcher(dialog: &adw::Dialog) {
     if already {
         return;
     }
-    dialog.add_css_class("stage-sheet");
-    update_stage_flush_class(dialog);
+    DESIGN_WIDTHS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        if !entries
+            .iter()
+            .any(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            entries.push((dialog.downgrade(), dialog.content_width()));
+        }
+    });
+    update_stage_content_width(dialog);
     if let Some(window) = dialog_window(dialog) {
         connect_dialog_resize_handlers(dialog, &window);
         return;
@@ -1225,7 +1268,7 @@ fn start_window_size_poll(dialog: &adw::Dialog) {
 }
 
 fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
-    update_stage_flush_class(dialog);
+    update_stage_content_width(dialog);
     start_window_size_poll(dialog);
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
