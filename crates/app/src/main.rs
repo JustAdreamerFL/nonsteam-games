@@ -24,10 +24,12 @@ mod image_cache;
 mod library;
 mod live_status;
 mod preferences_dialog;
+mod preview_viewer;
 mod setup_dialog;
 mod tilt_picture;
 mod ui_common;
 mod update;
+mod zoom_view;
 
 use i18n::{tr, tr_args};
 
@@ -354,7 +356,7 @@ pub(crate) fn present_dialog(
     // fitting height a frame into the slide. About keeps libadwaita's own
     // sizing; every other dialog here already runs the fit system after
     // presenting, this only moves the first pin ahead of the animation.
-    if kind != "about" {
+    if kind != "about" && kind != "artwork-preview" {
         ui_common::pin_dialog_height_before_present(dialog, parent);
     }
     push_dialog(Some(kind), dialog);
@@ -951,6 +953,7 @@ fn show_shortcuts(refs: &UiRefs) {
                 shortcut_label("0")
             ),
         ),
+        (tr("Copy image"), shortcut_label("C")),
         (tr("Close dialog"), format!("Esc / {}", shortcut_label("W"))),
     ] {
         shortcut_row(&artwork, &title, &accel);
@@ -1052,6 +1055,26 @@ pub(crate) fn install_css() {
             background-color: alpha(@window_bg_color, 0.97);
             border: 2px dashed alpha(@accent_color, 0.85);
             border-radius: 12px;
+        }
+        /* The artwork viewer follows Bazaar's screenshot page: a black
+           full-bleed stage with translucent OSD boxes overlaid on the
+           image, so the controls stay readable over any artwork. */
+        .view-dark {
+            background-color: black;
+            color: white;
+        }
+        .osd-box {
+            border-radius: 12px;
+            background-color: alpha(black, 0.65);
+            padding: 6px;
+            color: white;
+        }
+        .osd-box button {
+            color: white;
+        }
+        .header-osd box.horizontal:not(.end) {
+            background-color: alpha(black, 0.65);
+            border-radius: 10px;
         }
         "#,
     );

@@ -1,0 +1,575 @@
+//! Bazaar-style artwork viewer, opened from the variant picker.
+//!
+//! The reference behaviour is Bazaar's screenshot page: a dark full-bleed
+//! view with the image fitted in the middle, OSD boxes overlaid at the
+//! bottom (navigation and copy on the left, caption in the middle, zoom
+//! controls on the right), a back button in the top-left corner, zoom and
+//! pan with the mouse wheel, pinch and drag, and keyboard shortcuts for
+//! navigation, zoom and copying the image.
+
+use adw::prelude::*;
+use gtk::glib;
+use gtk::prelude::*;
+use libadwaita as adw;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use crate::artwork_ui::{PreviewItem, slot_label};
+use crate::i18n::tr;
+use crate::ui_common;
+use crate::zoom_view::ZoomView;
+
+#[derive(Clone)]
+struct ViewerPage {
+    overlay: gtk::Overlay,
+    zoom: ZoomView,
+    spinner: adw::Spinner,
+    url: String,
+    loaded: Rc<Cell<bool>>,
+}
+
+fn caption_text(item: &PreviewItem, index: usize, len: usize) -> String {
+    if item.dimensions.is_empty() {
+        format!("{} · {} / {}", item.title, index + 1, len)
+    } else {
+        format!(
+            "{} · {} · {} / {}",
+            item.title,
+            item.dimensions,
+            index + 1,
+            len
+        )
+    }
+}
+
+fn host_window(parent: &adw::Dialog) -> Option<gtk::Window> {
+    parent
+        .child()
+        .and_then(|child| child.ancestor(gtk::Window::static_type()))
+        .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+}
+
+/// Size the viewer like a full-window page inside the Adw.Dialog sheet: the
+/// sheet keeps its stock breathing room around the edges, the viewer fills
+/// the rest. Matches the staged width the rest of the app uses so a narrow
+/// window still gets a bottom sheet with the same margins.
+fn viewer_size(host_width: i32, host_height: i32) -> (i32, i32) {
+    let width = if host_width <= 360 {
+        host_width
+    } else {
+        (host_width - 60).max(360)
+    };
+    let height = (host_height - 96).max(280);
+    (width.max(360), height)
+}
+
+pub(crate) fn open_preview_dialog(
+    parent: &adw::Dialog,
+    key: &str,
+    items: Vec<PreviewItem>,
+    start_index: usize,
+    on_use: Rc<dyn Fn(String)>,
+) {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!(
+            "PREVIEW-VIEWER open key={key} items={} start={start_index}",
+            items.len()
+        );
+    }
+    let builder = crate::ui_builder("preview");
+    let dialog: adw::Dialog = builder.object("preview_dialog").expect("preview dialog");
+    let toast: adw::ToastOverlay = builder.object("preview_toast").expect("preview toast");
+    let back_button: gtk::Button = builder.object("back_button").expect("back button");
+    let use_button: gtk::Button = builder.object("use_button").expect("use button");
+    let carousel: adw::Carousel = builder
+        .object("preview_carousel")
+        .expect("preview carousel");
+    let navigation_controls: gtk::Box = builder
+        .object("navigation_controls")
+        .expect("navigation controls");
+    let previous_button: gtk::Button = builder.object("previous_button").expect("previous");
+    let next_button: gtk::Button = builder.object("next_button").expect("next");
+    let copy_button: gtk::Button = builder.object("copy_button").expect("copy image");
+    let caption_revealer: gtk::Revealer = builder
+        .object("caption_revealer")
+        .expect("caption revealer");
+    let caption_label: gtk::Label = builder.object("caption_label").expect("caption");
+    let reset_revealer: gtk::Revealer = builder.object("reset_revealer").expect("reset revealer");
+    let reset_button: gtk::Button = builder.object("reset_zoom_button").expect("reset zoom");
+    let zoom_out_button: gtk::Button = builder.object("zoom_out_button").expect("zoom out");
+    let zoom_in_button: gtk::Button = builder.object("zoom_in_button").expect("zoom in");
+
+    dialog.set_title(&slot_label(key));
+    back_button.set_tooltip_text(Some(&tr("Close dialog")));
+    use_button.set_label(&tr("Use this variant"));
+    previous_button.set_tooltip_text(Some(&tr("Previous variant")));
+    next_button.set_tooltip_text(Some(&tr("Next variant")));
+    copy_button.set_tooltip_text(Some(&tr("Copy image")));
+    reset_button.set_tooltip_text(Some(&tr("Reset zoom")));
+    zoom_out_button.set_tooltip_text(Some(&tr("Zoom out")));
+    zoom_in_button.set_tooltip_text(Some(&tr("Zoom in")));
+
+    // Fill the parent window like Bazaar's screenshot page fills its
+    // window, leaving only the sheet margins libadwaita keeps around a
+    // floating dialog.
+    let (host_width, host_height) = host_window(parent)
+        .map(|window| (window.width(), window.height()))
+        .unwrap_or((1000, 760));
+    let (viewer_width, viewer_height) = viewer_size(host_width, host_height);
+    dialog.set_content_width(viewer_width);
+    dialog.set_content_height(viewer_height);
+
+    let items = Rc::new(items);
+    let len = items.len();
+    let start_index = start_index.min(len.saturating_sub(1));
+    let mut pages: Vec<ViewerPage> = Vec::with_capacity(len);
+    for item in items.iter() {
+        let zoom = ZoomView::new();
+        let spinner = adw::Spinner::new();
+        spinner.set_halign(gtk::Align::Center);
+        spinner.set_valign(gtk::Align::Center);
+        spinner.set_width_request(32);
+        spinner.set_height_request(32);
+        let overlay = gtk::Overlay::new();
+        overlay.set_hexpand(true);
+        overlay.set_vexpand(true);
+        overlay.set_child(Some(&zoom));
+        overlay.add_overlay(&spinner);
+        carousel.append(&overlay);
+        pages.push(ViewerPage {
+            overlay,
+            zoom,
+            spinner,
+            url: item.url.clone(),
+            loaded: Rc::new(Cell::new(false)),
+        });
+    }
+    let pages = Rc::new(pages);
+    let current = Rc::new(Cell::new(start_index));
+    let update_caption: Rc<dyn Fn(usize)> = {
+        let items = items.clone();
+        let caption_revealer = caption_revealer.clone();
+        let caption_label = caption_label.clone();
+        Rc::new(move |index: usize| {
+            let Some(item) = items.get(index) else {
+                caption_label.set_text("");
+                caption_revealer.set_reveal_child(false);
+                return;
+            };
+            let text = caption_text(item, index, items.len());
+            caption_label.set_text(&text);
+            caption_revealer.set_reveal_child(!text.is_empty());
+        })
+    };
+
+    let load_page: Rc<dyn Fn(usize)> = {
+        let pages = pages.clone();
+        Rc::new(move |index: usize| {
+            let Some(page) = pages.get(index) else {
+                return;
+            };
+            if page.loaded.replace(true) {
+                return;
+            }
+            let zoom_weak = page.zoom.downgrade();
+            let spinner_weak = page.spinner.downgrade();
+            let url = page.url.clone();
+            ui_common::load_texture_async(url, move |texture| {
+                if let Some(spinner) = spinner_weak.upgrade() {
+                    spinner.set_visible(false);
+                }
+                if let Some(zoom) = zoom_weak.upgrade()
+                    && let Some(texture) = texture.as_ref()
+                {
+                    zoom.set_texture(Some(texture));
+                }
+            });
+        })
+    };
+
+    // Apply the current page's zoom state to the shared chrome: while
+    // zoomed the carousel stops swiping and the reset button slides in.
+    let apply_zoom_ui: Rc<dyn Fn(usize, bool)> = {
+        let current = current.clone();
+        let carousel_weak = carousel.downgrade();
+        let reset_weak = reset_revealer.downgrade();
+        let multi = len > 1;
+        Rc::new(move |index: usize, zoomed: bool| {
+            if current.get() != index {
+                return;
+            }
+            if let Some(carousel) = carousel_weak.upgrade() {
+                carousel.set_interactive(!zoomed && multi);
+                carousel.set_allow_scroll_wheel(!zoomed);
+                carousel.set_allow_mouse_drag(!zoomed);
+            }
+            if let Some(reset) = reset_weak.upgrade() {
+                reset.set_reveal_child(zoomed);
+            }
+        })
+    };
+    for (index, page) in pages.iter().enumerate() {
+        let apply_ui = apply_zoom_ui.clone();
+        let zoom_weak = page.zoom.downgrade();
+        page.zoom.set_on_changed(move |_| {
+            if let Some(zoom) = zoom_weak.upgrade() {
+                apply_ui(index, zoom.is_transformed());
+            }
+        });
+    }
+
+    if len > 0 {
+        update_caption(start_index);
+        load_page(start_index);
+        if start_index + 1 < len {
+            load_page(start_index + 1);
+        }
+        if start_index > 0 {
+            load_page(start_index - 1);
+        }
+    }
+    navigation_controls.set_visible(len > 1);
+    carousel.set_allow_long_swipes(false);
+    carousel.set_interactive(len > 1);
+    carousel.set_allow_scroll_wheel(true);
+    carousel.set_allow_mouse_drag(true);
+
+    let step: Rc<dyn Fn(i32)> = {
+        let carousel = carousel.clone();
+        let pages = pages.clone();
+        let current = current.clone();
+        Rc::new(move |delta: i32| {
+            if len == 0 {
+                return;
+            }
+            let len_i = len as i32;
+            let index = ((current.get() as i32 + delta) % len_i + len_i) % len_i;
+            if let Some(page) = pages.get(index as usize) {
+                carousel.scroll_to(&page.overlay, true);
+            }
+        })
+    };
+
+    previous_button.connect_clicked({
+        let step = step.clone();
+        move |_| step(-1)
+    });
+    next_button.connect_clicked({
+        let step = step.clone();
+        move |_| step(1)
+    });
+
+    // Carousel page changes: reset the outgoing page's zoom, update the
+    // caption and load the new page and its neighbours.
+    {
+        let pages = pages.clone();
+        let current = current.clone();
+        let update_caption = update_caption.clone();
+        let apply_zoom_ui = apply_zoom_ui.clone();
+        let load_page = load_page.clone();
+        carousel.connect_position_notify(move |carousel| {
+            if len == 0 {
+                return;
+            }
+            let raw = carousel.position().round();
+            if raw < 0.0 {
+                return;
+            }
+            let new_index = (raw as usize).min(len - 1);
+            let old = current.get();
+            if new_index == old {
+                return;
+            }
+            if let Some(old_page) = pages.get(old) {
+                old_page.zoom.reset_now();
+            }
+            current.set(new_index);
+            update_caption(new_index);
+            if let Some(page) = pages.get(new_index) {
+                apply_zoom_ui(new_index, page.zoom.is_transformed());
+            }
+            load_page(new_index);
+            if new_index + 1 < len {
+                load_page(new_index + 1);
+            }
+            if new_index > 0 {
+                load_page(new_index - 1);
+            }
+        });
+    }
+
+    let copy_current: Rc<dyn Fn()> = {
+        let pages = pages.clone();
+        let current = current.clone();
+        let toast_weak = toast.downgrade();
+        Rc::new(move || {
+            let Some(page) = pages.get(current.get()) else {
+                return;
+            };
+            let Some(texture) = page.zoom.texture() else {
+                return;
+            };
+            if let Some(display) = gtk::gdk::Display::default() {
+                display.clipboard().set_texture(&texture);
+                if let Some(toast) = toast_weak.upgrade() {
+                    let message = adw::Toast::new(&tr("Copied!"));
+                    message.set_timeout(1);
+                    toast.add_toast(message);
+                }
+            }
+        })
+    };
+    copy_button.connect_clicked({
+        let copy_current = copy_current.clone();
+        move |_| copy_current()
+    });
+
+    zoom_in_button.connect_clicked({
+        let pages = pages.clone();
+        let current = current.clone();
+        move |_| {
+            if let Some(page) = pages.get(current.get()) {
+                page.zoom.zoom_in();
+            }
+        }
+    });
+    zoom_out_button.connect_clicked({
+        let pages = pages.clone();
+        let current = current.clone();
+        move |_| {
+            if let Some(page) = pages.get(current.get()) {
+                page.zoom.zoom_out();
+            }
+        }
+    });
+    reset_button.connect_clicked({
+        let pages = pages.clone();
+        let current = current.clone();
+        move |_| {
+            if let Some(page) = pages.get(current.get()) {
+                page.zoom.reset();
+            }
+        }
+    });
+
+    back_button.connect_clicked({
+        let dialog_weak = dialog.downgrade();
+        move |_| {
+            if let Some(dialog) = dialog_weak.upgrade() {
+                dialog.close();
+            }
+        }
+    });
+    use_button.connect_clicked({
+        let items = items.clone();
+        let current = current.clone();
+        let dialog_weak = dialog.downgrade();
+        move |_| {
+            let url = items
+                .get(current.get())
+                .map(|item| item.url.clone())
+                .unwrap_or_default();
+            if url.is_empty() {
+                return;
+            }
+            on_use(url);
+            if let Some(dialog) = dialog_weak.upgrade() {
+                dialog.close();
+            }
+        }
+    });
+
+    if let Some(root) = dialog.child() {
+        // Keyboard shortcuts, following Bazaar's screenshot page: arrows
+        // switch variants, Ctrl + plus / minus / 0 zoom and reset, Ctrl+C
+        // copies the image.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        {
+            let step = step.clone();
+            let pages = pages.clone();
+            let current = current.clone();
+            let copy_current = copy_current.clone();
+            keys.connect_key_pressed(move |_, key, _, state| {
+                let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                    || state.contains(gtk::gdk::ModifierType::META_MASK);
+                if ctrl {
+                    match key {
+                        gtk::gdk::Key::plus | gtk::gdk::Key::equal | gtk::gdk::Key::KP_Add => {
+                            if let Some(page) = pages.get(current.get()) {
+                                page.zoom.zoom_in();
+                            }
+                            glib::Propagation::Stop
+                        }
+                        gtk::gdk::Key::minus
+                        | gtk::gdk::Key::underscore
+                        | gtk::gdk::Key::KP_Subtract => {
+                            if let Some(page) = pages.get(current.get()) {
+                                page.zoom.zoom_out();
+                            }
+                            glib::Propagation::Stop
+                        }
+                        gtk::gdk::Key::_0 | gtk::gdk::Key::KP_0 => {
+                            if let Some(page) = pages.get(current.get()) {
+                                page.zoom.reset();
+                            }
+                            glib::Propagation::Stop
+                        }
+                        gtk::gdk::Key::c | gtk::gdk::Key::C => {
+                            copy_current();
+                            glib::Propagation::Stop
+                        }
+                        _ => glib::Propagation::Proceed,
+                    }
+                } else {
+                    match key {
+                        gtk::gdk::Key::Left => {
+                            step(-1);
+                            glib::Propagation::Stop
+                        }
+                        gtk::gdk::Key::Right => {
+                            step(1);
+                            glib::Propagation::Stop
+                        }
+                        _ => glib::Propagation::Proceed,
+                    }
+                }
+            });
+        }
+        root.add_controller(keys);
+
+        // Mouse back button closes the viewer, like Bazaar's.
+        let back = gtk::GestureClick::new();
+        back.set_button(8);
+        {
+            let dialog_weak = dialog.downgrade();
+            back.connect_pressed(move |_, _, _, _| {
+                if let Some(dialog) = dialog_weak.upgrade() {
+                    dialog.close();
+                }
+            });
+        }
+        root.add_controller(back);
+
+        // A downward touch swipe dismisses the viewer when the image is not
+        // zoomed, the same gesture Bazaar's screenshot page accepts.
+        let swipe = gtk::GestureSwipe::new();
+        swipe.set_touch_only(true);
+        swipe.set_propagation_phase(gtk::PropagationPhase::Capture);
+        {
+            let pages = pages.clone();
+            let current = current.clone();
+            let dialog_weak = dialog.downgrade();
+            swipe.connect_swipe(move |_, _vx, vy| {
+                let zoomed = pages
+                    .get(current.get())
+                    .map(|page| page.zoom.is_transformed())
+                    .unwrap_or(false);
+                if !zoomed
+                    && vy > 500.0
+                    && let Some(dialog) = dialog_weak.upgrade()
+                {
+                    dialog.close();
+                }
+            });
+        }
+        root.add_controller(swipe);
+
+        // Touchpad two-finger scroll down dismisses the viewer unless the
+        // image is zoomed (then the zoom widget consumes the scroll for
+        // panning).
+        let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
+        {
+            let pages = pages.clone();
+            let current = current.clone();
+            let dialog_weak = dialog.downgrade();
+            let accumulated = Rc::new(Cell::new(0.0f64));
+            scroll.connect_scroll(move |controller, dx, dy| {
+                let Some(device) = controller.current_event_device() else {
+                    return glib::Propagation::Proceed;
+                };
+                if device.source() != gtk::gdk::InputSource::Touchpad {
+                    return glib::Propagation::Proceed;
+                }
+                let zoomed = pages
+                    .get(current.get())
+                    .map(|page| page.zoom.is_transformed())
+                    .unwrap_or(false);
+                if zoomed {
+                    return glib::Propagation::Proceed;
+                }
+                if dx.abs() >= dy.abs() {
+                    return glib::Propagation::Proceed;
+                }
+                accumulated.set(accumulated.get() + dy);
+                if accumulated.get() > 260.0
+                    && let Some(dialog) = dialog_weak.upgrade()
+                {
+                    dialog.close();
+                    return glib::Propagation::Stop;
+                }
+                if accumulated.get() < -40.0 {
+                    accumulated.set(0.0);
+                }
+                glib::Propagation::Proceed
+            });
+        }
+        root.add_controller(scroll);
+
+        // Keep Enter using the variant, as before.
+        let use_for_return = use_button.clone();
+        crate::flow_keys::install_return_action(
+            &root,
+            Rc::new(move || {
+                if use_for_return.is_sensitive() {
+                    use_for_return.emit_clicked();
+                }
+            }),
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!(
+            "PREVIEW-VIEWER presenting w={} h={} pages={}",
+            dialog.content_width(),
+            dialog.content_height(),
+            len
+        );
+    }
+    crate::present_dialog("artwork-preview", &dialog, parent);
+    let use_for_focus = use_button.clone();
+    crate::flow_keys::focus_when_ready(use_for_focus.upcast(), "preview use");
+
+    // Follow the host window size for as long as the viewer is open, so a
+    // resize or maximise fills the window just like Bazaar's page would.
+    let closed = Rc::new(Cell::new(false));
+    let closed_flag = closed.clone();
+    dialog.connect_closed(move |_| closed_flag.set(true));
+    let dialog_weak = dialog.downgrade();
+    glib::timeout_add_local(Duration::from_millis(120), move || {
+        if closed.get() {
+            return glib::ControlFlow::Break;
+        }
+        let Some(dialog) = dialog_weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        if let Some(window) = dialog
+            .child()
+            .and_then(|child| child.ancestor(gtk::Window::static_type()))
+            .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+        {
+            let (width, height) = viewer_size(window.width(), window.height());
+            if width > 0 && dialog.content_width() != width {
+                dialog.set_content_width(width);
+            }
+            if height > 0 && dialog.content_height() != height {
+                dialog.set_content_height(height);
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+}
