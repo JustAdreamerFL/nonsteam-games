@@ -58,6 +58,16 @@ pub fn build_search_page(
             }
             let current = generation.get() + 1;
             generation.set(current);
+            // The Return shortcut below runs the search in the capture
+            // phase, before AdwEntryRow sees the key, so the row's own
+            // activated path never clears its text-changed flag and the
+            // apply (magnifier) button would stay up after Enter.
+            // Toggling show-apply-button is the public way to reset that
+            // flag: off clears it, and back on stays hidden until the next
+            // edit. The button-click path already cleared it, so this is a
+            // no-op there.
+            query_row.set_show_apply_button(false);
+            query_row.set_show_apply_button(true);
             for row in rows.borrow_mut().drain(..) {
                 results_group.remove(&row);
             }
