@@ -53,9 +53,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
     let match_group: adw::PreferencesGroup = builder.object("match_group").expect("match group");
     let match_row: adw::ActionRow = builder.object("match_row").expect("match row");
-    let match_spinner_box: gtk::Box = builder
-        .object("match_spinner_box")
-        .expect("match spinner box");
+    let match_spinner: adw::Spinner = builder.object("match_spinner").expect("match spinner");
     let change_match: gtk::Button = builder.object("change_match").expect("change match");
     let search_button: gtk::Button = builder.object("search_button").expect("search button");
     let continue_button: gtk::Button = builder.object("continue_button").expect("continue button");
@@ -135,7 +133,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let state = state.clone();
         let match_group = match_group.clone();
         let match_row = match_row.clone();
-        let match_spinner_box = match_spinner_box.clone();
+        let match_spinner = match_spinner.clone();
         let change_match = change_match.clone();
         let name_row = name_row.clone();
         // The loading state is a spinner standing alone under the group,
@@ -155,14 +153,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             match_row.set_subtitle("");
             match_group.set_description(None);
             if term.is_empty() {
-                match_spinner_box.set_visible(false);
+                match_spinner.set_visible(false);
                 match_row.set_visible(true);
                 match_group.set_description(Some(&tr("Enter a game name first.")));
                 ui_common::fit_dialog_to_content_later(&dialog);
                 return;
             }
             match_row.set_visible(false);
-            match_spinner_box.set_visible(true);
+            match_spinner.set_visible(true);
             {
                 let mut value = state.borrow_mut();
                 value.results.clear();
@@ -175,14 +173,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let match_group = match_group.clone();
             let match_row = match_row.clone();
             let change_match = change_match.clone();
-            let match_spinner_box = match_spinner_box.clone();
+            let match_spinner = match_spinner.clone();
             #[cfg(debug_assertions)]
             let navigation = navigation.clone();
             let dialog_for_done = dialog.clone();
             ui_common::run_async(
                 move || artwork::steam_search(&term, 8, true),
                 move |result| {
-                    match_spinner_box.set_visible(false);
+                    match_spinner.set_visible(false);
                     match_row.set_visible(true);
                     match result {
                         Ok(results) if results.is_empty() => {

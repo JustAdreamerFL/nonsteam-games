@@ -64,16 +64,20 @@ Adw.NavigationPage select_page {
             visible: false;
           }
         }
-      }
 
-      Gtk.Box match_spinner_box {
-        orientation: vertical;
-        visible: false;
-        margin-top: 12;
-        margin-bottom: 6;
-
+        // Not a preferences row: libadwaita puts a plain child of the group
+        // in the box below the list, so the spinner stands alone under the
+        // heading. A plain child of the page itself is never added to the
+        // page at all (alloc 0x0, no parent, never mapped), which is where
+        // this spinner lived until it was moved in here.
         Adw.Spinner match_spinner {
           halign: center;
+          valign: center;
+          width-request: 32;
+          height-request: 32;
+          margin-top: 12;
+          margin-bottom: 12;
+          visible: false;
         }
       }
     };
