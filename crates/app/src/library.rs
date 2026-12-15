@@ -19,11 +19,16 @@ const CARD_HEIGHT: i32 = 330;
 const GAP: i32 = 12;
 /// Page margin around the rows, inside the grid widget's own size.
 const PAGE_MARGIN: i32 = 18;
-/// Smallest size the grid reports: two cards side by side (the window
-/// floor the grid always had, with the cards at `columns_for_width`'s
-/// minimum of two at that width once decorations are added) and one row.
+/// Smallest size the grid reports horizontally: two cards side by side (the
+/// window floor the grid always had, with the cards at
+/// `columns_for_width`'s minimum of two at that width once decorations are
+/// added). Vertically the reported minimum is the full stack instead: a
+/// `GtkScrolledWindow` only overflows (and scrolls) when the child's minimum
+/// exceeds the viewport, so a one-row minimum clipped every row below the
+/// fold with no scrollbar. The window floor stays at one row because the
+/// library scroller caps it with `min-content-height`.
 const MIN_WIDTH: i32 = 2 * CARD_WIDTH + GAP + 2 * PAGE_MARGIN;
-const MIN_HEIGHT: i32 = CARD_HEIGHT + 2 * PAGE_MARGIN;
+pub(crate) const MIN_HEIGHT: i32 = CARD_HEIGHT + 2 * PAGE_MARGIN;
 const ABSOLUTE_MAX_COLUMNS: usize = 12;
 
 /// The library grid: a column of card rows, each row centered
@@ -34,10 +39,13 @@ const ABSOLUTE_MAX_COLUMNS: usize = 12;
 /// a box measures as wide as its widest row, so the window minimum width
 /// becomes the widest row and the window refuses to narrow below it
 /// (measured: a 640 px request clamped at 962 px with a four-card row
-/// loaded). This widget therefore measures its minimum at two cards and
-/// its natural size at the widest/tallest row, and centers itself in
+/// loaded). This widget therefore measures its minimum width at two cards
+/// and its natural size at the widest/tallest row, and centers itself in
 /// `size_allocate`, the same direct-`Widget` subclassing the artwork
-/// `SlotWell` uses.
+/// `SlotWell` uses. Vertically its minimum is the whole stack, which is
+/// what makes the scroller overflow instead of clipping the rows below
+/// the fold; the scroller's `min-content-height` keeps the window itself
+/// shrinkable to one row.
 #[derive(Default)]
 pub struct LibraryGridImp {
     rows: RefCell<Vec<gtk::Widget>>,
@@ -63,7 +71,14 @@ impl WidgetImpl for LibraryGridImp {
         let (width, height) = self.natural_size();
         match orientation {
             gtk::Orientation::Horizontal => (MIN_WIDTH, width.max(MIN_WIDTH), 0, 0),
-            gtk::Orientation::Vertical => (MIN_HEIGHT, height.max(MIN_HEIGHT), 0, 0),
+            // The full stack, minimum and natural alike: this is what makes
+            // the scroller overflow and scroll once the rows pass the fold.
+            // The window stays shrinkable to one row through the scroller's
+            // `min-content-height` cap.
+            gtk::Orientation::Vertical => {
+                let height = height.max(MIN_HEIGHT);
+                (height, height, 0, 0)
+            }
             _ => (0, 0, 0, 0),
         }
     }
@@ -244,54 +259,25 @@ fn columns_for_width(available_width: i32) -> usize {
     (((available_width + GAP) / (CARD_WIDTH + GAP)) as usize).clamp(1, ABSOLUTE_MAX_COLUMNS)
 }
 
-fn ceil_sqrt(count: usize) -> usize {
-    let mut rows = (count as f64).sqrt().ceil() as usize;
-    while rows > 1 && (rows - 1) * (rows - 1) >= count {
-        rows -= 1;
-    }
-    while rows * rows < count {
-        rows += 1;
-    }
-    rows.max(1)
-}
-
 /// Card counts per row for `count` cards in a window that fits `columns`
-/// per row. Every row is centered by `LibraryGrid`, so a full row looks
-/// like the old grid and a short row sits under the middle of the rows
-/// above it.
-///
-/// When more cards exist than fit in one row, rows fill greedily and only
-/// the last one is short (and therefore centered). When every card would
-/// fit in a single row, the cards instead spread over a near-square stack
-/// of rows, top rows one wider than the bottom where the count needs it,
-/// so the pile widens upward: 3 cards become the 2+1 reverse triangle,
-/// 5 become 2+2+1 and 4 become 2+2. One or two cards stay a single
-/// centered row, because a 1+1 column or a spread-out pair at the edges
-/// would read worse than the row.
+/// per row. Rows fill greedily from the top and only the last one can be
+/// short; `LibraryGrid` centers every row, so a short last row sits under
+/// the middle of the rows above it. A handful of cards that would fit in
+/// one row stays in that one row: spreading them over a near-square stack
+/// only made the grid taller than the window for no benefit.
 fn row_sizes(count: usize, columns: usize) -> Vec<usize> {
     if count == 0 {
         return Vec::new();
     }
     let columns = columns.max(1);
-    if count > columns {
-        let mut sizes = Vec::new();
-        let mut remaining = count;
-        while remaining > columns {
-            sizes.push(columns);
-            remaining -= columns;
-        }
-        sizes.push(remaining);
-        return sizes;
+    let mut sizes = Vec::new();
+    let mut remaining = count;
+    while remaining > columns {
+        sizes.push(columns);
+        remaining -= columns;
     }
-    if count <= 2 {
-        return vec![count];
-    }
-    let rows = ceil_sqrt(count);
-    let base = count / rows;
-    let extra = count % rows;
-    (0..rows)
-        .map(|row| base + usize::from(row < extra))
-        .collect()
+    sizes.push(remaining);
+    sizes
 }
 
 /// The cards currently in the grid, in reading order.
@@ -375,14 +361,14 @@ mod tests {
     }
 
     #[test]
-    fn row_sizes_stack_a_few_cards_into_a_reversed_pile() {
+    fn row_sizes_keep_a_fitting_handful_in_one_row() {
         assert_eq!(row_sizes(1, 4), vec![1]);
         assert_eq!(row_sizes(2, 4), vec![2]);
-        assert_eq!(row_sizes(3, 4), vec![2, 1]);
-        assert_eq!(row_sizes(4, 4), vec![2, 2]);
-        assert_eq!(row_sizes(5, 6), vec![2, 2, 1]);
-        assert_eq!(row_sizes(6, 8), vec![2, 2, 2]);
-        assert_eq!(row_sizes(7, 8), vec![3, 2, 2]);
-        assert_eq!(row_sizes(10, 12), vec![3, 3, 2, 2]);
+        assert_eq!(row_sizes(3, 4), vec![3]);
+        assert_eq!(row_sizes(4, 4), vec![4]);
+        assert_eq!(row_sizes(5, 6), vec![5]);
+        assert_eq!(row_sizes(6, 8), vec![6]);
+        assert_eq!(row_sizes(7, 8), vec![7]);
+        assert_eq!(row_sizes(10, 12), vec![10]);
     }
 }

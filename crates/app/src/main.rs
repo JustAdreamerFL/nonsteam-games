@@ -482,6 +482,14 @@ fn build_ui(app: &adw::Application) {
     // The library grid is a custom widget (centered rows, own measure), so
     // the blueprint scroller is empty and the grid becomes its child here.
     let library_grid = library::LibraryGrid::new();
+    // A permanent scrollbar whenever the grid overflows: the stock overlay
+    // scrollbar is invisible at rest, so a cut-off last row gave no hint that
+    // the view scrolls at all. The grid reports its full stack as its
+    // minimum height (that is what makes the scroller overflow), and
+    // `min-content-height` caps the window floor at one row so the window
+    // stays shrinkable while the extra rows scroll.
+    scroller.set_overlay_scrolling(false);
+    scroller.set_min_content_height(library::MIN_HEIGHT);
     scroller.set_child(Some(&library_grid));
 
     let refs = Rc::new(UiRefs {
