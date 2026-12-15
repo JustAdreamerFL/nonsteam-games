@@ -549,13 +549,23 @@ struct PreviewItem {
 }
 
 fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
+    // Some sources (the official logo) carry no pixel dimensions at all.
+    // Formatting those zeroes would label the tile "0×0", so unknown sizes
+    // become an empty string and the labels that show them hide instead.
+    fn dimension_text(width: u32, height: u32) -> String {
+        if width > 0 && height > 0 {
+            format!("{width}×{height}")
+        } else {
+            String::new()
+        }
+    }
     let mut items = Vec::<PreviewItem>::new();
     if let Some(official) = catalog.official.get(key) {
         items.push(PreviewItem {
             url: official.url.clone(),
             thumb: official.thumb.clone(),
             title: tr("Steam official"),
-            dimensions: format!("{}×{}", official.width, official.height),
+            dimensions: dimension_text(official.width, official.height),
         });
     }
     for asset in catalog.assets.get(key).cloned().unwrap_or_default() {
@@ -567,7 +577,7 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
                 asset.thumb.clone()
             },
             title: tr(&artwork::style_label(&asset.style)),
-            dimensions: format!("{}×{}", asset.width, asset.height),
+            dimensions: dimension_text(asset.width, asset.height),
         });
     }
     items
@@ -646,13 +656,18 @@ fn open_preview_dialog(
             current.set(index);
             let item = &items[index];
             *current_url.borrow_mut() = item.url.clone();
-            dimensions.set_text(&format!(
-                "{} · {} · {} / {}",
-                item.title,
-                item.dimensions,
-                index + 1,
-                len
-            ));
+            let text = if item.dimensions.is_empty() {
+                format!("{} · {} / {}", item.title, index + 1, len)
+            } else {
+                format!(
+                    "{} · {} · {} / {}",
+                    item.title,
+                    item.dimensions,
+                    index + 1,
+                    len
+                )
+            };
+            dimensions.set_text(&text);
             let token = generation.get().wrapping_add(1);
             generation.set(token);
             zoom.set(1.0);
@@ -841,6 +856,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     dims.set_single_line_mode(true);
     dims.add_css_class("caption");
     dims.add_css_class("dim-label");
+    dims.set_visible(!item.dimensions.is_empty());
     dims.set_label(&item.dimensions);
     content.append(&dims);
 
