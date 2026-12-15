@@ -76,6 +76,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         "It will be used exactly like a file chosen with Choose….",
     ));
     name_row.set_title(&tr("Game name"));
+    // No name and no Steam search until an executable is loaded: the row
+    // (with its Search Steam button) stays out of the form entirely and
+    // only appears after a file is chosen or dropped.
+    name_row.set_visible(false);
+    name_row.set_sensitive(false);
+    search_button.set_sensitive(false);
     search_button.set_label(&tr("Search Steam"));
     continue_button.set_label(&tr("Continue"));
     match_group.set_title(&tr("Steam match"));
@@ -130,7 +136,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 if nav.visible_page_tag().as_deref() != Some("add-select") {
                     return;
                 }
-                if name_row.is_sensitive() {
+                if name_row.is_visible() && name_row.is_sensitive() {
                     name_row.grab_focus();
                 } else {
                     choose.grab_focus();
@@ -296,6 +302,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 value.results.clear();
                 value.selected = None;
             }
+            name_row.set_visible(true);
             name_row.set_sensitive(true);
             search_button.set_sensitive(true);
             name_row.set_text(&detected);
@@ -339,9 +346,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_row = match_row.clone();
         let change_match = change_match.clone();
         let choose_button = choose_button.clone();
+        let dialog = dialog.clone();
         Rc::new(move || {
             executable_row.set_subtitle(&tr("Choose the game executable first."));
             name_row.set_text("");
+            name_row.set_visible(false);
             name_row.set_sensitive(false);
             search_button.set_sensitive(false);
             continue_button.set_sensitive(false);
@@ -354,6 +363,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             value.results.clear();
             value.selected = None;
             drop(value);
+            // The name row and the match group leaving the page shrinks the
+            // sheet back to the pick-only height.
+            ui_common::fit_dialog_to_content_later(&dialog);
             let choose_button = choose_button.clone();
             glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
                 choose_button.grab_focus();

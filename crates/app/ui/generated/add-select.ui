@@ -51,6 +51,8 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <child>
                   <object class="AdwEntryRow" id="name_row">
                     <property name="title">Game name</property>
+                    <property name="visible">false</property>
+                    <property name="sensitive">false</property>
                     <child type="suffix">
                       <object class="GtkButton" id="search_button">
                         <property name="label">Search Steam</property>
