@@ -477,6 +477,19 @@ fn load_picture(
     }
 }
 
+/// Start/end margin that centers this slot's tile rows in a sheet of the
+/// given width: the flow box's own 18 px template margins plus half the
+/// width left over after the widest row. The column spacing between tiles
+/// is 12 px.
+fn picker_center_margin(sheet_width: i32, tile_width: i32, tile_count: i32) -> i32 {
+    let available = (sheet_width - 36).max(0);
+    let per_line = ((available + 12) / (tile_width + 12)).clamp(1, 4);
+    let in_row = per_line.min(tile_count).max(1);
+    let content_width = in_row * tile_width + (in_row - 1) * 12;
+    let extra = ((available - content_width) / 2).max(0);
+    18 + extra
+}
+
 pub fn open_picker_dialog(
     parent: &adw::Dialog,
     key: &str,
@@ -534,6 +547,22 @@ pub fn open_picker_dialog(
             });
         }
     }
+    // Center the tiles from the first frame: the poll below only corrects
+    // this estimate on window resizes, so derive the same margins upfront
+    // from the host window the parent sheet lives in instead of letting
+    // the tiles sit at the left edge until the first poll tick.
+    if !items.is_empty() {
+        let (tile_width, _, _, _) = picker_tile_size(key);
+        let host_width = ui_common::dialog_host_width(parent);
+        let sheet_width = if host_width < dialog.content_width() {
+            host_width - 25
+        } else {
+            dialog.content_width()
+        };
+        let margin = picker_center_margin(sheet_width, tile_width, items.len() as i32);
+        flow.set_margin_start(margin);
+        flow.set_margin_end(margin);
+    }
     crate::present_dialog("artwork-picker", &dialog, parent);
     // Fit like every other dialog: the natural measure is taken at the
     // design width, so at a narrow bottom-sheet allocation the flow box
@@ -571,14 +600,7 @@ pub fn open_picker_dialog(
             dialog.content_width()
         };
         if sheet_width > 0 && tile_count > 0 {
-            // 36 px is the flow box's own start/end margins from the
-            // template; the column spacing between tiles is 12 px.
-            let available = (sheet_width - 36).max(0);
-            let per_line = ((available + 12) / (tile_width + 12)).clamp(1, 4);
-            let in_row = per_line.min(tile_count);
-            let content_width = in_row * tile_width + (in_row - 1) * 12;
-            let extra = ((available - content_width) / 2).max(0);
-            let margin = 18 + extra;
+            let margin = picker_center_margin(sheet_width, tile_width, tile_count);
             if flow_for_poll.margin_start() != margin {
                 flow_for_poll.set_margin_start(margin);
                 flow_for_poll.set_margin_end(margin);
