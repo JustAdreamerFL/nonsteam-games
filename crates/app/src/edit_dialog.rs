@@ -295,10 +295,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
     let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
     let status: gtk::Label = builder.object("status_label").expect("status label");
-    let loading_box: gtk::Box = builder.object("loading_box").expect("loading box");
-    let spinner = ui_common::loading_spinner();
-    spinner.set_size_request(32, 32);
-    loading_box.append(&spinner);
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
     // Same responsive wrapping as the add flow's artwork page: the column
@@ -319,9 +315,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     intro_group.set_description(Some(&tr(
         "This is what Steam uses now. Click a card to change only that artwork.",
     )));
-    // While the catalog loads the sheet is just its title and the spinner.
-    // The intro appears together with the cards it explains.
-    intro_group.set_visible(false);
     status.set_label("");
     apply.set_label(&tr("Save changes"));
     apply.set_sensitive(false);
@@ -329,18 +322,29 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let status_for_load = status.clone();
-    let loading_box_for_load = loading_box.clone();
-    let spinner_for_load = spinner.clone();
     let game_for_load = game.clone();
     let catalog_for_load = catalog.clone();
     let apply_for_load = apply.clone();
     let choices_for_load = choices.clone();
     let dialog_for_load = dialog.clone();
-    let intro_group_for_load = intro_group.clone();
+    // Draw the cards straight away, before the catalog answers: each slot
+    // keeps its final size with a spinner in the well, so the dialog opens
+    // once at its final layout and the catalog arriving only swaps the well
+    // contents, never the height or the visible structure.
+    {
+        let mut built = Vec::new();
+        for spec in artwork_ui::slot_specs().iter() {
+            built.push(artwork_ui::slot_card(
+                None,
+                &choices.borrow(),
+                spec.key,
+                || {},
+            ));
+        }
+        *slot_cards.borrow_mut() = built.clone();
+        artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
+    }
     let load: Rc<dyn Fn()> = Rc::new(move || {
-        status_for_load.set_label("");
-        spinner_for_load.set_visible(true);
-        loading_box_for_load.set_visible(true);
         let game = game_for_load.clone();
         let slots_grid = slots_grid.clone();
         let slot_cards = slot_cards.clone();
@@ -350,15 +354,10 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let apply = apply_for_load.clone();
         let choices = choices_for_load.clone();
         let status = status_for_load.clone();
-        let spinner = spinner_for_load.clone();
-        let loading_box = loading_box_for_load.clone();
-        let intro_group = intro_group_for_load.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
-                spinner.set_visible(false);
-                loading_box.set_visible(false);
-                intro_group.set_visible(true);
+                let failed = result.is_err();
                 let catalog_value = match result {
                     Ok(value) => value,
                     Err(error) => {
@@ -366,11 +365,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                             "Could not load the artwork: {error}",
                             &[("error", &error)],
                         ));
-                        // The loading box is gone now, so the sheet has to
-                        // give its height back instead of keeping the empty
-                        // strip it measured while loading.
-                        ui_common::fit_dialog_to_content_later(&parent);
-                        return;
+                        // Empty slots at the final layout, not a bare strip:
+                        // the status line above carries the error.
+                        ArtworkCatalog::default()
                     }
                 };
                 while let Some(child) = slots_grid.first_child() {
@@ -418,7 +415,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 }
                 *slot_cards.borrow_mut() = built.clone();
                 artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
-                status.set_label("");
+                if !failed {
+                    status.set_label("");
+                }
                 apply.set_sensitive(false);
                 ui_common::fit_dialog_to_content_later(&parent);
                 #[cfg(debug_assertions)]
@@ -441,15 +440,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
     load();
-    #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TEST_VARIANT_LOADING").is_some() {
-        let spinner = spinner.clone();
-        let loading_box = loading_box.clone();
-        gtk::glib::timeout_add_seconds_local_once(3, move || {
-            loading_box.set_visible(true);
-            spinner.set_visible(true);
-        });
-    }
 
     let apply_for_click = apply.clone();
     let choices_for_click = choices.clone();
