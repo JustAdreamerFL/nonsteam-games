@@ -516,6 +516,12 @@ pub fn open_picker_dialog(
                 );
             });
             flow.append(&button);
+            // Expand the flow box cell to the row width: with a single tile
+            // in the row (the common picker case) that centers the tile
+            // instead of leaving it stuck to the left edge.
+            if let Some(flow_child) = flow.child_at_index(index as i32) {
+                flow_child.set_hexpand(true);
+            }
         }
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
@@ -534,6 +540,52 @@ pub fn open_picker_dialog(
     // wraps to fewer tiles per row than measured and the sheet would keep
     // the wrong height (varying by slot, since tile sizes differ per slot).
     ui_common::fit_dialog_to_content_later(&dialog);
+
+    // Center the tile rows horizontally: a flow box packs from the left, so
+    // a single tile in a wide sheet sits at the edge with the rest of the
+    // row empty. Poll the allocated sheet width and split the leftover
+    // space into the flow box margins, the same width poll the slot grid
+    // reflow uses, recomputed from the tile size of this slot.
+    let (tile_width, _, _, _) = picker_tile_size(key);
+    let tile_count = items.len() as i32;
+    let flow_for_poll = flow.clone();
+    let picker_closed = Rc::new(Cell::new(false));
+    let picker_closed_flag = picker_closed.clone();
+    dialog.connect_closed(move |_| picker_closed_flag.set(true));
+    let picker_dialog_weak = dialog.downgrade();
+    glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
+        if picker_closed.get() {
+            return glib::ControlFlow::Break;
+        }
+        let Some(dialog) = picker_dialog_weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        // Estimate the width the sheet is actually allocated from the host
+        // window, not from the child's current allocation: once margins
+        // push the flow box wider than the window, the allocation itself
+        // stays wide and a poll based on it would never shrink back.
+        let host_width = ui_common::dialog_host_width(&dialog);
+        let sheet_width = if host_width < dialog.content_width() {
+            host_width - 25
+        } else {
+            dialog.content_width()
+        };
+        if sheet_width > 0 && tile_count > 0 {
+            // 36 px is the flow box's own start/end margins from the
+            // template; the column spacing between tiles is 12 px.
+            let available = (sheet_width - 36).max(0);
+            let per_line = ((available + 12) / (tile_width + 12)).clamp(1, 4);
+            let in_row = per_line.min(tile_count);
+            let content_width = in_row * tile_width + (in_row - 1) * 12;
+            let extra = ((available - content_width) / 2).max(0);
+            let margin = 18 + extra;
+            if flow_for_poll.margin_start() != margin {
+                flow_for_poll.set_margin_start(margin);
+                flow_for_poll.set_margin_end(margin);
+            }
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 #[derive(Clone)]
@@ -808,6 +860,11 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     let button = gtk::ToggleButton::new();
     button.add_css_class("card");
     button.set_size_request(tile_width, tile_height);
+    // Expand to the flow box cell width: with a single tile in the row (the
+    // common picker case) the cell is the whole row, and the well below is
+    // centered inside it, instead of the tile sitting at the left edge
+    // with the rest of the row empty.
+    button.set_hexpand(true);
     // A toggle in its checked state is how Adwaita marks the current choice,
     // so the tile needs no style class of its own.
     button.set_active(selected);
@@ -820,6 +877,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
 
     let well = SlotWell::new();
     well.set_size_request(well_width, well_height);
+    well.set_halign(gtk::Align::Center);
     well.set_overflow(gtk::Overflow::Hidden);
     well.add_css_class("rounded-art");
 
