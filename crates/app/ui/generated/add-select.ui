@@ -69,6 +69,12 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <object class="AdwActionRow" id="match_row">
                     <property name="title">Matching game</property>
                     <property name="subtitle">Search to find a match</property>
+                    <child type="prefix">
+                      <object class="AdwSpinner" id="match_spinner">
+                        <property name="valign">3</property>
+                        <property name="visible">false</property>
+                      </object>
+                    </child>
                     <child type="suffix">
                       <object class="GtkButton" id="change_match">
                         <property name="label">Change…</property>
@@ -76,19 +82,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <property name="visible">false</property>
                       </object>
                     </child>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkBox" id="match_spinner_box">
-                <property name="orientation">1</property>
-                <property name="visible">false</property>
-                <property name="margin-top">12</property>
-                <property name="margin-bottom">6</property>
-                <child>
-                  <object class="AdwSpinner" id="match_spinner">
-                    <property name="halign">3</property>
                   </object>
                 </child>
               </object>

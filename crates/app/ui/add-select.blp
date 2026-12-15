@@ -57,23 +57,21 @@ Adw.NavigationPage select_page {
           title: "Matching game";
           subtitle: "Search to find a match";
 
+          // The spinner sits in the row that it stands in for, so the row
+          // keeps its height while searching and the sheet does not resize
+          // when the spinner comes and goes.
+          [prefix]
+          Adw.Spinner match_spinner {
+            valign: center;
+            visible: false;
+          }
+
           [suffix]
           Gtk.Button change_match {
             label: "Change…";
             valign: center;
             visible: false;
           }
-        }
-      }
-
-      Gtk.Box match_spinner_box {
-        orientation: vertical;
-        visible: false;
-        margin-top: 12;
-        margin-bottom: 6;
-
-        Adw.Spinner match_spinner {
-          halign: center;
         }
       }
     };
