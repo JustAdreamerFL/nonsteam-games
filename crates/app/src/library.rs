@@ -263,10 +263,11 @@ fn ceil_sqrt(count: usize) -> usize {
 /// When more cards exist than fit in one row, rows fill greedily and only
 /// the last one is short (and therefore centered). When every card would
 /// fit in a single row, the cards instead spread over a near-square stack
-/// of rows, bottom rows one wider than the top where the count needs it:
-/// 3 cards become the 1+2 triangle, 5 become 1+2+2 and 4 become 2+2. One
-/// or two cards stay a single centered row, because a 1+1 column or a
-/// spread-out pair at the edges would read worse than the row.
+/// of rows, top rows one wider than the bottom where the count needs it,
+/// so the pile widens upward: 3 cards become the 2+1 reverse triangle,
+/// 5 become 2+2+1 and 4 become 2+2. One or two cards stay a single
+/// centered row, because a 1+1 column or a spread-out pair at the edges
+/// would read worse than the row.
 fn row_sizes(count: usize, columns: usize) -> Vec<usize> {
     if count == 0 {
         return Vec::new();
@@ -289,7 +290,7 @@ fn row_sizes(count: usize, columns: usize) -> Vec<usize> {
     let base = count / rows;
     let extra = count % rows;
     (0..rows)
-        .map(|row| base + usize::from(row >= rows - extra))
+        .map(|row| base + usize::from(row < extra))
         .collect()
 }
 
@@ -374,14 +375,14 @@ mod tests {
     }
 
     #[test]
-    fn row_sizes_stack_a_few_cards_into_a_centered_pile() {
+    fn row_sizes_stack_a_few_cards_into_a_reversed_pile() {
         assert_eq!(row_sizes(1, 4), vec![1]);
         assert_eq!(row_sizes(2, 4), vec![2]);
-        assert_eq!(row_sizes(3, 4), vec![1, 2]);
+        assert_eq!(row_sizes(3, 4), vec![2, 1]);
         assert_eq!(row_sizes(4, 4), vec![2, 2]);
-        assert_eq!(row_sizes(5, 6), vec![1, 2, 2]);
+        assert_eq!(row_sizes(5, 6), vec![2, 2, 1]);
         assert_eq!(row_sizes(6, 8), vec![2, 2, 2]);
-        assert_eq!(row_sizes(7, 8), vec![2, 2, 3]);
-        assert_eq!(row_sizes(10, 12), vec![2, 2, 3, 3]);
+        assert_eq!(row_sizes(7, 8), vec![3, 2, 2]);
+        assert_eq!(row_sizes(10, 12), vec![3, 3, 2, 2]);
     }
 }
