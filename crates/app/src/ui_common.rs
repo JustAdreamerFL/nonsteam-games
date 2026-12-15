@@ -826,6 +826,25 @@ fn settle_dialog_height_instant(dialog: &adw::Dialog) {
     }
 }
 
+/// Pin the sheet to its wanted height right now, without animating and
+/// without the window-size guard of the resize path. For a page that is
+/// about to slide in: the sheet is then already at the incoming page's
+/// height on the first frame of the transition, so the whole page,
+/// including the loading spinner low in the results area, is in bounds
+/// from the start instead of being revealed only as the height animation
+/// catches up.
+pub fn fit_dialog_now(dialog: &adw::Dialog) {
+    let natural = dialog_wanted_height(dialog);
+    if natural <= 0 {
+        return;
+    }
+    stop_height_animation(dialog);
+    if dialog.content_height() != natural {
+        dialog.set_content_height(natural);
+        log_dialog_fit(dialog, natural, false);
+    }
+}
+
 /// Queue one instant refit for the next idle turn, coalescing the stream of
 /// size reports a window drag produces into one refit per frame.
 fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {

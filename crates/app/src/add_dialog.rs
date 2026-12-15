@@ -298,6 +298,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let page = add_search::build_search_page(&dialog, &query, on_pick);
             dialog.set_title(&tr("Search Steam"));
             navigation.push(&page);
+            // The sheet takes the search page's height in this same tick,
+            // before the slide transition draws its first frame: the
+            // results spinner then shows together with the heading and the
+            // entry instead of being clipped below the sheet edge until
+            // the height animation catches up.
+            ui_common::fit_dialog_now(&dialog);
         })
     };
     search_button.connect_clicked({
@@ -470,6 +476,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                     let page = add_search::build_search_page(&dialog, &query, Rc::new(|_| {}));
                     dialog.set_title(&tr("Search Steam"));
                     navigation.push(&page);
+                    ui_common::fit_dialog_now(&dialog);
                 });
             }
         }
