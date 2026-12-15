@@ -37,16 +37,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <object class="AdwPreferencesGroup" id="preview_group"></object>
                 </child>
                 <child>
-                  <object class="AdwPreferencesGroup" id="details_group">
-                    <property name="title">Game details</property>
-                    <child>
-                      <object class="AdwEntryRow" id="name_entry">
-                        <property name="title">Game name</property>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
                   <object class="AdwPreferencesGroup" id="artwork_group">
                     <property name="title">Artwork</property>
                     <child>
@@ -59,6 +49,16 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                             <property name="valign">3</property>
                           </object>
                         </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="details_group">
+                    <property name="title">Game details</property>
+                    <child>
+                      <object class="AdwEntryRow" id="name_entry">
+                        <property name="title">Game name</property>
                       </object>
                     </child>
                   </object>
