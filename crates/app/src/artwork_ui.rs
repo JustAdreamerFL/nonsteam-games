@@ -458,11 +458,10 @@ pub fn slots_columns_for_width(available_width: i32) -> i32 {
 /// has to be right at the common widths; the size-allocate reflow below
 /// corrects it on the first frame that disagrees.
 pub fn initial_slots_columns(dialog: &adw::Dialog) -> i32 {
-    let host = ui_common::dialog_host_width(dialog);
     // A sheet wider than its window breaks out to a bottom sheet spanning
     // the window minus its stage margins; otherwise it keeps its content
     // width.
-    let sheet = ui_common::staged_sheet_width(dialog.content_width(), host);
+    let sheet = ui_common::dialog_sheet_width(dialog);
     // Page margins, group margins and the preferences clamp together take
     // roughly 96 px off the sheet width before the rows are measured.
     slots_columns_for_width((sheet - 96).max(SLOT_COLUMN_WIDTH))
@@ -508,36 +507,38 @@ pub fn wire_slots_reflow(
     cards: Rc<RefCell<Vec<gtk::Button>>>,
     columns: Rc<Cell<i32>>,
 ) {
-    let closed = Rc::new(Cell::new(false));
-    let closed_flag = closed.clone();
-    dialog.connect_closed(move |_| closed_flag.set(true));
     let slots_weak = slots.downgrade();
     let dialog_weak = dialog.downgrade();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
-        if closed.get() {
-            return gtk::glib::ControlFlow::Break;
-        }
+    let update = Rc::new(move |host_width: Option<i32>| {
         let Some(slots) = slots_weak.upgrade() else {
-            return gtk::glib::ControlFlow::Break;
+            return;
         };
-        // The slots box reports its own natural width when it overflows,
-        // so the width that decides the column count is the sheet's
-        // allocated width: the rows wrap to what is left of it after the
-        // page and group margins, the same estimate the initial count uses.
-        let sheet_width = dialog_weak
-            .upgrade()
-            .and_then(|dialog| dialog.child())
-            .map(|child| child.width())
-            .unwrap_or(0);
-        if sheet_width > 0 {
-            let wanted = slots_columns_for_width((sheet_width - 96).max(SLOT_COLUMN_WIDTH));
-            if wanted != columns.get() {
-                columns.set(wanted);
-                attach_slot_cards(&slots, &cards.borrow(), wanted);
-            }
+        let Some(dialog) = dialog_weak.upgrade() else {
+            return;
+        };
+        // Use the staged design width from the host window rather than the
+        // live allocation: the sheet reports the allocated width in
+        // content-width once the rows are wider than the request, and
+        // reading that back would make the wrap lag one timer tick behind
+        // the resize it is meant to follow.
+        let sheet_width = match host_width {
+            Some(width) => ui_common::dialog_sheet_width_for_host(&dialog, width),
+            None => ui_common::dialog_sheet_width(&dialog),
+        };
+        if sheet_width <= 0 {
+            return;
         }
-        gtk::glib::ControlFlow::Continue
+        let wanted = slots_columns_for_width((sheet_width - 96).max(SLOT_COLUMN_WIDTH));
+        if wanted != columns.get() {
+            columns.set(wanted);
+            attach_slot_cards(&slots, &cards.borrow(), wanted);
+        }
     });
+    let update_for_resize = update.clone();
+    ui_common::on_dialog_host_resize(dialog, move |width, _| update_for_resize(Some(width)));
+    let update_for_map = update.clone();
+    dialog.connect_map(move |_| update_for_map(None));
+    update(None);
 }
 
 fn load_picture(
@@ -843,7 +844,7 @@ pub fn open_picker_dialog(
     if !items.is_empty() {
         let (tile_width, _, _, _) = picker_tile_size(key);
         let host_width = ui_common::dialog_host_width(parent);
-        let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
+        let sheet_width = ui_common::dialog_sheet_width_for_host(&dialog, host_width);
         let margin = picker_center_margin(sheet_width, tile_width, items.len() as i32);
         flow.set_margin_start(margin);
         flow.set_margin_end(margin);
@@ -871,40 +872,43 @@ pub fn open_picker_dialog(
         }
     }
 
-    // Center the tile rows horizontally: a flow box packs from the left, so
-    // a single tile in a wide sheet sits at the edge with the rest of the
-    // row empty. Poll the allocated sheet width and split the leftover
-    // space into the flow box margins, the same width poll the slot grid
-    // reflow uses, recomputed from the tile size of this slot.
+    // Center the tile rows horizontally from the resize report, the same
+    // signal the height fit follows: a flow box packs from the left, so the
+    // leftover width is split into its margins on every host resize. Reading
+    // the staged design width (never the live content allocation, which
+    // already includes these margins) keeps the calculation from feeding
+    // itself and growing the sheet a few pixels on every tick.
     let (tile_width, _, _, _) = picker_tile_size(key);
     let tile_count = items.len() as i32;
-    let flow_for_poll = flow.clone();
-    let picker_closed = Rc::new(Cell::new(false));
-    let picker_closed_flag = picker_closed.clone();
-    dialog.connect_closed(move |_| picker_closed_flag.set(true));
+    let picker_flow_weak = flow.downgrade();
     let picker_dialog_weak = dialog.downgrade();
-    glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
-        if picker_closed.get() {
-            return glib::ControlFlow::Break;
-        }
+    let update_margin = Rc::new(move |host_width: Option<i32>| {
         let Some(dialog) = picker_dialog_weak.upgrade() else {
-            return glib::ControlFlow::Break;
+            return;
         };
-        // Estimate the width the sheet is actually allocated from the host
-        // window, not from the child's current allocation: once margins
-        // push the flow box wider than the window, the allocation itself
-        // stays wide and a poll based on it would never shrink back.
-        let host_width = ui_common::dialog_host_width(&dialog);
-        let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
-        if sheet_width > 0 && tile_count > 0 && !ui_common::dialog_presenting(&dialog) {
+        let Some(flow) = picker_flow_weak.upgrade() else {
+            return;
+        };
+        if ui_common::dialog_presenting(&dialog) {
+            return;
+        }
+        let sheet_width = match host_width {
+            Some(width) => ui_common::dialog_sheet_width_for_host(&dialog, width),
+            None => ui_common::dialog_sheet_width(&dialog),
+        };
+        if sheet_width > 0 && tile_count > 0 {
             let margin = picker_center_margin(sheet_width, tile_width, tile_count);
-            if flow_for_poll.margin_start() != margin {
-                flow_for_poll.set_margin_start(margin);
-                flow_for_poll.set_margin_end(margin);
+            if flow.margin_start() != margin {
+                flow.set_margin_start(margin);
+                flow.set_margin_end(margin);
             }
         }
-        glib::ControlFlow::Continue
     });
+    let update_for_resize = update_margin.clone();
+    ui_common::on_dialog_host_resize(&dialog, move |width, _| update_for_resize(Some(width)));
+    let update_for_map = update_margin.clone();
+    dialog.connect_map(move |_| update_for_map(None));
+    update_margin(None);
     dialog
 }
 

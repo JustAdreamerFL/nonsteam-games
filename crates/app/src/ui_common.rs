@@ -198,6 +198,7 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
 
 type NeededEntry = (glib::WeakRef<adw::Dialog>, i32, i32, i32);
 type CorrectionEntry = (String, i32, i32, i32, i32);
+type HostResizeListener = Rc<dyn Fn(i32, i32)>;
 
 thread_local! {
     /// Height animations still running, keyed by dialog. Keeping them lets a
@@ -289,6 +290,13 @@ thread_local! {
     /// presentation parent window lets the pre-present pin measure and
     /// cap exactly as the sheet will be allocated.
     static HOST_WINDOWS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, gtk::Window)>> =
+        const { RefCell::new(Vec::new()) };
+
+    /// Callbacks fired after the host window size changes, keyed by dialog.
+    /// Slot reflow, the picker centering margins and the preview header all
+    /// follow the same allocations as the height fit, so they run from the
+    /// same resize report instead of each polling on its own 120 ms timer.
+    static HOST_RESIZE_LISTENERS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, HostResizeListener)>> =
         const { RefCell::new(Vec::new()) };
 }
 
@@ -538,7 +546,7 @@ pub fn staged_sheet_width(content_width: i32, host_width: i32) -> i32 {
     }
 }
 
-/// The width this dialog was built with, before any staging changed the
+/// Width this dialog was built with, before any staging changed the
 /// live content width. Learned overheads and corrections are keyed by
 /// it so staging does not fragment them per host width.
 fn design_width(dialog: &adw::Dialog) -> i32 {
@@ -550,6 +558,53 @@ fn design_width(dialog: &adw::Dialog) -> i32 {
                 .map(|entry| entry.1)
         })
         .unwrap_or_else(|| dialog.content_width())
+}
+
+/// Width the sheet will be allocated at in the host window it currently
+/// lives in, computed from the design width and the host width instead of the
+/// live content allocation.
+pub fn dialog_sheet_width(dialog: &adw::Dialog) -> i32 {
+    staged_sheet_width(design_width(dialog), dialog_host_width(dialog))
+}
+
+/// Same staged width for a known host width, used before the dialog has a
+/// window ancestor of its own.
+pub fn dialog_sheet_width_for_host(dialog: &adw::Dialog, host_width: i32) -> i32 {
+    staged_sheet_width(design_width(dialog), host_width)
+}
+
+/// Subscribe to host window size changes for this dialog. Callbacks run from
+/// the resize refit idle, after `update_stage_content_width` and the height
+/// settle, so a drag reflows the slot rows, picker margins and preview header
+/// on the same frame instead of waiting for a separate 120 ms poll.
+pub fn on_dialog_host_resize(dialog: &adw::Dialog, callback: impl Fn(i32, i32) + 'static) {
+    HOST_RESIZE_LISTENERS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        entries.push((dialog.downgrade(), Rc::new(callback)));
+    });
+}
+
+fn notify_dialog_host_resize(dialog: &adw::Dialog) {
+    let Some(window) = dialog_window(dialog) else {
+        return;
+    };
+    notify_dialog_host_resize_values(dialog, window.width(), window.height());
+}
+
+fn notify_dialog_host_resize_values(dialog: &adw::Dialog, width: i32, height: i32) {
+    let callbacks: Vec<HostResizeListener> = HOST_RESIZE_LISTENERS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        entries
+            .iter()
+            .filter(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            .map(|(_, callback)| callback.clone())
+            .collect()
+    });
+    for callback in callbacks {
+        callback(width, height);
+    }
 }
 
 /// Keep the dialog's content width in the stage the host width calls
@@ -1270,6 +1325,7 @@ fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {
         }
         update_stage_content_width(&dialog);
         settle_dialog_height_instant(&dialog);
+        notify_dialog_host_resize(&dialog);
         glib::ControlFlow::Break
     });
 }
@@ -1378,6 +1434,7 @@ fn start_window_size_poll(dialog: &adw::Dialog) {
             let size = (window.width(), window.height());
             if last_size.is_some_and(|last| last != size) {
                 schedule_dialog_resize_refit(&dialog);
+                notify_dialog_host_resize_values(&dialog, size.0, size.1);
             }
             last_size = Some(size);
         }
@@ -1405,9 +1462,14 @@ fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
     };
     let handler_ids = Rc::new(RefCell::new(Vec::new()));
     let target = dialog.downgrade();
-    let handler = surface.connect_layout(move |_, _, _| {
+    let handler = surface.connect_layout(move |_, width, height| {
         if let Some(dialog) = target.upgrade() {
             schedule_dialog_resize_refit(&dialog);
+            // Run the layout listeners in this same report instead of
+            // waiting for the idle refit: the slot rows, picker margins and
+            // preview header must reflow on the frame the window size
+            // changed, not one or more frames behind it.
+            notify_dialog_host_resize_values(&dialog, width, height);
         }
     });
     handler_ids.borrow_mut().push(handler);
