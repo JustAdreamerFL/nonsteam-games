@@ -653,6 +653,19 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
     items
 }
 
+/// Parse a catalog dimension label ("920×430") back into pixels, for the
+/// items that carry one. Unknown sizes stay unknown.
+fn parse_dimensions(text: &str) -> Option<(i32, i32)> {
+    let (width, height) = text.split_once('×')?;
+    let width = width.trim().parse::<i32>().ok()?;
+    let height = height.trim().parse::<i32>().ok()?;
+    if width > 0 && height > 0 {
+        Some((width, height))
+    } else {
+        None
+    }
+}
+
 fn open_preview_dialog(
     parent: &adw::Dialog,
     key: &str,
@@ -682,6 +695,32 @@ fn open_preview_dialog(
     use_button.set_label(&tr("Use this variant"));
 
     let base = Rc::new(Cell::new((960i32, 720i32)));
+    // Size the stage synchronously from the catalog dimensions of the first
+    // variant, before presenting: the sheet then presents at its fitting
+    // height with libadwaita's stock animation alone. Starting from an
+    // unsized picture made the height fit only when the texture landed,
+    // and that second grow animation underneath the presentation slide is
+    // what read as a stretching custom dialog animation in bottom sheets.
+    let start_index = start_index.min(items.len().saturating_sub(1));
+    if let Some((width, height)) = items
+        .get(start_index)
+        .and_then(|item| parse_dimensions(&item.dimensions))
+    {
+        base.set((width, height));
+    }
+    let (initial_width, initial_height) = base.get();
+    picture.set_size_request(initial_width, initial_height);
+    // Hide the header title up front when the sheet will be too narrow for
+    // it next to the buttons, so the header does not reflow mid
+    // presentation when the poll first runs. The poll below only tracks
+    // later window resizes.
+    let host_width = ui_common::dialog_host_width(parent);
+    let sheet_width = if host_width < dialog.content_width() {
+        host_width - 25
+    } else {
+        dialog.content_width()
+    };
+    preview_title.set_visible(sheet_width >= 600);
     let zoom = Rc::new(Cell::new(1.0f64));
     let apply_zoom = {
         let picture = picture.clone();
@@ -843,6 +882,13 @@ fn open_preview_dialog(
             }
         }
     });
+    // Pin the fitting height before presenting (the picture is already
+    // sized above), then present: libadwaita runs its stock presentation
+    // animation on a correctly sized sheet, and the guard in the fit
+    // system keeps any late correction from animating underneath it. The
+    // second fit call after presenting arms the resize watcher on the
+    // mapped dialog.
+    ui_common::fit_dialog_to_content_later(&dialog);
     crate::present_dialog("artwork-preview", &dialog, parent);
     ui_common::fit_dialog_to_content_later(&dialog);
 

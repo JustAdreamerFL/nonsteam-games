@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::image_cache::ByteLru;
 
@@ -236,6 +236,15 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
     static HEIGHT_OVERHEAD_TITLES: RefCell<Vec<(String, i32)>> =
         const { RefCell::new(Vec::new()) };
+
+    /// When each dialog was presented, keyed by dialog. Height fitting must
+    /// not run its own animation on top of libadwaita's stock presentation
+    /// animation: a bottom sheet sliding up while also growing or shrinking
+    /// under our 200 ms height animation reads as a stretching custom
+    /// animation instead of the stock one. Inside this window settles pin
+    /// instantly instead of animating.
+    static PRESENTED_AT: RefCell<Vec<(glib::WeakRef<adw::Dialog>, Instant)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Dialog height transitions use libadwaita's own idiom: a 200 ms timed
@@ -251,6 +260,36 @@ const HEIGHT_ANIMATION_MS: u32 = 200;
 /// A height change under this is not worth animating: the motion is invisible
 /// and an animation that short only adds noise while the content settles.
 const HEIGHT_ANIMATION_MIN_DELTA: i32 = 24;
+
+/// How long libadwaita's own presentation animation runs, generously. No
+/// height animation of ours may overlap it (see `PRESENTED_AT`).
+const PRESENTATION_GUARD: Duration = Duration::from_millis(350);
+
+/// Record that a dialog was just presented, so height fitting can keep its
+/// hands off the sheet until the stock presentation animation is done.
+pub fn mark_dialog_presented(dialog: &adw::Dialog) {
+    PRESENTED_AT.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        match entries
+            .iter_mut()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            Some(entry) => entry.1 = Instant::now(),
+            None => entries.push((dialog.downgrade(), Instant::now())),
+        }
+    });
+}
+
+fn dialog_presenting(dialog: &adw::Dialog) -> bool {
+    PRESENTED_AT.with(|slot| {
+        slot.borrow()
+            .iter()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            .map(|(_, at)| at.elapsed() < PRESENTATION_GUARD)
+            .unwrap_or(false)
+    })
+}
 
 thread_local! {
     /// Dialogs that already follow the size of the window they live in.
@@ -1090,7 +1129,7 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
         } else {
             settled += 1;
         }
-        if navigation_transitioning(&watched) {
+        if navigation_transitioning(&watched) || dialog_presenting(&watched) {
             settled = 0;
         }
         // The 22-check minimum (about 350 ms) outlives a navigation page
@@ -1130,6 +1169,19 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
         // own curve toward a predicted final height instead made the two
         // curves disagree mid-flight, which read as the sheet sinking
         // while shrinking.
+        stop_height_animation(dialog);
+        if dialog.content_height() != natural {
+            dialog.set_content_height(natural);
+            log_dialog_fit(dialog, natural, false);
+        }
+        return;
+    }
+    if dialog_presenting(dialog) {
+        // The stock presentation animation is the only motion allowed right
+        // now. Pin the fitting height instantly instead of animating the
+        // sheet to it: a second animation curve underneath the slide or
+        // fade makes the sheet stretch or shrink while it presents, which
+        // is exactly what a bottom sheet must not do.
         stop_height_animation(dialog);
         if dialog.content_height() != natural {
             dialog.set_content_height(natural);

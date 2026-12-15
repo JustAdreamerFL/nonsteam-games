@@ -351,6 +351,7 @@ pub(crate) fn present_dialog(
     push_dialog(Some(kind), dialog);
     arm_dialog_shortcuts(dialog);
     dialog.present(Some(parent));
+    ui_common::mark_dialog_presented(dialog);
     true
 }
 
