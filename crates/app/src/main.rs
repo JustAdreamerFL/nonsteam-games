@@ -39,7 +39,7 @@ pub(crate) const APP_ICON_MARK: &str = "nonsteam-games-mark";
 #[derive(Clone)]
 pub(crate) struct UiRefs {
     pub window: adw::ApplicationWindow,
-    pub flow: gtk::FlowBox,
+    pub library_grid: library::LibraryGrid,
     pub toast: adw::ToastOverlay,
     pub menu_button: gtk::MenuButton,
     pub scroller: gtk::ScrolledWindow,
@@ -448,7 +448,6 @@ fn build_ui(app: &adw::Application) {
     let add: gtk::Button = builder.object("add_button").expect("add button");
     let menu_button: gtk::MenuButton = builder.object("menu_button").expect("menu button");
     let toast: adw::ToastOverlay = builder.object("toast").expect("toast overlay");
-    let flow: gtk::FlowBox = builder.object("flow").expect("library flow");
     let scroller: gtk::ScrolledWindow = builder.object("scroller").expect("library scroller");
     let empty_page: adw::StatusPage = builder.object("empty_page").expect("empty state");
     let empty_button: gtk::Button = builder
@@ -469,9 +468,14 @@ fn build_ui(app: &adw::Application) {
 
     menu_button.set_menu_model(Some(&build_menu()));
 
+    // The library grid is a custom widget (centered rows, own measure), so
+    // the blueprint scroller is empty and the grid becomes its child here.
+    let library_grid = library::LibraryGrid::new();
+    scroller.set_child(Some(&library_grid));
+
     let refs = Rc::new(UiRefs {
         window: window.clone(),
-        flow,
+        library_grid,
         toast,
         menu_button,
         scroller,
@@ -481,6 +485,7 @@ fn build_ui(app: &adw::Application) {
     });
 
     grid_keys::install(&refs);
+    library::install_reflow(&refs);
     library::refresh(&refs);
     // The header's add button takes the first focus so the grid does not start
     // with an invisible focus on its first card. A first Tab then walks the
@@ -999,10 +1004,11 @@ pub(crate) fn install_css() {
             font-weight: 600;
         }
         /* Adwaita tints a FlowBox child with 4 % of currentColor on hover, and
-           that child carries padding around the card. The picture already
-           fills the card, so the tint showed up as a bright frame 3 to 5 px
-           outside it, which is the unbalanced edge. The veil is the hover
-           effect, so the child stays transparent. */
+           that child carries padding around the tile. The picture already
+           fills the tile, so the tint showed up as a bright frame 3 to 5 px
+           outside it, which is the unbalanced edge (the artwork picker is
+           the last FlowBox; the library grid is centered row boxes now).
+           The veil is the hover effect, so the child stays transparent. */
         flowbox > flowboxchild,
         flowbox > flowboxchild:hover,
         flowbox > flowboxchild:active {
