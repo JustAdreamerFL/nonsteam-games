@@ -342,30 +342,65 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // Draw the cards straight away, before the catalog answers: each slot
     // keeps its final size with a spinner in the well, so the dialog opens
     // once at its final layout and the catalog arriving only swaps the well
-    // contents, never the height or the visible structure.
-    {
+    // contents, never the height or the visible structure. The cards are
+    // never rebuilt; their buttons stay the same widgets for the dialog's
+    // lifetime, so focus and the sheet's Escape shortcut are never disturbed.
+    let card_handles: Vec<artwork_ui::SlotCard> = {
         let mut built = Vec::new();
         for spec in artwork_ui::slot_specs().iter() {
-            built.push(artwork_ui::slot_card(
-                None,
-                &choices.borrow(),
-                spec.key,
-                || {},
-            ));
+            let key = spec.key.to_string();
+            let catalog_for_card = catalog.clone();
+            let choices_for_card = choices.clone();
+            let parent_for_card = dialog.clone();
+            let apply_for_card = apply.clone();
+            let status_for_card = status.clone();
+            let card = artwork_ui::slot_card(spec.key, {
+                let key = key.clone();
+                let catalog = catalog_for_card;
+                let choices = choices_for_card;
+                let parent = parent_for_card;
+                let apply = apply_for_card;
+                let status = status_for_card;
+                move || {
+                    let Some(catalog_value) = catalog.borrow().clone() else {
+                        return;
+                    };
+                    let current = choices.borrow().get(&key).cloned();
+                    let on_pick: Rc<dyn Fn(String)> = {
+                        let choices = choices.clone();
+                        let key = key.clone();
+                        let apply = apply.clone();
+                        let status = status.clone();
+                        Rc::new(move |url| {
+                            choices.borrow_mut().insert(key.clone(), url);
+                            apply.set_sensitive(true);
+                            status.set_label(&tr("Artwork is ready"));
+                        })
+                    };
+                    let _ = artwork_ui::open_picker_dialog(
+                        &parent,
+                        &key,
+                        &catalog_value,
+                        current.as_deref(),
+                        on_pick,
+                    );
+                }
+            });
+            built.push(card);
         }
-        *slot_cards.borrow_mut() = built.clone();
-        artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
-    }
+        let buttons: Vec<gtk::Button> = built.iter().map(|card| card.button()).collect();
+        *slot_cards.borrow_mut() = buttons.clone();
+        artwork_ui::attach_slot_cards(&slots_grid, &buttons, slot_columns.get());
+        built
+    };
     let load: Rc<dyn Fn()> = Rc::new(move || {
         let game = game_for_load.clone();
-        let slots_grid = slots_grid.clone();
-        let slot_cards = slot_cards.clone();
-        let slot_columns = slot_columns.clone();
         let catalog_slot = catalog_for_load.clone();
         let parent = dialog_for_load.clone();
         let apply = apply_for_load.clone();
         let choices = choices_for_load.clone();
         let status = status_for_load.clone();
+        let handles = card_handles.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
@@ -382,62 +417,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         ArtworkCatalog::default()
                     }
                 };
-                // The cards are focusable while the catalog loads, so focus
-                // can sit on one of them when the rebuild replaces them all.
-                // Destroying the focused widget drops keyboard focus out of
-                // the dialog's sheet, and then the bottom sheet's Escape
-                // shortcut never sees the key. Remember the slot so the same
-                // position takes focus back once the new cards are attached.
-                let focused_slot = slot_cards.borrow().iter().position(|card| card.has_focus());
-                while let Some(child) = slots_grid.first_child() {
-                    slots_grid.remove(&child);
-                }
-                let mut built = Vec::new();
-                for spec in artwork_ui::slot_specs().iter() {
-                    let key = spec.key.to_string();
-                    let catalog_for_card = catalog_value.clone();
-                    let choices_for_card = choices.clone();
-                    let parent_for_card = parent.clone();
-                    let apply_for_card = apply.clone();
-                    let status_for_card = status.clone();
-                    let card =
-                        artwork_ui::slot_card(Some(&catalog_value), &choices.borrow(), &key, {
-                            let key = key.clone();
-                            let catalog = catalog_for_card.clone();
-                            let choices = choices_for_card.clone();
-                            let parent = parent_for_card.clone();
-                            let apply = apply_for_card.clone();
-                            let status = status_for_card.clone();
-                            move || {
-                                let current = choices.borrow().get(&key).cloned();
-                                let on_pick: Rc<dyn Fn(String)> = {
-                                    let choices = choices.clone();
-                                    let key = key.clone();
-                                    let apply = apply.clone();
-                                    let status = status.clone();
-                                    Rc::new(move |url| {
-                                        choices.borrow_mut().insert(key.clone(), url);
-                                        apply.set_sensitive(true);
-                                        status.set_label(&tr("Artwork is ready"));
-                                    })
-                                };
-                                let _ = artwork_ui::open_picker_dialog(
-                                    &parent,
-                                    &key,
-                                    &catalog,
-                                    current.as_deref(),
-                                    on_pick,
-                                );
-                            }
-                        });
-                    built.push(card);
-                }
-                *slot_cards.borrow_mut() = built.clone();
-                artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
-                if let Some(index) = focused_slot
-                    && let Some(card) = built.get(index).or_else(|| built.first())
-                {
-                    crate::flow_keys::focus_when_ready(card.clone().upcast(), "slot after catalog");
+                *catalog_slot.borrow_mut() = Some(catalog_value.clone());
+                for card in &handles {
+                    card.show(Some(&catalog_value), &choices.borrow());
                 }
                 if !failed {
                     status.set_label("");
@@ -459,7 +441,6 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         );
                     });
                 }
-                *catalog_slot.borrow_mut() = Some(catalog_value);
             },
         );
     });

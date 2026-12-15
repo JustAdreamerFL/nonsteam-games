@@ -697,6 +697,7 @@ fn build_review_page(
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let holder: RebuildHolder = Rc::new(RefCell::new(None));
+    let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
     let rebuild: Rebuild = {
         let choices = choices.clone();
         let catalog = catalog.clone();
@@ -706,63 +707,76 @@ fn build_review_page(
         let slot_cards = slot_cards.clone();
         let slot_columns = slot_columns.clone();
         let focus_slot_card = focus_slot_card.clone();
+        let card_handles = card_handles.clone();
         Rc::new(move || {
-            while let Some(child) = slots_grid.first_child() {
-                slots_grid.remove(&child);
-            }
             let catalog_value = catalog.borrow().clone();
-            let mut built = Vec::new();
-            for spec in artwork_ui::slot_specs().iter() {
-                let key = spec.key.to_string();
-                let catalog_for_card = catalog_value.clone();
-                let choices_for_card = choices.clone();
-                let holder_for_card = holder.clone();
-                let parent_for_card = parent.clone();
-                let card =
-                    artwork_ui::slot_card(catalog_value.as_ref(), &choices.borrow(), &key, {
-                        let key = key.clone();
-                        let catalog = catalog_for_card.clone();
-                        let choices = choices_for_card.clone();
-                        let holder = holder_for_card.clone();
-                        let parent = parent_for_card.clone();
-                        let focus_slot_card = focus_slot_card.clone();
-                        move || {
-                            let current = choices.borrow().get(&key).cloned();
-                            let holder_for_pick = holder.clone();
-                            let choices_for_pick = choices.clone();
-                            let key_for_pick = key.clone();
-                            let picked = Rc::new(Cell::new(false));
-                            let picked_for_pick = picked.clone();
-                            let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
-                                picked_for_pick.set(true);
-                                choices_for_pick
-                                    .borrow_mut()
-                                    .insert(key_for_pick.clone(), url);
-                                if let Some(rebuild) = holder_for_pick.borrow().clone() {
-                                    rebuild();
-                                }
-                            });
-                            let Some(catalog) = catalog.as_ref() else {
-                                return;
-                            };
-                            let picker = artwork_ui::open_picker_dialog(
-                                &parent,
-                                &key,
-                                catalog,
-                                current.as_deref(),
-                                on_pick,
-                            );
-                            let focus_slot_card = focus_slot_card.clone();
-                            let key_for_close = key.clone();
-                            picker.connect_closed(move |_| {
-                                focus_slot_card(&key_for_close, picked.get());
-                            });
-                        }
-                    });
-                built.push(card);
+            {
+                let mut handles = card_handles.borrow_mut();
+                if handles.is_empty() {
+                    // Build the cards once, with a spinner in the well, and
+                    // from then on only swap each card's picture: rebuilding
+                    // them on every catalog answer or pick would remove the
+                    // widget that holds keyboard focus, dropping focus out of
+                    // the sheet and taking its Escape shortcut with it.
+                    for spec in artwork_ui::slot_specs().iter() {
+                        let key = spec.key.to_string();
+                        let catalog_for_card = catalog.clone();
+                        let choices_for_card = choices.clone();
+                        let holder_for_card = holder.clone();
+                        let parent_for_card = parent.clone();
+                        let focus_for_card = focus_slot_card.clone();
+                        let card = artwork_ui::slot_card(spec.key, {
+                            let key = key.clone();
+                            let catalog = catalog_for_card;
+                            let choices = choices_for_card;
+                            let holder = holder_for_card;
+                            let parent = parent_for_card;
+                            let focus_slot_card = focus_for_card;
+                            move || {
+                                let Some(catalog_value) = catalog.borrow().clone() else {
+                                    return;
+                                };
+                                let current = choices.borrow().get(&key).cloned();
+                                let holder_for_pick = holder.clone();
+                                let choices_for_pick = choices.clone();
+                                let key_for_pick = key.clone();
+                                let picked = Rc::new(Cell::new(false));
+                                let picked_for_pick = picked.clone();
+                                let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
+                                    picked_for_pick.set(true);
+                                    choices_for_pick
+                                        .borrow_mut()
+                                        .insert(key_for_pick.clone(), url);
+                                    if let Some(rebuild) = holder_for_pick.borrow().clone() {
+                                        rebuild();
+                                    }
+                                });
+                                let picker = artwork_ui::open_picker_dialog(
+                                    &parent,
+                                    &key,
+                                    &catalog_value,
+                                    current.as_deref(),
+                                    on_pick,
+                                );
+                                let focus_slot_card = focus_slot_card.clone();
+                                let key_for_close = key.clone();
+                                picker.connect_closed(move |_| {
+                                    focus_slot_card(&key_for_close, picked.get());
+                                });
+                            }
+                        });
+                        handles.push(card);
+                    }
+                    let buttons: Vec<gtk::Button> =
+                        handles.iter().map(|card| card.button()).collect();
+                    *slot_cards.borrow_mut() = buttons.clone();
+                    artwork_ui::attach_slot_cards(&slots_grid, &buttons, slot_columns.get());
+                } else {
+                    for card in handles.iter() {
+                        card.show(catalog_value.as_ref(), &choices.borrow());
+                    }
+                }
             }
-            *slot_cards.borrow_mut() = built.clone();
-            artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
             ui_common::fit_dialog_to_content_later(&parent);
         })
     };

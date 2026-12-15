@@ -252,12 +252,59 @@ impl SlotWell {
     }
 }
 
-pub fn slot_card<F>(
-    catalog: Option<&ArtworkCatalog>,
-    choices: &BTreeMap<String, String>,
-    key: &str,
-    on_click: F,
-) -> gtk::Button
+/// A slot card that stays put. The catalog arriving or a variant being picked
+/// loads the new picture into this existing card instead of rebuilding the
+/// grid: a rebuild removes the widget the user may be focused on, which drops
+/// keyboard focus out of the bottom sheet (and with it the sheet's Escape
+/// shortcut).
+#[derive(Clone)]
+pub struct SlotCard {
+    button: gtk::Button,
+    key: String,
+    picture: gtk::Picture,
+    spinner_slot: adw::Spinner,
+    empty_label: gtk::Label,
+}
+
+impl SlotCard {
+    pub fn button(&self) -> gtk::Button {
+        self.button.clone()
+    }
+
+    /// Show this slot's artwork from the catalog and the current choices, the
+    /// "No artwork" label when the slot has none, or the loading spinner while
+    /// the catalog is still missing.
+    pub fn show(&self, catalog: Option<&ArtworkCatalog>, choices: &BTreeMap<String, String>) {
+        match catalog {
+            Some(catalog) => match selected_url(catalog, choices, &self.key) {
+                Some(url) => {
+                    self.empty_label.set_visible(false);
+                    self.picture.set_visible(true);
+                    load_picture(
+                        &self.picture,
+                        Some(&self.spinner_slot),
+                        Some(&self.empty_label),
+                        &url,
+                    );
+                }
+                None => {
+                    // Nothing to show and nothing loading: say so instead of
+                    // leaving a bare grey well that reads as "still loading".
+                    self.spinner_slot.set_visible(false);
+                    self.picture.set_visible(false);
+                    self.empty_label.set_visible(true);
+                }
+            },
+            None => {
+                self.picture.set_visible(false);
+                self.empty_label.set_visible(false);
+                self.spinner_slot.set_visible(true);
+            }
+        }
+    }
+}
+
+pub fn slot_card<F>(key: &str, on_click: F) -> SlotCard
 where
     F: Fn() + 'static,
 {
@@ -323,35 +370,19 @@ where
 
     button.set_child(Some(&content));
 
-    match catalog {
-        Some(catalog) => {
-            match selected_url(catalog, choices, key) {
-                Some(url) => load_picture(&picture, Some(&spinner_slot), Some(&empty_label), &url),
-                None => {
-                    // Nothing to show and nothing loading: say so instead of
-                    // leaving a bare grey well that reads as "still loading".
-                    spinner_slot.set_visible(false);
-                    picture.set_visible(false);
-                    empty_label.set_visible(true);
-                }
-            }
-        }
-        // Before the catalog lands the slot keeps its final size and spins in
-        // the well, so the artwork page does not collapse into an empty strip
-        // and then jump when the cards appear. The card stays sensitive on
-        // purpose: an insensitive button gets Adwaita's disabled opacity
-        // filter, which veils the whole card while loading and then lifts off
-        // every card at once when the catalog arrives. The click handler
-        // already ignores presses while the catalog is absent.
-        None => {
-            picture.set_visible(false);
-            empty_label.set_visible(false);
-            spinner_slot.set_visible(true);
-        }
-    }
+    let card = SlotCard {
+        button: button.clone(),
+        key: key.to_string(),
+        picture,
+        spinner_slot,
+        empty_label,
+    };
+    // Start on the loading state; the caller swaps in the artwork once the
+    // catalog or a picked variant is available.
+    card.show(None, &BTreeMap::new());
 
     button.connect_clicked(move |_| on_click());
-    button
+    card
 }
 
 /// Width one slot card column needs: the 174 px well plus button padding,
