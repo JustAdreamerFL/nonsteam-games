@@ -447,6 +447,7 @@ fn open_variant_editor(
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
     ui_common::register_dialog_host_window(&dialog, &refs.window);
+    ui_common::register_dialog_design_width(&dialog, 680);
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
     let slots_grid: gtk::Box = builder.object("slots_grid").expect("slots grid");

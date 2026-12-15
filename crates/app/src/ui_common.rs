@@ -567,8 +567,32 @@ fn design_width(dialog: &adw::Dialog) -> i32 {
                 .iter()
                 .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
                 .map(|entry| entry.1)
+                .filter(|width| *width > 0)
         })
         .unwrap_or_else(|| dialog.content_width())
+}
+
+/// Record the design width a dialog was built with, before its content can
+/// change what `content_width()` reports. AdwDialog reports the live
+/// allocation there once the child is wider than the request, so learning
+/// the width late (after tiles are appended, or after the first layout)
+/// makes later staged-width calculations chase the allocation they are
+/// supposed to control.
+pub fn register_dialog_design_width(dialog: &adw::Dialog, width: i32) {
+    if width <= 0 {
+        return;
+    }
+    DESIGN_WIDTHS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        match entries
+            .iter_mut()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            Some(entry) => entry.1 = width,
+            None => entries.push((dialog.downgrade(), width)),
+        }
+    });
 }
 
 /// Width the sheet will be allocated at in the host window it currently

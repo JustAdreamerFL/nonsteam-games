@@ -64,6 +64,10 @@ pub(crate) fn open_preview_dialog(
     }
     let builder = crate::ui_builder("preview");
     let dialog: adw::Dialog = builder.object("preview_dialog").expect("preview dialog");
+    // Record the blueprint width before anything is appended, like the
+    // picker does, so staged-width calculations never chase the live
+    // allocation this viewer grows into.
+    ui_common::register_dialog_design_width(&dialog, 1100);
     let toast: adw::ToastOverlay = builder.object("preview_toast").expect("preview toast");
     let back_button: gtk::Button = builder.object("back_button").expect("back button");
     let use_button: gtk::Button = builder.object("use_button").expect("use button");

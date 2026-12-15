@@ -635,6 +635,10 @@ pub fn open_picker_dialog(
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
     let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
+    // Record the blueprint width before the tiles are appended: afterwards
+    // the live content width already reflects their margins, and every
+    // staged-width calculation downstream would chase its own allocation.
+    ui_common::register_dialog_design_width(&dialog, 680);
     let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
     let flow: gtk::FlowBox = builder.object("picker_flow").expect("picker flow");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
