@@ -581,20 +581,13 @@ fn open_preview_dialog(
     reset.set_tooltip_text(Some(&tr("Reset zoom")));
     use_button.set_label(&tr("Use this variant"));
 
-    // The preview is a viewer rather than a form: it opens at the height of
-    // the window it covers, so the artwork gets a stage instead of a thin
-    // strip while the full image loads. libadwaita still clamps it.
-    let stage = parent.height();
-    if stage > 0 {
-        dialog.set_content_height(stage);
-    }
-
     let base = Rc::new(Cell::new((960i32, 720i32)));
     let zoom = Rc::new(Cell::new(1.0f64));
     let apply_zoom = {
         let picture = picture.clone();
         let base = base.clone();
         let zoom = zoom.clone();
+        let dialog_for_zoom = dialog.clone();
         Rc::new(move || {
             let (width, height) = base.get();
             let factor = zoom.get();
@@ -602,6 +595,11 @@ fn open_preview_dialog(
                 ((width as f64) * factor).max(64.0) as i32,
                 ((height as f64) * factor).max(64.0) as i32,
             );
+            // The dialog height follows the image at the current zoom, so a
+            // wide banner gets a short sheet and a portrait capsule a tall
+            // one, instead of a fixed full-window stage with vast empty
+            // letterbox space above and below a wide image.
+            ui_common::fit_dialog_to_content_later(&dialog_for_zoom);
         })
     };
 
@@ -741,6 +739,33 @@ fn open_preview_dialog(
         }
     });
     crate::present_dialog("artwork-preview", &dialog, parent);
+    ui_common::fit_dialog_to_content_later(&dialog);
+
+    // The header carries previous/next, both zooms and the reset ratio
+    // next to the title. Below a sheet width where they no longer fit
+    // beside it, the title hides (the footer dimensions line already says
+    // the variant name and size) instead of ellipsizing to a stub and
+    // squeezing the buttons. Polling the allocated width tracks window
+    // resizes and the bottom-sheet breakout the same way the slot grid
+    // reflow does.
+    let preview_closed = Rc::new(Cell::new(false));
+    let preview_closed_flag = preview_closed.clone();
+    dialog.connect_closed(move |_| preview_closed_flag.set(true));
+    let preview_title_for_poll = preview_title.clone();
+    let preview_dialog_weak = dialog.downgrade();
+    glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
+        if preview_closed.get() {
+            return glib::ControlFlow::Break;
+        }
+        let Some(dialog) = preview_dialog_weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let width = dialog.child().map(|child| child.width()).unwrap_or(0);
+        if width > 0 {
+            preview_title_for_poll.set_visible(width >= 600);
+        }
+        glib::ControlFlow::Continue
+    });
 }
 
 fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {

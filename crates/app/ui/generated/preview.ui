@@ -93,7 +93,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
               <object class="GtkLabel" id="dimensions_label">
                 <property name="hexpand">true</property>
                 <property name="xalign">0</property>
-                <property name="ellipsize">3</property>
+                <property name="ellipsize">2</property>
                 <property name="single-line-mode">true</property>
                 <style>
                   <class name="dim-label"/>

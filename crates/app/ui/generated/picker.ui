@@ -38,7 +38,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <property name="margin-bottom">18</property>
                     <property name="margin-start">18</property>
                     <property name="margin-end">18</property>
-                    <property name="min-children-per-line">2</property>
+                    <property name="min-children-per-line">1</property>
                     <property name="max-children-per-line">4</property>
                     <property name="valign">1</property>
                   </object>
