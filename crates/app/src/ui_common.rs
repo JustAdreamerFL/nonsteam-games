@@ -392,6 +392,35 @@ pub fn dialog_host_width(dialog: &adw::Dialog) -> i32 {
         .unwrap_or_else(|| dialog.content_width())
 }
 
+/// Width a sheet is actually allocated at a given host width: the design
+/// width, or the host width minus the side margins of whichever stage the
+/// sheet is in. Above 360 px of host width the sheet keeps 30 px margins
+/// on each side (the floating sheet's window margins, and the bottom
+/// sheet margins our stage-sheet CSS restores, see `install_css`); at or
+/// below 360 px it goes flush to the edges like stock narrow does. 360 px
+/// is the bottom sheet minimum natural width libadwaita itself uses, and
+/// the width at which a stock narrow dialog such as About goes flush.
+pub fn staged_sheet_width(content_width: i32, host_width: i32) -> i32 {
+    if host_width <= 360 {
+        host_width
+    } else {
+        content_width.min(host_width - 60).max(0)
+    }
+}
+
+/// Keep the flush stage of our two-stage bottom sheets in sync with the
+/// host width. Dialogs fitted through this module carry the `stage-sheet`
+/// marker class (added when the resize watcher arms); apart from the CSS
+/// rule below it, which keeps 30 px side margins on bottom sheets until
+/// this function adds `stage-flush` at a host width of 360 px or less.
+fn update_stage_flush_class(dialog: &adw::Dialog) {
+    if dialog_host_width(dialog) <= 360 {
+        dialog.add_css_class("stage-flush");
+    } else {
+        dialog.remove_css_class("stage-flush");
+    }
+}
+
 /// The tallest a sheet may become before its content has to scroll.
 ///
 /// A preferences page does not ask for a height, it takes the one it is given,
@@ -831,6 +860,7 @@ fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {
             slot.borrow_mut()
                 .retain(|watched| watched.upgrade().as_ref() != Some(&dialog));
         });
+        update_stage_flush_class(&dialog);
         settle_dialog_height_instant(&dialog);
         glib::ControlFlow::Break
     });
@@ -859,6 +889,8 @@ fn arm_dialog_resize_watcher(dialog: &adw::Dialog) {
     if already {
         return;
     }
+    dialog.add_css_class("stage-sheet");
+    update_stage_flush_class(dialog);
     if let Some(window) = dialog_window(dialog) {
         connect_dialog_resize_handlers(dialog, &window);
         return;
@@ -931,6 +963,7 @@ fn start_window_size_poll(dialog: &adw::Dialog) {
 }
 
 fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
+    update_stage_flush_class(dialog);
     start_window_size_poll(dialog);
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {

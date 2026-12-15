@@ -1038,6 +1038,19 @@ pub(crate) fn install_css() {
             border: 2px dashed alpha(@accent_color, 0.85);
             border-radius: 12px;
         }
+        /* Stock bottom sheets only keep their 30 px side margins while the
+           sheet is narrower than the window (the landscape breakpoint).
+           Our dialogs are designed wider than any narrow window, so they
+           used to jump straight from centered to edge to edge at 450 px,
+           skipping the margined stage a stock narrow dialog such as About
+           shows. Dialogs fitted through ui_common carry the stage-sheet
+           class and keep the margins until the window itself is 360 px
+           wide, where stage-flush lets them go edge to edge like stock
+           narrow does. */
+        dialog.bottom-sheet.stage-sheet:not(.stage-flush) sheet {
+            margin-left: 30px;
+            margin-right: 30px;
+        }
         "#,
     );
     // libadwaita's stylesheet outranks the application priority, so the

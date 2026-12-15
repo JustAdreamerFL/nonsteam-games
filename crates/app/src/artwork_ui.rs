@@ -370,12 +370,9 @@ pub fn slots_columns_for_width(available_width: i32) -> i32 {
 pub fn initial_slots_columns(dialog: &adw::Dialog) -> i32 {
     let host = ui_common::dialog_host_width(dialog);
     // A sheet wider than its window breaks out to a bottom sheet spanning
-    // the window (minus its margins); otherwise it keeps its content width.
-    let sheet = if host < dialog.content_width() {
-        host - 25
-    } else {
-        dialog.content_width()
-    };
+    // the window minus its stage margins; otherwise it keeps its content
+    // width.
+    let sheet = ui_common::staged_sheet_width(dialog.content_width(), host);
     // Page margins, group margins and the preferences clamp together take
     // roughly 96 px off the sheet width before the grid is measured.
     slots_columns_for_width((sheet - 96).max(SLOT_COLUMN_WIDTH))
@@ -554,11 +551,7 @@ pub fn open_picker_dialog(
     if !items.is_empty() {
         let (tile_width, _, _, _) = picker_tile_size(key);
         let host_width = ui_common::dialog_host_width(parent);
-        let sheet_width = if host_width < dialog.content_width() {
-            host_width - 25
-        } else {
-            dialog.content_width()
-        };
+        let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
         let margin = picker_center_margin(sheet_width, tile_width, items.len() as i32);
         flow.set_margin_start(margin);
         flow.set_margin_end(margin);
@@ -594,11 +587,7 @@ pub fn open_picker_dialog(
         // push the flow box wider than the window, the allocation itself
         // stays wide and a poll based on it would never shrink back.
         let host_width = ui_common::dialog_host_width(&dialog);
-        let sheet_width = if host_width < dialog.content_width() {
-            host_width - 25
-        } else {
-            dialog.content_width()
-        };
+        let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
         if sheet_width > 0 && tile_count > 0 && !ui_common::dialog_presenting(&dialog) {
             let margin = picker_center_margin(sheet_width, tile_width, tile_count);
             if flow_for_poll.margin_start() != margin {
@@ -715,11 +704,7 @@ fn open_preview_dialog(
     // presentation when the poll first runs. The poll below only tracks
     // later window resizes.
     let host_width = ui_common::dialog_host_width(parent);
-    let sheet_width = if host_width < dialog.content_width() {
-        host_width - 25
-    } else {
-        dialog.content_width()
-    };
+    let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
     preview_title.set_visible(sheet_width >= 600);
     let zoom = Rc::new(Cell::new(1.0f64));
     let apply_zoom = {
