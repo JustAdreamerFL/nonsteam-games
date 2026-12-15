@@ -34,18 +34,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             <property name="content">
               <object class="AdwPreferencesPage">
                 <child>
-                  <object class="AdwPreferencesGroup" id="preview_group">
-                    <child>
-                      <object class="GtkPicture" id="edit_preview">
-                        <property name="height-request">170</property>
-                        <property name="content-fit">2</property>
-                        <property name="can-shrink">true</property>
-                        <style>
-                          <class name="rounded-art"/>
-                        </style>
-                      </object>
-                    </child>
-                  </object>
+                  <object class="AdwPreferencesGroup" id="preview_group"></object>
                 </child>
                 <child>
                   <object class="AdwPreferencesGroup" id="details_group">

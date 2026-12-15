@@ -186,14 +186,10 @@ impl WidgetImpl for SlotWellImp {
     fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
         let (request_width, request_height) = self.obj().size_request();
         match orientation {
-            gtk::Orientation::Horizontal => {
-                let width = if request_width > 0 {
-                    request_width
-                } else {
-                    SLOT_WELL_WIDTH
-                };
-                (width, width, 0, 0)
-            }
+            // An unset dimension measures at zero so the parent allocates
+            // it freely (the edit dialog preview well fixes only its
+            // height and fills the row width); a set dimension is exact.
+            gtk::Orientation::Horizontal => (request_width.max(0), request_width.max(0), 0, 0),
             gtk::Orientation::Vertical => {
                 let height = if request_height > 0 {
                     request_height

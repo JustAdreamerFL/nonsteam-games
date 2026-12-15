@@ -17,7 +17,22 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let edit_title: adw::WindowTitle = builder.object("edit_title").expect("edit title");
     let preview_group: adw::PreferencesGroup =
         builder.object("preview_group").expect("preview group");
-    let edit_preview: gtk::Picture = builder.object("edit_preview").expect("edit preview");
+    // The banner preview lives in a fixed-height well: its height never
+    // follows the dialog height or the texture's aspect at the allocated
+    // width, so resizing or refitting the sheet does not rescale the image
+    // by a few pixels. Only the width fills the row, and the picture crops
+    // into the well with cover fit.
+    let preview_well = artwork_ui::SlotWell::new();
+    preview_well.set_size_request(-1, 170);
+    preview_well.set_overflow(gtk::Overflow::Hidden);
+    preview_well.add_css_class("rounded-art");
+    let edit_preview = gtk::Picture::new();
+    edit_preview.set_hexpand(true);
+    edit_preview.set_vexpand(true);
+    edit_preview.set_can_shrink(true);
+    edit_preview.set_content_fit(gtk::ContentFit::Cover);
+    preview_well.set_child(&edit_preview);
+    preview_group.add(&preview_well);
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
     let name_entry: adw::EntryRow = builder.object("name_entry").expect("name entry");
