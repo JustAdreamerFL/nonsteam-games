@@ -117,4 +117,5 @@ pub fn open_setup_dialog(
         }
     });
     crate::present_dialog("setup", &dialog, parent);
+    ui_common::fit_dialog_to_content_later(&dialog);
 }

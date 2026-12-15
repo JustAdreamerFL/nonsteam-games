@@ -523,4 +523,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     });
 
     crate::present_dialog("variants", &dialog, &refs.window);
+    // Fit at the fitted height from the first frame: without this the sheet
+    // opens at libadwaita's own measure and only comes down to the fitted
+    // height when the catalog callback refits after loading, so the dialog
+    // was taller while loading than once loaded.
+    ui_common::fit_dialog_to_content_later(&dialog);
 }

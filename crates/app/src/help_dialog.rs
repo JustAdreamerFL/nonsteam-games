@@ -4,7 +4,7 @@ use libadwaita::prelude::*;
 use std::rc::Rc;
 
 use crate::i18n::tr;
-use crate::{UiRefs, ui_builder};
+use crate::{UiRefs, ui_builder, ui_common};
 
 /// The Help sheet. The blueprint declares only the empty groups, and the
 /// entries are built here like the shortcut rows, so the texts stay in one
@@ -113,6 +113,7 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
     );
 
     crate::present_dialog("help", dialog.upcast_ref(), &refs.window);
+    ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
 }
 
 /// One explanation: a bold title and a wrapped paragraph under it, as a row
