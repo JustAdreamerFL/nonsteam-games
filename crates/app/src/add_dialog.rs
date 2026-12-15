@@ -17,7 +17,7 @@ use crate::{UiRefs, add_search, library, ui_builder};
 
 type Rebuild = Rc<dyn Fn()>;
 type RebuildHolder = Rc<RefCell<Option<Rebuild>>>;
-type DisplayMatch = Rc<dyn Fn(artwork::SearchResult, &str)>;
+type DisplayMatch = Rc<dyn Fn(artwork::SearchResult)>;
 
 #[derive(Default, Clone)]
 struct AddState {
@@ -79,8 +79,18 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     search_button.set_label(&tr("Search Steam"));
     continue_button.set_label(&tr("Continue"));
     match_group.set_title(&tr("Steam match"));
+    // One fixed description for every match state. Its wrapped height is
+    // part of the sheet height, so swapping or clearing it when the search
+    // starts and when the result lands would resize the dialog each time.
+    match_group.set_description(Some(&tr(
+        "Generated artwork is used when there is no match. Use Change or Search Steam to pick a match.",
+    )));
     match_row.set_title(&tr("Matching game"));
     match_row.set_subtitle(&tr("Search to find a match"));
+    // One subtitle line, never two: a long game name or an error sentence
+    // must not wrap and grow the row (and with it the sheet) when the
+    // result replaces the searching state.
+    match_row.set_subtitle_lines(1);
     change_match.set_label(&tr("Change…"));
     change_match.set_visible(false);
 
@@ -114,13 +124,13 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let display_match: DisplayMatch = {
         let state = state.clone();
         let match_row = match_row.clone();
-        let match_group = match_group.clone();
         let change_match = change_match.clone();
-        Rc::new(move |picked, subtitle| {
-            match_row.set_subtitle(&format!("{} · {}", picked.name, picked.id));
+        Rc::new(move |picked| {
+            match_row.set_subtitle(&glib::markup_escape_text(&format!(
+                "{} · {}",
+                picked.name, picked.id
+            )));
             change_match.set_visible(false);
-            match_group.set_visible(true);
-            match_group.set_description(Some(subtitle));
             let mut value = state.borrow_mut();
             value.results.clear();
             value.selected = Some(picked);
@@ -131,36 +141,32 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // own page and is opened by the Search Steam button.
     let run_auto_search: Rc<dyn Fn()> = {
         let state = state.clone();
-        let match_group = match_group.clone();
         let match_row = match_row.clone();
         let match_spinner = match_spinner.clone();
         let change_match = change_match.clone();
         let name_row = name_row.clone();
-        // The loading state is a spinner standing alone under the group,
-        // with no list item around it: the match row hides while searching
-        // and the group description stays empty until the result lands, so
-        // nothing on screen changes text (and re-measures) between the
-        // group appearing and the match arriving. Everything that belongs
-        // to the searching state is set synchronously before the fit
-        // below, so the group and the spinner appear in the same frame.
+        // The loading state is a spinner in the prefix of the match row,
+        // with the subtitle saying what is happening. The row, the group
+        // description and the spinner all keep their places through the
+        // search and the result, so the sheet height never changes while
+        // the spinner is up. Everything that belongs to the searching state
+        // is set synchronously before the fit below, so the group and the
+        // spinner appear in the same frame.
         #[cfg(debug_assertions)]
         let navigation = navigation.clone();
         let dialog = dialog.clone();
         Rc::new(move || {
             let term = name_row.text().trim().to_string();
-            match_group.set_visible(true);
             change_match.set_visible(false);
-            match_row.set_subtitle("");
-            match_group.set_description(None);
+            match_row.set_tooltip_text(None);
             if term.is_empty() {
                 match_spinner.set_visible(false);
-                match_row.set_visible(true);
-                match_group.set_description(Some(&tr("Enter a game name first.")));
+                match_row.set_subtitle(&tr("Enter a game name first."));
                 ui_common::fit_dialog_to_content_later(&dialog);
                 return;
             }
-            match_row.set_visible(false);
             match_spinner.set_visible(true);
+            match_row.set_subtitle(&tr("Searching Steam…"));
             {
                 let mut value = state.borrow_mut();
                 value.results.clear();
@@ -170,7 +176,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             // does not stay at the empty-state height while Steam answers.
             ui_common::fit_dialog_to_content_later(&dialog);
             let state = state.clone();
-            let match_group = match_group.clone();
             let match_row = match_row.clone();
             let change_match = change_match.clone();
             let match_spinner = match_spinner.clone();
@@ -181,24 +186,20 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 move || artwork::steam_search(&term, 8, true),
                 move |result| {
                     match_spinner.set_visible(false);
-                    match_row.set_visible(true);
                     match result {
                         Ok(results) if results.is_empty() => {
                             state.borrow_mut().results.clear();
                             state.borrow_mut().selected = None;
                             match_row.set_subtitle(&tr("No Steam match"));
                             change_match.set_visible(false);
-                            match_group.set_description(Some(&tr(
-                                "No Steam match. Generated artwork will be used. You can search Steam to pick a match.",
-                            )));
                         }
                         Ok(results) => {
                             let first = results[0].clone();
-                            match_row.set_subtitle(&format!("{} · {}", first.name, first.id));
-                            change_match.set_visible(results.len() > 1);
-                            match_group.set_description(Some(&tr(
-                                "Automatic suggestion. Use Change or Search Steam to change it.",
+                            match_row.set_subtitle(&glib::markup_escape_text(&format!(
+                                "{} · {}",
+                                first.name, first.id
                             )));
+                            change_match.set_visible(results.len() > 1);
                             let mut value = state.borrow_mut();
                             value.selected = Some(first);
                             value.results = results;
@@ -216,12 +217,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                         }
                         Err(error) => {
                             state.borrow_mut().selected = None;
-                            match_row.set_subtitle(&tr("Search failed"));
-                            change_match.set_visible(false);
-                            match_group.set_description(Some(&glib::markup_escape_text(&format!(
+                            match_row.set_subtitle(&glib::markup_escape_text(&format!(
                                 "{}: {error}",
                                 tr("Search failed")
-                            ))));
+                            )));
+                            // The one-line subtitle ellipsizes the long error,
+                            // so the full message stays reachable on hover.
+                            match_row.set_tooltip_text(Some(&error.to_string()));
+                            change_match.set_visible(false);
                         }
                     }
                     ui_common::fit_dialog_to_content_later(&dialog_for_done);
@@ -289,8 +292,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let navigation_for_pick = navigation.clone();
             let display_match = display_match.clone();
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
-                let subtitle = tr("Selected from Steam search.");
-                display_match(picked, &subtitle);
+                display_match(picked);
                 navigation_for_pick.pop();
             });
             let page = add_search::build_search_page(&dialog, &query, on_pick);
@@ -313,7 +315,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let navigation = navigation.clone();
         let state = state.clone();
         let match_row = match_row.clone();
-        let match_group = match_group.clone();
         move |_| {
             let value = state.borrow();
             if value.results.len() < 2 {
@@ -322,11 +323,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = {
                 let state = state.clone();
                 let match_row = match_row.clone();
-                let match_group = match_group.clone();
                 let navigation = navigation.clone();
                 Rc::new(move |picked| {
-                    match_row.set_subtitle(&format!("{} · {}", picked.name, picked.id));
-                    match_group.set_description(Some(&tr("Selected suggestion.")));
+                    match_row.set_subtitle(&glib::markup_escape_text(&format!(
+                        "{} · {}",
+                        picked.name, picked.id
+                    )));
                     let mut value = state.borrow_mut();
                     value.selected = Some(picked);
                     navigation.pop();
@@ -374,8 +376,8 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let name_row = name_row.clone();
         let search_button = search_button.clone();
         let continue_button = continue_button.clone();
-        let match_group = match_group.clone();
         let match_row = match_row.clone();
+        let match_spinner = match_spinner.clone();
         let change_match = change_match.clone();
         Rc::new(move || {
             executable_row.set_subtitle(&tr("Choose the game executable first."));
@@ -383,9 +385,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             name_row.set_sensitive(false);
             search_button.set_sensitive(false);
             continue_button.set_sensitive(false);
-            match_group.set_visible(false);
+            match_spinner.set_visible(false);
             match_row.set_subtitle(&tr("Search to find a match"));
             change_match.set_visible(false);
+            match_row.set_tooltip_text(None);
             let mut value = state.borrow_mut();
             value.path = None;
             value.name.clear();

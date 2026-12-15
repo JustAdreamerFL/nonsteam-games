@@ -49,13 +49,24 @@ Adw.NavigationPage select_page {
         }
       }
 
+      // Always visible: the match section reserves its height from the
+      // first frame, so showing the spinner and swapping it for the result
+      // never changes the sheet height.
       Adw.PreferencesGroup match_group {
         title: "Steam match";
-        visible: false;
 
         Adw.ActionRow match_row {
           title: "Matching game";
           subtitle: "Search to find a match";
+
+          // The spinner sits in the row that it stands in for, so the row
+          // keeps its height while searching and the sheet does not resize
+          // when the spinner comes and goes.
+          [prefix]
+          Adw.Spinner match_spinner {
+            valign: center;
+            visible: false;
+          }
 
           [suffix]
           Gtk.Button change_match {
@@ -63,21 +74,6 @@ Adw.NavigationPage select_page {
             valign: center;
             visible: false;
           }
-        }
-
-        // Not a preferences row: libadwaita puts a plain child of the group
-        // in the box below the list, so the spinner stands alone under the
-        // heading. A plain child of the page itself is never added to the
-        // page at all (alloc 0x0, no parent, never mapped), which is where
-        // this spinner lived until it was moved in here.
-        Adw.Spinner match_spinner {
-          halign: center;
-          valign: center;
-          width-request: 32;
-          height-request: 32;
-          margin-top: 12;
-          margin-bottom: 12;
-          visible: false;
         }
       }
     };
