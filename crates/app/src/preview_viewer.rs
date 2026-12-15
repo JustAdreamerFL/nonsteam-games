@@ -11,7 +11,7 @@ use adw::prelude::*;
 use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -20,6 +20,8 @@ use crate::i18n::tr;
 use crate::ui_common;
 use crate::zoom_view::ZoomView;
 
+type LoadPageFn = Rc<dyn Fn(usize)>;
+
 #[derive(Clone)]
 struct ViewerPage {
     overlay: gtk::Overlay,
@@ -27,6 +29,8 @@ struct ViewerPage {
     spinner: adw::Spinner,
     url: String,
     loaded: Rc<Cell<bool>>,
+    loading: Rc<Cell<bool>>,
+    attempts: Rc<Cell<u32>>,
 }
 
 fn caption_text(item: &PreviewItem, index: usize, len: usize) -> String {
@@ -132,6 +136,10 @@ pub(crate) fn open_preview_dialog(
         spinner.set_valign(gtk::Align::Center);
         spinner.set_width_request(32);
         spinner.set_height_request(32);
+        // Spinners only run on the visible page (see load_page): a visible
+        // spinner ticks on the frame clock, and a carousel of them behind
+        // the scenes is a constant redraw tax.
+        spinner.set_visible(false);
         let overlay = gtk::Overlay::new();
         overlay.set_hexpand(true);
         overlay.set_vexpand(true);
@@ -144,6 +152,8 @@ pub(crate) fn open_preview_dialog(
             spinner,
             url: item.url.clone(),
             loaded: Rc::new(Cell::new(false)),
+            loading: Rc::new(Cell::new(false)),
+            attempts: Rc::new(Cell::new(0)),
         });
     }
     let pages = Rc::new(pages);
@@ -164,30 +174,78 @@ pub(crate) fn open_preview_dialog(
         })
     };
 
-    let load_page: Rc<dyn Fn(usize)> = {
+    // A page counts as loaded only once its texture actually arrived. A
+    // failed fetch (a throttled or hiccuping CDN response is the usual
+    // cause after flipping quickly) leaves the page unloaded: it retries a
+    // few times while it stays current, and gets a fresh budget the next
+    // time it becomes current, instead of staying blank for the whole
+    // session. The spinner only runs on the current page.
+    let load_page_cell: Rc<RefCell<Option<LoadPageFn>>> = Rc::new(RefCell::new(None));
+    let load_page_weak = Rc::downgrade(&load_page_cell);
+    let load_page: LoadPageFn = {
         let pages = pages.clone();
+        let current = current.clone();
         Rc::new(move |index: usize| {
             let Some(page) = pages.get(index) else {
                 return;
             };
-            if page.loaded.replace(true) {
+            let is_current = current.get() == index;
+            if page.loaded.get() {
+                if is_current {
+                    page.spinner.set_visible(false);
+                }
                 return;
             }
+            if is_current {
+                page.spinner.set_visible(true);
+            }
+            if page.loading.replace(true) {
+                return;
+            }
+            let attempt = page.attempts.get() + 1;
+            page.attempts.set(attempt);
             let zoom_weak = page.zoom.downgrade();
             let spinner_weak = page.spinner.downgrade();
-            let url = page.url.clone();
-            ui_common::load_texture_async(url, move |texture| {
-                if let Some(spinner) = spinner_weak.upgrade() {
-                    spinner.set_visible(false);
-                }
-                if let Some(zoom) = zoom_weak.upgrade()
-                    && let Some(texture) = texture.as_ref()
-                {
-                    zoom.set_texture(Some(texture));
+            let loaded_flag = page.loaded.clone();
+            let loading_flag = page.loading.clone();
+            let current_for_done = current.clone();
+            let holder_weak = load_page_weak.clone();
+            ui_common::load_texture_async(page.url.clone(), move |texture| {
+                loading_flag.set(false);
+                match texture {
+                    Some(texture) => {
+                        loaded_flag.set(true);
+                        if let Some(spinner) = spinner_weak.upgrade() {
+                            spinner.set_visible(false);
+                        }
+                        if let Some(zoom) = zoom_weak.upgrade() {
+                            zoom.set_texture(Some(&texture));
+                        }
+                    }
+                    None => {
+                        let retry = attempt < 3 && current_for_done.get() == index;
+                        if let Some(spinner) = spinner_weak.upgrade() {
+                            spinner.set_visible(retry);
+                        }
+                        if retry {
+                            glib::timeout_add_local_once(Duration::from_millis(600), move || {
+                                if current_for_done.get() != index {
+                                    return;
+                                }
+                                let load_page = holder_weak
+                                    .upgrade()
+                                    .and_then(|holder| holder.borrow().clone());
+                                if let Some(load_page) = load_page {
+                                    load_page(index);
+                                }
+                            });
+                        }
+                    }
                 }
             });
         })
     };
+    *load_page_cell.borrow_mut() = Some(load_page.clone());
 
     // Apply the current page's zoom state to the shared chrome: while
     // zoomed the carousel stops swiping and the reset button slides in.
@@ -284,8 +342,16 @@ pub(crate) fn open_preview_dialog(
             }
             if let Some(old_page) = pages.get(old) {
                 old_page.zoom.reset_now();
+                old_page.spinner.set_visible(false);
             }
             current.set(new_index);
+            if let Some(new_page) = pages.get(new_index)
+                && !new_page.loaded.get()
+            {
+                // A fresh visit gets a fresh retry budget for a page whose
+                // earlier loads failed.
+                new_page.attempts.set(0);
+            }
             update_caption(new_index);
             if let Some(page) = pages.get(new_index) {
                 apply_zoom_ui(new_index, page.zoom.is_transformed());
@@ -550,6 +616,7 @@ pub(crate) fn open_preview_dialog(
     let closed_flag = closed.clone();
     dialog.connect_closed(move |_| closed_flag.set(true));
     let dialog_weak = dialog.downgrade();
+    let last_seen: Rc<Cell<Option<(i32, i32)>>> = Rc::new(Cell::new(None));
     glib::timeout_add_local(Duration::from_millis(120), move || {
         if closed.get() {
             return glib::ControlFlow::Break;
@@ -562,12 +629,23 @@ pub(crate) fn open_preview_dialog(
             .and_then(|child| child.ancestor(gtk::Window::static_type()))
             .and_then(|widget| widget.downcast::<gtk::Window>().ok())
         {
-            let (width, height) = viewer_size(window.width(), window.height());
-            if width > 0 && dialog.content_width() != width {
-                dialog.set_content_width(width);
-            }
-            if height > 0 && dialog.content_height() != height {
-                dialog.set_content_height(height);
+            let size = (window.width(), window.height());
+            if last_seen.get() == Some(size) {
+                // Apply the sheet size only once the host size has
+                // settled. Setting it on every tick during a resize drag
+                // re-measures the whole carousel on each tick and makes
+                // the drag feel laggy; applying once the size stops
+                // changing keeps the drag smooth and still follows the
+                // window.
+                let (width, height) = viewer_size(size.0, size.1);
+                if width > 0 && dialog.content_width() != width {
+                    dialog.set_content_width(width);
+                }
+                if height > 0 && dialog.content_height() != height {
+                    dialog.set_content_height(height);
+                }
+            } else {
+                last_seen.set(Some(size));
             }
         }
         glib::ControlFlow::Continue
