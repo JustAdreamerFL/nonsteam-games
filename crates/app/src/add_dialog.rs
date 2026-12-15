@@ -508,7 +508,7 @@ fn build_review_page(
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
     let artwork_title: adw::WindowTitle = builder.object("artwork_title").expect("artwork title");
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
-    let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
+    let slots_grid: gtk::Box = builder.object("slots_grid").expect("slots grid");
     let install: gtk::Button = builder.object("install_button").expect("install button");
     let add_another: gtk::Switch = builder.object("add_another").expect("add another");
     let add_another_label: gtk::Label = builder

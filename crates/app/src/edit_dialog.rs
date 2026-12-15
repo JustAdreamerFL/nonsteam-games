@@ -304,7 +304,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
-    let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
+    let slots_grid: gtk::Box = builder.object("slots_grid").expect("slots grid");
     let status: gtk::Label = builder.object("status_label").expect("status label");
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 

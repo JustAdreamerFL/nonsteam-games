@@ -27,10 +27,9 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <property name="title">Artwork</property>
                 <property name="description">These images will be used for the game in your Steam library. Click an artwork to change its variant.</property>
                 <child>
-                  <object class="GtkGrid" id="slots_grid">
-                    <property name="column-homogeneous">true</property>
-                    <property name="column-spacing">10</property>
-                    <property name="row-spacing">10</property>
+                  <object class="GtkBox" id="slots_grid">
+                    <property name="orientation">1</property>
+                    <property name="spacing">10</property>
                     <property name="halign">3</property>
                     <property name="margin-top">6</property>
                   </object>

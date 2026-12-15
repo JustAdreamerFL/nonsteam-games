@@ -352,10 +352,10 @@ where
 }
 
 /// Width one slot card column needs: the 174 px well plus button padding,
-/// at the 10 px column spacing the grids use. Three columns is the design
+/// at the 10 px row spacing the slot rows use. Three columns is the design
 /// width at a full-size dialog; narrower sheets (a bottom-sheet breakout
 /// in a small window) get two or one instead of clipping the third column
-/// off the right edge, which is what a fixed three-column grid does when
+/// off the right edge, which is what a fixed three-column layout does when
 /// the sheet is allocated less than its content width.
 const SLOT_COLUMN_WIDTH: i32 = 190;
 
@@ -374,29 +374,46 @@ pub fn initial_slots_columns(dialog: &adw::Dialog) -> i32 {
     // width.
     let sheet = ui_common::staged_sheet_width(dialog.content_width(), host);
     // Page margins, group margins and the preferences clamp together take
-    // roughly 96 px off the sheet width before the grid is measured.
+    // roughly 96 px off the sheet width before the rows are measured.
     slots_columns_for_width((sheet - 96).max(SLOT_COLUMN_WIDTH))
 }
 
-/// Attach cards to the grid at `columns` per row.
-pub fn attach_slot_cards(grid: &gtk::Grid, cards: &[gtk::Button], columns: i32) {
-    for (index, card) in cards.iter().enumerate() {
-        let index = index as i32;
-        grid.attach(card, index % columns, index / columns, 1, 1);
+/// Attach cards to the slots box in centered rows of `columns` cards.
+/// The five slots are always the same set, so the rows are simply full
+/// rows plus a centered short last row: at three columns that is the
+/// 3+2 reverse pyramid (wide on top, the pair centered under the middle
+/// card instead of leaving the hole at the bottom right), at two
+/// columns 2+2+1 with the last card centered. A grid cannot offset a
+/// half column, which is why the rows are boxes now.
+pub fn attach_slot_cards(slots: &gtk::Box, cards: &[gtk::Button], columns: i32) {
+    while let Some(child) = slots.first_child() {
+        slots.remove(&child);
+    }
+    let columns = columns.max(1) as usize;
+    for chunk in cards.chunks(columns) {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row.set_halign(gtk::Align::Center);
+        for card in chunk {
+            card.unparent();
+            row.append(card);
+        }
+        slots.append(&row);
     }
 }
 
-/// Keep the slot grid wrapped to the width it is actually allocated. Card
-/// pictures report their texture size as natural width, so a wrapping
-/// container would put one card per row at every width; instead the grid
-/// keeps its fixed columns and this watch re-attaches the same cards at a
-/// new column count whenever the allocated width crosses a threshold.
+/// Keep the slot rows wrapped to the width the sheet is actually
+/// allocated. The cards report their texture size as natural width
+/// through their pictures, so a wrapping container would put one card
+/// per row at every width; instead the rows keep a fixed column count
+/// and this watch re-chunks the same cards at a new count whenever the
+/// allocated width crosses a threshold. The last row stays centered at
+/// every count, so narrowing the window keeps the reverse pyramid.
 /// GTK4 has no allocation signal, so the width is polled at the same
 /// 120 ms cadence as the window size watcher and stops with the dialog.
 /// Re-attaching triggers a resize, but at the new column count the next
 /// poll computes the same count and does nothing, so it cannot loop.
 pub fn wire_slots_reflow(
-    grid: &gtk::Grid,
+    slots: &gtk::Box,
     dialog: &adw::Dialog,
     cards: Rc<RefCell<Vec<gtk::Button>>>,
     columns: Rc<Cell<i32>>,
@@ -404,19 +421,19 @@ pub fn wire_slots_reflow(
     let closed = Rc::new(Cell::new(false));
     let closed_flag = closed.clone();
     dialog.connect_closed(move |_| closed_flag.set(true));
-    let grid_weak = grid.downgrade();
+    let slots_weak = slots.downgrade();
     let dialog_weak = dialog.downgrade();
     gtk::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
         if closed.get() {
             return gtk::glib::ControlFlow::Break;
         }
-        let Some(grid) = grid_weak.upgrade() else {
+        let Some(slots) = slots_weak.upgrade() else {
             return gtk::glib::ControlFlow::Break;
         };
-        // The grid reports its own natural width when it overflows, so the
-        // width that decides the column count is the sheet's allocated
-        // width: the grid wraps to what is left of it after the page and
-        // group margins, the same estimate the initial count uses.
+        // The slots box reports its own natural width when it overflows,
+        // so the width that decides the column count is the sheet's
+        // allocated width: the rows wrap to what is left of it after the
+        // page and group margins, the same estimate the initial count uses.
         let sheet_width = dialog_weak
             .upgrade()
             .and_then(|dialog| dialog.child())
@@ -426,10 +443,7 @@ pub fn wire_slots_reflow(
             let wanted = slots_columns_for_width((sheet_width - 96).max(SLOT_COLUMN_WIDTH));
             if wanted != columns.get() {
                 columns.set(wanted);
-                while let Some(child) = grid.first_child() {
-                    grid.remove(&child);
-                }
-                attach_slot_cards(&grid, &cards.borrow(), wanted);
+                attach_slot_cards(&slots, &cards.borrow(), wanted);
             }
         }
         gtk::glib::ControlFlow::Continue

@@ -18,10 +18,9 @@ Adw.NavigationPage artwork_page {
         title: "Artwork";
         description: "These images will be used for the game in your Steam library. Click an artwork to change its variant.";
 
-        Gtk.Grid slots_grid {
-          column-homogeneous: true;
-          column-spacing: 10;
-          row-spacing: 10;
+        Gtk.Box slots_grid {
+          orientation: vertical;
+          spacing: 10;
           halign: center;
           margin-top: 6;
         }

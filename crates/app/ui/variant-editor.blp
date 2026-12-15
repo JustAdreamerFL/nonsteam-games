@@ -21,10 +21,9 @@ Adw.Dialog variant_dialog {
         }
 
         Adw.PreferencesGroup {
-          Gtk.Grid slots_grid {
-            column-homogeneous: true;
-            column-spacing: 10;
-            row-spacing: 10;
+          Gtk.Box slots_grid {
+            orientation: vertical;
+            spacing: 10;
             halign: center;
             margin-top: 6;
           }
