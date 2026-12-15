@@ -199,6 +199,11 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
 type NeededEntry = (glib::WeakRef<adw::Dialog>, i32, i32, i32);
 type CorrectionEntry = (String, i32, i32, i32, i32);
 type HostResizeListener = Rc<dyn Fn(i32, i32)>;
+type PendingHostResize = (
+    glib::WeakRef<adw::Dialog>,
+    Rc<Cell<(i32, i32)>>,
+    Rc<Cell<bool>>,
+);
 
 thread_local! {
     /// Height animations still running, keyed by dialog. Keeping them lets a
@@ -298,6 +303,12 @@ thread_local! {
     /// same resize report instead of each polling on its own 120 ms timer.
     static HOST_RESIZE_LISTENERS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, HostResizeListener)>> =
         const { RefCell::new(Vec::new()) };
+    /// Latest host size queued for the next frame, per dialog. Resize
+    /// listeners must not mutate widgets from inside the surface layout
+    /// report itself: reparenting rows there re-enters layout and can spin
+    /// the frame loop. The tick callback runs them just before the next
+    /// frame is drawn instead.
+    static HOST_RESIZE_PENDING: RefCell<Vec<PendingHostResize>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Dialog height transitions use libadwaita's own idiom: a 200 ms timed
@@ -605,6 +616,48 @@ fn notify_dialog_host_resize_values(dialog: &adw::Dialog, width: i32, height: i3
     for callback in callbacks {
         callback(width, height);
     }
+}
+
+/// Queue host resize listeners for the next frame. The surface layout
+/// report is inside GTK's layout pass, so mutating the widget hierarchy
+/// there (re-chunking slot rows, changing flow margins) can re-enter
+/// measure/allocate and spin. A one-shot tick callback runs before the
+/// frame is drawn, which is still the same frame the user sees, without
+/// the reentrancy.
+fn queue_dialog_host_resize(dialog: &adw::Dialog, width: i32, height: i32) {
+    let (size, queued) = HOST_RESIZE_PENDING.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _, _)| watched.upgrade().is_some());
+        if let Some(entry) = entries
+            .iter()
+            .find(|(watched, _, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            entry.1.set((width, height));
+            (entry.1.clone(), entry.2.clone())
+        } else {
+            let size = Rc::new(Cell::new((width, height)));
+            let queued = Rc::new(Cell::new(false));
+            entries.push((dialog.downgrade(), size.clone(), queued.clone()));
+            (size, queued)
+        }
+    });
+    if queued.replace(true) {
+        return;
+    }
+    let Some(child) = dialog.child() else {
+        queued.set(false);
+        notify_dialog_host_resize_values(dialog, width, height);
+        return;
+    };
+    let target = dialog.downgrade();
+    child.add_tick_callback(move |_, _| {
+        queued.set(false);
+        if let Some(dialog) = target.upgrade() {
+            let (width, height) = size.get();
+            notify_dialog_host_resize_values(&dialog, width, height);
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 /// Keep the dialog's content width in the stage the host width calls
@@ -1434,7 +1487,7 @@ fn start_window_size_poll(dialog: &adw::Dialog) {
             let size = (window.width(), window.height());
             if last_size.is_some_and(|last| last != size) {
                 schedule_dialog_resize_refit(&dialog);
-                notify_dialog_host_resize_values(&dialog, size.0, size.1);
+                queue_dialog_host_resize(&dialog, size.0, size.1);
             }
             last_size = Some(size);
         }
@@ -1465,11 +1518,11 @@ fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
     let handler = surface.connect_layout(move |_, width, height| {
         if let Some(dialog) = target.upgrade() {
             schedule_dialog_resize_refit(&dialog);
-            // Run the layout listeners in this same report instead of
-            // waiting for the idle refit: the slot rows, picker margins and
-            // preview header must reflow on the frame the window size
-            // changed, not one or more frames behind it.
-            notify_dialog_host_resize_values(&dialog, width, height);
+            // Queue the layout listeners for the next frame tick instead of
+            // running them inside this layout report: re-chunking rows or
+            // changing flow margins during layout re-enters measure and can
+            // spin the frame loop until the dialog stops reacting.
+            queue_dialog_host_resize(&dialog, width, height);
         }
     });
     handler_ids.borrow_mut().push(handler);
