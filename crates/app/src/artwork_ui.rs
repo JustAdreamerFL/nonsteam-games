@@ -507,7 +507,7 @@ pub fn open_picker_dialog(
     catalog: &ArtworkCatalog,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
-) {
+) -> adw::Dialog {
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
     let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
@@ -519,15 +519,36 @@ pub fn open_picker_dialog(
     dialog.set_title(&slot_label(spec.key));
     picker_title.set_title(&slot_label(spec.key));
     let items = picker_items(key, catalog);
+    // The picker closes together with the preview once a variant is used, so
+    // the flow returns straight to the artwork cards.
+    let on_use_with_close: Rc<dyn Fn(String)> = {
+        let dialog = dialog.clone();
+        let on_pick = on_pick.clone();
+        Rc::new(move |url| {
+            on_pick(url);
+            dialog.close();
+        })
+    };
+    let tiles: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
     if items.is_empty() {
         empty.set_title(&tr("No variants available"));
         empty.set_visible(true);
         scroller.set_visible(false);
     } else {
+        #[cfg(debug_assertions)]
+        crate::flow_keys::trace(&format!(
+            "picker open key={key} items={} current={}",
+            items.len(),
+            current.is_some()
+        ));
+        flow.set_focusable(false);
         for (index, item) in items.iter().enumerate() {
             let button = picker_tile(item, current == Some(item.url.as_str()), key);
+            tiles
+                .borrow_mut()
+                .push(button.clone().upcast::<gtk::Button>());
             let items_for_click = items.clone();
-            let on_pick = on_pick.clone();
+            let on_pick = on_use_with_close.clone();
             let parent = parent.clone();
             let key = key.to_string();
             button.connect_clicked(move |_| {
@@ -542,17 +563,21 @@ pub fn open_picker_dialog(
             flow.append(&button);
             // Expand the flow box cell to the row width: with a single tile
             // in the row (the common picker case) that centers the tile
-            // instead of leaving it stuck to the left edge.
+            // instead of leaving it stuck to the left edge. The cell itself
+            // stays out of the focus chain so only the tile button draws the
+            // focus ring.
             if let Some(flow_child) = flow.child_at_index(index as i32) {
+                flow_child.set_focusable(false);
                 flow_child.set_hexpand(true);
             }
         }
+        crate::flow_keys::install_grid_arrow_keys(&flow, tiles.clone());
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
             let parent = parent.clone();
             let key = key.to_string();
             let items = items.clone();
-            let on_pick = on_pick.clone();
+            let on_pick = on_use_with_close.clone();
             gtk::glib::timeout_add_seconds_local_once(1, move || {
                 open_preview_dialog(&parent, &key, items, 0, on_pick);
             });
@@ -570,12 +595,27 @@ pub fn open_picker_dialog(
         flow.set_margin_start(margin);
         flow.set_margin_end(margin);
     }
+    if let Some(root) = dialog.child() {
+        crate::flow_keys::install_enter_activates_button(&root);
+    }
     crate::present_dialog("artwork-picker", &dialog, parent);
     // Fit like every other dialog: the natural measure is taken at the
     // design width, so at a narrow bottom-sheet allocation the flow box
     // wraps to fewer tiles per row than measured and the sheet would keep
     // the wrong height (varying by slot, since tile sizes differ per slot).
     ui_common::fit_dialog_to_content_later(&dialog);
+    // Start on the current choice (or the first tile) so arrows and Enter
+    // work as soon as the picker opens.
+    if !items.is_empty() {
+        let focus_index = items
+            .iter()
+            .position(|item| current == Some(item.url.as_str()))
+            .unwrap_or(0);
+        let focus_tile = tiles.borrow().get(focus_index).cloned();
+        if let Some(tile) = focus_tile {
+            crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
+        }
+    }
 
     // Center the tile rows horizontally: a flow box packs from the left, so
     // a single tile in a wide sheet sits at the edge with the rest of the
@@ -611,6 +651,7 @@ pub fn open_picker_dialog(
         }
         glib::ControlFlow::Continue
     });
+    dialog
 }
 
 #[derive(Clone)]
@@ -887,9 +928,23 @@ fn open_preview_dialog(
     // system keeps any late correction from animating underneath it. The
     // second fit call after presenting arms the resize watcher on the
     // mapped dialog.
+    if let Some(root) = dialog.child() {
+        let use_for_return = use_button.clone();
+        crate::flow_keys::install_return_action(
+            &root,
+            Rc::new(move || {
+                if use_for_return.is_sensitive() {
+                    use_for_return.emit_clicked();
+                }
+            }),
+        );
+    }
     ui_common::fit_dialog_to_content_later(&dialog);
     crate::present_dialog("artwork-preview", &dialog, parent);
     ui_common::fit_dialog_to_content_later(&dialog);
+    // The variant is confirmed with Enter, so focus starts on its button.
+    let use_for_focus = use_button.clone();
+    crate::flow_keys::focus_when_ready(use_for_focus.upcast(), "preview use");
 
     // The header carries previous/next, both zooms and the reset ratio
     // next to the title. Below a sheet width where they no longer fit

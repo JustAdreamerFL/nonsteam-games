@@ -319,6 +319,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         slot_cards.clone(),
         slot_columns.clone(),
     );
+    crate::flow_keys::install_grid_arrow_keys(&slots_grid, slot_cards.clone());
 
     dialog.set_title(&tr("Artwork"));
     variant_title.set_title(&tr("Artwork"));
@@ -413,7 +414,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                                         status.set_label(&tr("Artwork is ready"));
                                     })
                                 };
-                                artwork_ui::open_picker_dialog(
+                                let _ = artwork_ui::open_picker_dialog(
                                     &parent,
                                     &key,
                                     &catalog,
@@ -437,7 +438,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     let catalog_value = catalog_value.clone();
                     gtk::glib::timeout_add_seconds_local_once(1, move || {
                         let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
-                        artwork_ui::open_picker_dialog(
+                        let _ = artwork_ui::open_picker_dialog(
                             &parent,
                             "portrait",
                             &catalog_value,
@@ -522,6 +523,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
 
+    if let Some(root) = dialog.child() {
+        crate::flow_keys::install_enter_activates_button(&root);
+    }
     crate::present_dialog("variants", &dialog, &refs.window);
     // Fit at the fitted height from the first frame: without this the sheet
     // opens at libadwaita's own measure and only comes down to the fitted

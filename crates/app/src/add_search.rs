@@ -41,6 +41,7 @@ pub fn build_search_page(
 
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
     let generation = Rc::new(Cell::new(0u64));
+    crate::flow_keys::install_vertical_arrow_keys(&results_group, rows.clone());
 
     let run_search: Rc<dyn Fn()> = {
         let query_row = query_row.clone();
@@ -72,6 +73,7 @@ pub fn build_search_page(
             let on_pick = on_pick.clone();
             let dialog = dialog.clone();
             let results_spinner = results_spinner.clone();
+            let query_row_for_result = query_row.clone();
             ui_common::run_async(
                 move || artwork::search_store(&query, 40),
                 move |result| {
@@ -96,6 +98,15 @@ pub fn build_search_page(
                                 results_group.add(&row);
                                 rows.borrow_mut().push(row);
                             }
+                            // Enter in the search field has done its job; hand
+                            // focus to the first result so arrows and Enter
+                            // move on to the matching game, unless the user
+                            // already moved focus somewhere else.
+                            if crate::flow_keys::focus_is_within(&query_row_for_result)
+                                && let Some(first) = rows.borrow().first().cloned()
+                            {
+                                crate::flow_keys::focus_when_ready(first.upcast(), "search result");
+                            }
                         }
                         Err(error) => {
                             results_group.set_description(Some(&glib::markup_escape_text(
@@ -112,6 +123,12 @@ pub fn build_search_page(
     query_row.connect_apply({
         let run_search = run_search.clone();
         move |_| run_search()
+    });
+    // The apply signal does not fire on Enter in this libadwaita build (the
+    // same bug the name row had), so Return is caught on the row itself.
+    crate::flow_keys::install_return_action(&query_row, {
+        let run_search = run_search.clone();
+        Rc::new(move || run_search())
     });
 
     if initial_query.trim().is_empty() {
@@ -159,7 +176,14 @@ fn result_row(
             }
         });
     }
-    let item = item.clone();
-    row.connect_activated(move |_| on_pick(item.clone()));
+    let item_for_activate = item.clone();
+    let on_pick_for_row = on_pick.clone();
+    row.connect_activated(move |_| on_pick_for_row(item_for_activate.clone()));
+    let item_for_return = item.clone();
+    let on_pick_for_return = on_pick.clone();
+    crate::flow_keys::install_return_action(
+        &row,
+        Rc::new(move || on_pick_for_return(item_for_return.clone())),
+    );
     row
 }

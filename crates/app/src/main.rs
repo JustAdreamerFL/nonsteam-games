@@ -16,6 +16,7 @@ mod add_dialog;
 mod add_search;
 mod artwork_ui;
 mod edit_dialog;
+mod flow_keys;
 mod grid_keys;
 mod help_dialog;
 mod i18n;
