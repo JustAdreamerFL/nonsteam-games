@@ -65,6 +65,17 @@ Adw.NavigationPage select_page {
           }
         }
       }
+
+      Gtk.Box match_spinner_box {
+        orientation: vertical;
+        visible: false;
+        margin-top: 12;
+        margin-bottom: 6;
+
+        Adw.Spinner match_spinner {
+          halign: center;
+        }
+      }
     };
 
     [bottom]

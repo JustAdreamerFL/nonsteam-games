@@ -53,6 +53,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
     let match_group: adw::PreferencesGroup = builder.object("match_group").expect("match group");
     let match_row: adw::ActionRow = builder.object("match_row").expect("match row");
+    let match_spinner_box: gtk::Box = builder
+        .object("match_spinner_box")
+        .expect("match spinner box");
     let change_match: gtk::Button = builder.object("change_match").expect("change match");
     let search_button: gtk::Button = builder.object("search_button").expect("search button");
     let continue_button: gtk::Button = builder.object("continue_button").expect("continue button");
@@ -132,16 +135,16 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let state = state.clone();
         let match_group = match_group.clone();
         let match_row = match_row.clone();
+        let match_spinner_box = match_spinner_box.clone();
         let change_match = change_match.clone();
         let name_row = name_row.clone();
-        // A spinner on the match row is the whole loading state: the subtitle
-        // and the group description stay empty until the result lands, so
-        // nothing on screen changes text (and re-measures) between the group
-        // appearing and the match arriving. Everything that belongs to the
-        // searching state is set synchronously before the fit below, so the
-        // group and the spinner appear in the same frame.
-        let search_spinner = ui_common::loading_spinner();
-        let spinner_shown = Rc::new(Cell::new(false));
+        // The loading state is a spinner standing alone under the group,
+        // with no list item around it: the match row hides while searching
+        // and the group description stays empty until the result lands, so
+        // nothing on screen changes text (and re-measures) between the
+        // group appearing and the match arriving. Everything that belongs
+        // to the searching state is set synchronously before the fit
+        // below, so the group and the spinner appear in the same frame.
         #[cfg(debug_assertions)]
         let navigation = navigation.clone();
         let dialog = dialog.clone();
@@ -152,18 +155,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             match_row.set_subtitle("");
             match_group.set_description(None);
             if term.is_empty() {
-                if spinner_shown.get() {
-                    match_row.remove(&search_spinner);
-                    spinner_shown.set(false);
-                }
+                match_spinner_box.set_visible(false);
+                match_row.set_visible(true);
                 match_group.set_description(Some(&tr("Enter a game name first.")));
                 ui_common::fit_dialog_to_content_later(&dialog);
                 return;
             }
-            if !spinner_shown.get() {
-                match_row.add_prefix(&search_spinner);
-                spinner_shown.set(true);
-            }
+            match_row.set_visible(false);
+            match_spinner_box.set_visible(true);
             {
                 let mut value = state.borrow_mut();
                 value.results.clear();
@@ -176,18 +175,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let match_group = match_group.clone();
             let match_row = match_row.clone();
             let change_match = change_match.clone();
-            let search_spinner = search_spinner.clone();
-            let spinner_shown = spinner_shown.clone();
+            let match_spinner_box = match_spinner_box.clone();
             #[cfg(debug_assertions)]
             let navigation = navigation.clone();
             let dialog_for_done = dialog.clone();
             ui_common::run_async(
                 move || artwork::steam_search(&term, 8, true),
                 move |result| {
-                    if spinner_shown.get() {
-                        match_row.remove(&search_spinner);
-                        spinner_shown.set(false);
-                    }
+                    match_spinner_box.set_visible(false);
+                    match_row.set_visible(true);
                     match result {
                         Ok(results) if results.is_empty() => {
                             state.borrow_mut().results.clear();
