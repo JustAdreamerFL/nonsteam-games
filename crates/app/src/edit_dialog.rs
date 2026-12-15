@@ -20,8 +20,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let edit_preview: gtk::Picture = builder.object("edit_preview").expect("edit preview");
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
-    let name_label: gtk::Label = builder.object("name_label").expect("name label");
-    let name_entry: gtk::Entry = builder.object("name_entry").expect("name entry");
+    let name_entry: adw::EntryRow = builder.object("name_entry").expect("name entry");
     let save: gtk::Button = builder.object("save_button").expect("save button");
     let artwork_row: adw::ActionRow = builder.object("artwork_row").expect("artwork row");
     let artwork_button: gtk::Button = builder.object("artwork_button").expect("artwork button");
@@ -52,10 +51,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         preview_group.set_visible(false);
     }
     details_group.set_title(&tr("Game details"));
-    name_label.set_label(&tr("Game name"));
-    name_entry.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
-        name_label.upcast_ref()
-    ])]);
+    name_entry.set_title(&tr("Game name"));
     name_entry.set_text(&game.name);
     save.set_label(&tr("Save changes"));
     artwork_group.set_title(&tr("Artwork"));
