@@ -1123,13 +1123,6 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         edit_dialog::open_edit_dialog(&refs_for_click, &game_for_click);
     });
 
-    let long_press = gtk::GestureLongPress::new();
-    let game_for_press = game.clone();
-    let refs_for_press = refs.clone();
-    long_press.connect_pressed(move |_, _, _| {
-        refresh_artwork(&refs_for_press, &game_for_press, None);
-    });
-    card.add_controller(long_press);
     card.upcast()
 }
 
