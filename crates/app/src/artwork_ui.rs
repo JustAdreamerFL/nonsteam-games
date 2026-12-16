@@ -922,8 +922,27 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     // its exact width and height with a size request.
     button.set_size_request(tile_width, tile_height);
     // A toggle in its checked state is how Adwaita marks the current choice,
-    // so the tile needs no style class of its own.
+    // so the tile needs no style class of its own. The checked mark belongs
+    // only to that confirmed choice: a click or Enter on a tile opens the
+    // preview, which is a browse, and Escape confirms nothing. GtkToggleButton
+    // flips its own state on activation, so any flip that is not the initial
+    // confirmed value is reverted; otherwise a cancelled browse would leave a
+    // checked tile behind and every further click would stack another one.
     button.set_active(selected);
+    {
+        let reverting = Rc::new(Cell::new(false));
+        let reverting_for_toggled = reverting.clone();
+        button.connect_toggled(move |button| {
+            if reverting_for_toggled.get() {
+                return;
+            }
+            if button.is_active() != selected {
+                reverting_for_toggled.set(true);
+                button.set_active(selected);
+                reverting_for_toggled.set(false);
+            }
+        });
+    }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     content.set_margin_top(8);
