@@ -588,13 +588,10 @@ pub fn open_picker_dialog(
     let flow: gtk::FlowBox = builder.object("picker_flow").expect("picker flow");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
-    let apply_button: gtk::Button = builder.object("apply_button").expect("apply button");
 
     dialog.set_title(&slot_label(spec.key));
     picker_title.set_title(&slot_label(spec.key));
     let items = picker_items(key, catalog);
-    apply_button.set_label(&tr("Apply"));
-    apply_button.set_visible(!items.is_empty());
     // The picker closes together with the preview once a variant is used, so
     // the flow returns straight to the artwork cards.
     let on_use_with_close: Rc<dyn Fn(String)> = {
@@ -689,7 +686,27 @@ pub fn open_picker_dialog(
                     });
                 }
             });
-            flow.append(&button);
+            // Each card carries its own Apply button in its bottom-right
+            // corner, overlaying the tile button so a click there confirms
+            // this variant directly instead of opening the preview.
+            let apply_button = gtk::Button::with_label(&tr("Apply"));
+            apply_button.add_css_class("suggested-action");
+            apply_button.set_halign(gtk::Align::End);
+            apply_button.set_valign(gtk::Align::End);
+            apply_button.set_margin_bottom(6);
+            apply_button.set_margin_end(6);
+            {
+                let on_use_for_apply = on_use_with_close.clone();
+                let url = item.url.clone();
+                apply_button.connect_clicked(move |_| {
+                    on_use_for_apply(url.clone());
+                });
+            }
+            let card_overlay = gtk::Overlay::new();
+            card_overlay.set_hexpand(true);
+            card_overlay.set_child(Some(&button));
+            card_overlay.add_overlay(&apply_button);
+            flow.append(&card_overlay);
             // Expand the flow box cell to the row width: with a single tile
             // in the row (the common picker case) that centers the tile
             // instead of leaving it stuck to the left edge. The cell itself
@@ -701,26 +718,6 @@ pub fn open_picker_dialog(
             }
         }
         crate::flow_keys::install_grid_arrow_keys(&flow, tiles.clone());
-        // Apply confirms whichever tile currently has focus (or the tile
-        // the preview last landed on) without opening it first. Escape and
-        // Back in the preview never reach this handler, so browsing alone
-        // still confirms nothing.
-        apply_button.connect_clicked({
-            let tiles = tiles.clone();
-            let focused_index = focused_index.clone();
-            let items = items.clone();
-            let on_use_with_close = on_use_with_close.clone();
-            move |_| {
-                let index = tiles
-                    .borrow()
-                    .iter()
-                    .position(|tile| tile.has_focus())
-                    .unwrap_or_else(|| focused_index.get());
-                if let Some(item) = items.get(index) {
-                    on_use_with_close(item.url.clone());
-                }
-            }
-        });
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
             let parent = parent.clone();
