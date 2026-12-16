@@ -79,6 +79,10 @@ msgstr ""
 msgid "Any program running as you can control Steam while the debug port is on. Steam must restart after this change.\n\nAre you sure?"
 msgstr ""
 
+#: crates/app/src/artwork_ui.rs:596
+msgid "Apply"
+msgstr ""
+
 #: crates/app/src/add_dialog.rs:416 crates/app/src/add_dialog.rs:626 crates/app/src/add_dialog.rs:627 crates/app/src/edit_dialog.rs:72 crates/app/src/edit_dialog.rs:324 crates/app/src/edit_dialog.rs:325 crates/app/src/help_dialog.rs:30 crates/app/src/main.rs:930
 msgid "Artwork"
 msgstr ""
@@ -87,7 +91,7 @@ msgstr ""
 msgid "Artwork Variants"
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:501
+#: crates/app/src/edit_dialog.rs:511
 msgid "Artwork applied live."
 msgstr ""
 
@@ -95,15 +99,15 @@ msgstr ""
 msgid "Artwork is applied the next time Steam starts. Turn this on to see changes immediately."
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:377
+#: crates/app/src/edit_dialog.rs:387
 msgid "Artwork is ready"
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:498 crates/app/src/edit_dialog.rs:502
+#: crates/app/src/edit_dialog.rs:508 crates/app/src/edit_dialog.rs:512
 msgid "Artwork is ready. Restart Steam to see it."
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:503
+#: crates/app/src/edit_dialog.rs:513
 msgid "Artwork saved. Live apply failed; restart Steam to see it."
 msgstr ""
 
@@ -127,7 +131,7 @@ msgstr ""
 msgid "Change"
 msgstr ""
 
-#: crates/app/src/artwork_ui.rs:317
+#: crates/app/src/artwork_ui.rs:323
 msgid "Change artwork"
 msgstr ""
 
@@ -171,7 +175,7 @@ msgstr ""
 msgid "Click a card to open its edit sheet. Name changes are saved with the Save changes button in the header. Artwork picked in the variant editor is written straight away and has no Save button. Reset to official Steam artwork asks first because it replaces every slot, including artwork picked by hand. Remove from Steam deletes the shortcut and its artwork files."
 msgstr ""
 
-#: crates/app/src/main.rs:957 crates/app/src/preview_viewer.rs:104
+#: crates/app/src/main.rs:957 crates/app/src/preview_viewer.rs:89
 msgid "Close dialog"
 msgstr ""
 
@@ -191,15 +195,15 @@ msgstr ""
 msgid "Continue"
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:316
+#: crates/app/src/preview_viewer.rs:375
 msgid "Copied!"
 msgstr ""
 
-#: crates/app/src/main.rs:956 crates/app/src/preview_viewer.rs:108
+#: crates/app/src/main.rs:956 crates/app/src/preview_viewer.rs:93
 msgid "Copy image"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:809 crates/app/src/edit_dialog.rs:411
+#: crates/app/src/add_dialog.rs:809 crates/app/src/edit_dialog.rs:421
 msgid "Could not load the artwork: {error}"
 msgstr ""
 
@@ -415,7 +419,7 @@ msgstr ""
 msgid "Material"
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:107
+#: crates/app/src/preview_viewer.rs:92
 msgid "Next variant"
 msgstr ""
 
@@ -423,11 +427,11 @@ msgstr ""
 msgid "No Steam match"
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:475
+#: crates/app/src/edit_dialog.rs:485
 msgid "No Steam user config found"
 msgstr ""
 
-#: crates/app/src/artwork_ui.rs:351
+#: crates/app/src/artwork_ui.rs:357
 msgid "No artwork"
 msgstr ""
 
@@ -443,7 +447,7 @@ msgstr ""
 msgid "No results. Try a different name."
 msgstr ""
 
-#: crates/app/src/artwork_ui.rs:568
+#: crates/app/src/artwork_ui.rs:613
 msgid "No variants available"
 msgstr ""
 
@@ -523,7 +527,7 @@ msgstr ""
 msgid "Previous / next variant"
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:106
+#: crates/app/src/preview_viewer.rs:91
 msgid "Previous variant"
 msgstr ""
 
@@ -571,7 +575,7 @@ msgstr ""
 msgid "Reset to official Steam artwork"
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:109
+#: crates/app/src/preview_viewer.rs:94
 msgid "Reset zoom"
 msgstr ""
 
@@ -663,7 +667,7 @@ msgstr ""
 msgid "Steam app ID"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:880 crates/app/src/edit_dialog.rs:473 crates/app/src/library.rs:153 crates/app/src/preferences_dialog.rs:167 crates/app/src/preferences_dialog.rs:219
+#: crates/app/src/add_dialog.rs:880 crates/app/src/edit_dialog.rs:483 crates/app/src/library.rs:153 crates/app/src/preferences_dialog.rs:167 crates/app/src/preferences_dialog.rs:219
 msgid "Steam installation not found"
 msgstr ""
 
@@ -691,7 +695,7 @@ msgstr ""
 msgid "Steam must be restarted after enabling or disabling this option."
 msgstr ""
 
-#: crates/app/src/artwork_ui.rs:58 crates/app/src/artwork_ui.rs:715
+#: crates/app/src/artwork_ui.rs:58 crates/app/src/artwork_ui.rs:830
 msgid "Steam official"
 msgstr ""
 
@@ -791,7 +795,7 @@ msgstr ""
 msgid "Use the + button to add a game to your Steam library."
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:105
+#: crates/app/src/preview_viewer.rs:90
 msgid "Use this variant"
 msgstr ""
 
@@ -827,7 +831,7 @@ msgstr ""
 msgid "You can also drop a game .exe here. It works the same as Choose…"
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:111
+#: crates/app/src/preview_viewer.rs:96
 msgid "Zoom in"
 msgstr ""
 
@@ -835,7 +839,7 @@ msgstr ""
 msgid "Zoom in / out / reset"
 msgstr ""
 
-#: crates/app/src/preview_viewer.rs:110
+#: crates/app/src/preview_viewer.rs:95
 msgid "Zoom out"
 msgstr ""
 
