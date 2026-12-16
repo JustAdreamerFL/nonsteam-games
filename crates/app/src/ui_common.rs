@@ -103,6 +103,13 @@ where
     });
 }
 
+/// The cached texture for `url`, if one was downloaded before. Lets a
+/// caller swap in an already-loaded image synchronously instead of showing
+/// a spinner while the same bytes load again.
+pub fn cached_texture(url: &str) -> Option<gdk::Texture> {
+    TEXTURE_CACHE.with(|cache| cache.borrow_mut().get(url).cloned())
+}
+
 pub fn load_texture_async<F>(url: String, done: F)
 where
     F: FnOnce(Option<gdk::Texture>) + 'static,

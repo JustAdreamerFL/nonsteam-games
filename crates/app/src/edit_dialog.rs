@@ -496,14 +496,14 @@ fn open_variant_editor(
                     // Live-preview browsed variants on this slot's card in
                     // the background artwork dialog; a cancelled preview
                     // restores the confirmed artwork through this callback.
-                    let on_preview_change: Rc<dyn Fn(Option<String>)> = {
+                    let on_preview_change: artwork_ui::PreviewChangeFn = {
                         let handles = handles.clone();
                         let catalog = catalog.clone();
                         let choices = choices.clone();
                         Rc::new(move |preview_url| {
                             if let Some(card) = handles.borrow().get(index).cloned() {
                                 match &preview_url {
-                                    Some(url) => card.show_url(url),
+                                    Some((thumb, full)) => card.show_preview(thumb, full),
                                     None => card.show(catalog.borrow().as_ref(), &choices.borrow()),
                                 }
                             }

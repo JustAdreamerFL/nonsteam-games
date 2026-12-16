@@ -317,6 +317,46 @@ impl SlotCard {
             Some((self.load_generation.clone(), generation)),
         );
     }
+
+    /// Live-preview a variant whose thumbnail the picker has already
+    /// loaded: show that cached thumbnail instantly (no spinner over a
+    /// blank well), then swap in the full-size texture when it arrives.
+    /// If the full texture is already cached it lands synchronously.
+    pub fn show_preview(&self, thumb_url: &str, full_url: &str) {
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
+        self.empty_label.set_visible(false);
+        self.picture.set_visible(true);
+        if let Some(texture) = ui_common::cached_texture(full_url) {
+            self.picture.set_paintable(Some(&texture));
+            self.spinner_slot.set_visible(false);
+            return;
+        }
+        let mut placeholder = false;
+        if let Some(texture) = ui_common::cached_texture(thumb_url) {
+            self.picture.set_paintable(Some(&texture));
+            placeholder = true;
+        }
+        self.spinner_slot.set_visible(!placeholder);
+        let counter = self.load_generation.clone();
+        let picture = self.picture.clone();
+        let spinner = self.spinner_slot.clone();
+        let empty_label = self.empty_label.clone();
+        ui_common::load_texture_async(full_url.to_string(), move |texture| {
+            if counter.get() != generation {
+                return;
+            }
+            spinner.set_visible(false);
+            match texture {
+                Some(texture) => picture.set_paintable(Some(&texture)),
+                None if !placeholder => {
+                    picture.set_visible(false);
+                    empty_label.set_visible(true);
+                }
+                None => {}
+            }
+        });
+    }
 }
 
 pub fn slot_card<F>(key: &str, on_click: F) -> SlotCard
@@ -589,7 +629,7 @@ pub fn open_picker_dialog(
     catalog: &ArtworkCatalog,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
-    on_preview_change: Rc<dyn Fn(Option<String>)>,
+    on_preview_change: PreviewChangeFn,
 ) -> adw::Dialog {
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
@@ -677,7 +717,11 @@ pub fn open_picker_dialog(
                             // Live-apply the viewed variant on the background
                             // slot card, without confirming it: closing the
                             // preview unused restores the confirmed artwork.
-                            on_preview_change(items.get(viewed).map(|item| item.url.clone()));
+                            on_preview_change(
+                                items
+                                    .get(viewed)
+                                    .map(|item| (item.thumb.clone(), item.url.clone())),
+                            );
                         })
                     };
                     let preview = open_preview_dialog(
@@ -728,8 +772,13 @@ pub fn open_picker_dialog(
             apply_button.set_margin_end(6);
             {
                 let on_use_for_apply = on_use_with_close.clone();
+                let on_preview_change = on_preview_change.clone();
+                let thumb_url = item.thumb.clone();
                 let url = item.url.clone();
                 apply_button.connect_clicked(move |_| {
+                    // Show this card's already-loaded thumbnail on the
+                    // background slot at once, then confirm the choice.
+                    on_preview_change(Some((thumb_url.clone(), url.clone())));
                     on_use_for_apply(url.clone());
                 });
             }
@@ -770,7 +819,11 @@ pub fn open_picker_dialog(
                     let items = items.clone();
                     let on_preview_change = on_preview_change.clone();
                     Rc::new(move |viewed| {
-                        on_preview_change(items.get(viewed).map(|item| item.url.clone()));
+                        on_preview_change(
+                            items
+                                .get(viewed)
+                                .map(|item| (item.thumb.clone(), item.url.clone())),
+                        );
                     })
                 };
                 let preview =
@@ -862,6 +915,11 @@ pub(crate) struct PreviewItem {
     pub(crate) title: String,
     pub(crate) dimensions: String,
 }
+
+/// Live-preview report from the picker to the background slot card:
+/// `Some((thumb, full))` to show that variant now, `None` to restore the
+/// confirmed artwork after a cancelled preview.
+pub(crate) type PreviewChangeFn = Rc<dyn Fn(Option<(String, String)>)>;
 
 fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
     // Some sources (the official logo) carry no pixel dimensions at all.

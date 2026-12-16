@@ -761,7 +761,7 @@ fn build_review_page(
                                 // slot's card in the background artwork page;
                                 // a cancelled preview restores the confirmed
                                 // artwork through this same callback.
-                                let on_preview_change: Rc<dyn Fn(Option<String>)> = {
+                                let on_preview_change: artwork_ui::PreviewChangeFn = {
                                     let handles = handles.clone();
                                     let catalog = catalog.clone();
                                     let choices = choices.clone();
@@ -770,7 +770,9 @@ fn build_review_page(
                                             handles.borrow().get(slot_index).cloned()
                                         {
                                             match &preview_url {
-                                                Some(url) => card.show_url(url),
+                                                Some((thumb, full)) => {
+                                                    card.show_preview(thumb, full)
+                                                }
                                                 None => card.show(
                                                     catalog.borrow().as_ref(),
                                                     &choices.borrow(),
