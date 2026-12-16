@@ -9,6 +9,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <object class="AdwDialog" id="preview_dialog">
     <property name="title">Artwork</property>
     <property name="content-width">1100</property>
+    <property name="content-height">720</property>
     <child>
       <object class="AdwToastOverlay" id="preview_toast">
         <property name="child">

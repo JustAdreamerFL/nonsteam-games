@@ -47,27 +47,6 @@ fn caption_text(item: &PreviewItem, index: usize, len: usize) -> String {
     }
 }
 
-fn host_window(parent: &adw::Dialog) -> Option<gtk::Window> {
-    parent
-        .child()
-        .and_then(|child| child.ancestor(gtk::Window::static_type()))
-        .and_then(|widget| widget.downcast::<gtk::Window>().ok())
-}
-
-/// Size the viewer like a full-window page inside the Adw.Dialog sheet: the
-/// sheet keeps its stock breathing room around the edges, the viewer fills
-/// the rest. Matches the staged width the rest of the app uses so a narrow
-/// window still gets a bottom sheet with the same margins.
-fn viewer_size(host_width: i32, host_height: i32) -> (i32, i32) {
-    let width = if host_width <= 360 {
-        host_width
-    } else {
-        (host_width - 60).max(360)
-    };
-    let height = (host_height - 96).max(280);
-    (width.max(360), height)
-}
-
 pub(crate) fn open_preview_dialog(
     parent: &adw::Dialog,
     key: &str,
@@ -114,16 +93,6 @@ pub(crate) fn open_preview_dialog(
     reset_button.set_tooltip_text(Some(&tr("Reset zoom")));
     zoom_out_button.set_tooltip_text(Some(&tr("Zoom out")));
     zoom_in_button.set_tooltip_text(Some(&tr("Zoom in")));
-
-    // Fill the parent window like Bazaar's screenshot page fills its
-    // window, leaving only the sheet margins libadwaita keeps around a
-    // floating dialog.
-    let (host_width, host_height) = host_window(parent)
-        .map(|window| (window.width(), window.height()))
-        .unwrap_or((1000, 760));
-    let (viewer_width, viewer_height) = viewer_size(host_width, host_height);
-    dialog.set_content_width(viewer_width);
-    dialog.set_content_height(viewer_height);
 
     let items = Rc::new(items);
     let len = items.len();
@@ -609,45 +578,4 @@ pub(crate) fn open_preview_dialog(
     crate::present_dialog("artwork-preview", &dialog, parent);
     let use_for_focus = use_button.clone();
     crate::flow_keys::focus_when_ready(use_for_focus.upcast(), "preview use");
-
-    // Follow the host window size for as long as the viewer is open, so a
-    // resize or maximise fills the window just like Bazaar's page would.
-    let closed = Rc::new(Cell::new(false));
-    let closed_flag = closed.clone();
-    dialog.connect_closed(move |_| closed_flag.set(true));
-    let dialog_weak = dialog.downgrade();
-    let last_seen: Rc<Cell<Option<(i32, i32)>>> = Rc::new(Cell::new(None));
-    glib::timeout_add_local(Duration::from_millis(120), move || {
-        if closed.get() {
-            return glib::ControlFlow::Break;
-        }
-        let Some(dialog) = dialog_weak.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        if let Some(window) = dialog
-            .child()
-            .and_then(|child| child.ancestor(gtk::Window::static_type()))
-            .and_then(|widget| widget.downcast::<gtk::Window>().ok())
-        {
-            let size = (window.width(), window.height());
-            if last_seen.get() == Some(size) {
-                // Apply the sheet size only once the host size has
-                // settled. Setting it on every tick during a resize drag
-                // re-measures the whole carousel on each tick and makes
-                // the drag feel laggy; applying once the size stops
-                // changing keeps the drag smooth and still follows the
-                // window.
-                let (width, height) = viewer_size(size.0, size.1);
-                if width > 0 && dialog.content_width() != width {
-                    dialog.set_content_width(width);
-                }
-                if height > 0 && dialog.content_height() != height {
-                    dialog.set_content_height(height);
-                }
-            } else {
-                last_seen.set(Some(size));
-            }
-        }
-        glib::ControlFlow::Continue
-    });
 }
