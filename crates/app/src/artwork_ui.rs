@@ -264,6 +264,7 @@ pub struct SlotCard {
     picture: gtk::Picture,
     spinner_slot: adw::Spinner,
     empty_label: gtk::Label,
+    load_generation: Rc<Cell<u64>>,
 }
 
 impl SlotCard {
@@ -275,6 +276,10 @@ impl SlotCard {
     /// "No artwork" label when the slot has none, or the loading spinner while
     /// the catalog is still missing.
     pub fn show(&self, catalog: Option<&ArtworkCatalog>, choices: &BTreeMap<String, String>) {
+        // Bump the generation so a slower earlier fetch cannot overwrite
+        // this newer state when it finishes last.
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
         match catalog {
             Some(catalog) => match selected_url(catalog, choices, &self.key) {
                 Some(url) => {
@@ -285,6 +290,7 @@ impl SlotCard {
                         Some(&self.spinner_slot),
                         Some(&self.empty_label),
                         &url,
+                        Some((self.load_generation.clone(), generation)),
                     );
                 }
                 None => {
@@ -376,6 +382,7 @@ where
         picture,
         spinner_slot,
         empty_label,
+        load_generation: Rc::new(Cell::new(0)),
     };
     // Start on the loading state; the caller swaps in the artwork once the
     // catalog or a picked variant is available.
@@ -489,6 +496,7 @@ fn load_picture(
     spinner: Option<&adw::Spinner>,
     empty_label: Option<&gtk::Label>,
     url: &str,
+    generation: Option<(Rc<Cell<u64>>, u64)>,
 ) {
     if url.starts_with("http") {
         // Spin in the well until the bytes are decoded, then swap in the image,
@@ -500,6 +508,13 @@ fn load_picture(
         let spinner = spinner.cloned();
         let empty_label = empty_label.cloned();
         ui_common::load_texture_async(url.to_string(), move |texture| {
+            if let Some((counter, generation)) = &generation
+                && counter.get() != *generation
+            {
+                // A newer picture was requested after this fetch started;
+                // leave the well to that load.
+                return;
+            }
             ui_common::set_picture_from_texture(&picture, texture.as_ref());
             if let Some(spinner) = spinner {
                 spinner.set_visible(false);
@@ -880,6 +895,6 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     content.append(&dims);
 
     button.set_child(Some(&content));
-    load_picture(&picture, None, None, &item.thumb);
+    load_picture(&picture, None, None, &item.thumb, None);
     button
 }

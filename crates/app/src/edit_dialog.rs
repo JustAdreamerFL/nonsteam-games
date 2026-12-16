@@ -345,9 +345,10 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // contents, never the height or the visible structure. The cards are
     // never rebuilt; their buttons stay the same widgets for the dialog's
     // lifetime, so focus and the sheet's Escape shortcut are never disturbed.
-    let card_handles: Vec<artwork_ui::SlotCard> = {
+    let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
+    {
         let mut built = Vec::new();
-        for spec in artwork_ui::slot_specs().iter() {
+        for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
             let key = spec.key.to_string();
             let catalog_for_card = catalog.clone();
             let choices_for_card = choices.clone();
@@ -361,6 +362,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 let parent = parent_for_card;
                 let apply = apply_for_card;
                 let status = status_for_card;
+                let handles = card_handles.clone();
                 move || {
                     let Some(catalog_value) = catalog.borrow().clone() else {
                         return;
@@ -368,11 +370,19 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     let current = choices.borrow().get(&key).cloned();
                     let on_pick: Rc<dyn Fn(String)> = {
                         let choices = choices.clone();
+                        let catalog = catalog.clone();
+                        let handles = handles.clone();
                         let key = key.clone();
                         let apply = apply.clone();
                         let status = status.clone();
                         Rc::new(move |url| {
                             choices.borrow_mut().insert(key.clone(), url);
+                            // Swap this slot's picture to the picked variant
+                            // right away, so returning to the artwork dialog
+                            // shows the choice instead of the original art.
+                            if let Some(card) = handles.borrow().get(index).cloned() {
+                                card.show(catalog.borrow().as_ref(), &choices.borrow());
+                            }
                             apply.set_sensitive(true);
                             status.set_label(&tr("Artwork is ready"));
                         })
@@ -391,7 +401,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let buttons: Vec<gtk::Button> = built.iter().map(|card| card.button()).collect();
         *slot_cards.borrow_mut() = buttons.clone();
         artwork_ui::attach_slot_cards(&slots_grid, &buttons, slot_columns.get());
-        built
+        *card_handles.borrow_mut() = built;
     };
     let load: Rc<dyn Fn()> = Rc::new(move || {
         let game = game_for_load.clone();
@@ -418,7 +428,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     }
                 };
                 *catalog_slot.borrow_mut() = Some(catalog_value.clone());
-                for card in &handles {
+                for card in handles.borrow().iter() {
                     card.show(Some(&catalog_value), &choices.borrow());
                 }
                 if !failed {
