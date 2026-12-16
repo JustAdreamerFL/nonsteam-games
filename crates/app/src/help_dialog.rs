@@ -81,13 +81,6 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
             "When no real image is available for a slot, the app draws a flat cover with the initials of the game name. The placeholder is marked on disk, so a later refresh, a Steam match or a reset replaces it with a real download. A cover that stays a flat colour usually means no Steam match is linked to the game.",
         ),
     );
-    help_row(
-        &artwork_group,
-        &tr("Press and hold a card"),
-        &tr(
-            "Press and hold a card instead of clicking it to re-download the official Steam artwork for that game. This is the same reset as the button in the edit sheet, but it asks nothing first and it overwrites artwork picked by hand. Use the edit sheet when you chose variants yourself, because there the reset asks before it replaces them.",
-        ),
-    );
 
     help_row(
         &steam_group,

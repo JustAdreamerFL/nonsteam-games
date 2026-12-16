@@ -252,12 +252,114 @@ impl SlotWell {
     }
 }
 
-pub fn slot_card<F>(
-    catalog: Option<&ArtworkCatalog>,
-    choices: &BTreeMap<String, String>,
-    key: &str,
-    on_click: F,
-) -> gtk::Button
+/// A slot card that stays put. The catalog arriving or a variant being picked
+/// loads the new picture into this existing card instead of rebuilding the
+/// grid: a rebuild removes the widget the user may be focused on, which drops
+/// keyboard focus out of the bottom sheet (and with it the sheet's Escape
+/// shortcut).
+#[derive(Clone)]
+pub struct SlotCard {
+    button: gtk::Button,
+    key: String,
+    picture: gtk::Picture,
+    spinner_slot: adw::Spinner,
+    empty_label: gtk::Label,
+    load_generation: Rc<Cell<u64>>,
+}
+
+impl SlotCard {
+    pub fn button(&self) -> gtk::Button {
+        self.button.clone()
+    }
+
+    /// Show this slot's artwork from the catalog and the current choices, the
+    /// "No artwork" label when the slot has none, or the loading spinner while
+    /// the catalog is still missing.
+    pub fn show(&self, catalog: Option<&ArtworkCatalog>, choices: &BTreeMap<String, String>) {
+        // Bump the generation so a slower earlier fetch cannot overwrite
+        // this newer state when it finishes last.
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
+        match catalog {
+            Some(catalog) => match selected_url(catalog, choices, &self.key) {
+                Some(url) => self.show_url(&url),
+                None => {
+                    // Nothing to show and nothing loading: say so instead of
+                    // leaving a bare grey well that reads as "still loading".
+                    self.spinner_slot.set_visible(false);
+                    self.picture.set_visible(false);
+                    self.empty_label.set_visible(true);
+                }
+            },
+            None => {
+                self.picture.set_visible(false);
+                self.empty_label.set_visible(false);
+                self.spinner_slot.set_visible(true);
+            }
+        }
+    }
+
+    /// Show one specific artwork URL in this slot's well, regardless of the
+    /// confirmed choice. Used for the live preview while browsing variants
+    /// in the preview viewer: the background card follows along immediately,
+    /// and showing the confirmed artwork again (through `show`) is what a
+    /// cancelled preview restores it to.
+    pub fn show_url(&self, url: &str) {
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
+        self.empty_label.set_visible(false);
+        self.picture.set_visible(true);
+        load_picture(
+            &self.picture,
+            Some(&self.spinner_slot),
+            Some(&self.empty_label),
+            url,
+            Some((self.load_generation.clone(), generation)),
+        );
+    }
+
+    /// Live-preview a variant whose thumbnail the picker has already
+    /// loaded: show that cached thumbnail instantly (no spinner over a
+    /// blank well), then swap in the full-size texture when it arrives.
+    /// If the full texture is already cached it lands synchronously.
+    pub fn show_preview(&self, thumb_url: &str, full_url: &str) {
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
+        self.empty_label.set_visible(false);
+        self.picture.set_visible(true);
+        if let Some(texture) = ui_common::cached_texture(full_url) {
+            self.picture.set_paintable(Some(&texture));
+            self.spinner_slot.set_visible(false);
+            return;
+        }
+        let mut placeholder = false;
+        if let Some(texture) = ui_common::cached_texture(thumb_url) {
+            self.picture.set_paintable(Some(&texture));
+            placeholder = true;
+        }
+        self.spinner_slot.set_visible(!placeholder);
+        let counter = self.load_generation.clone();
+        let picture = self.picture.clone();
+        let spinner = self.spinner_slot.clone();
+        let empty_label = self.empty_label.clone();
+        ui_common::load_texture_async(full_url.to_string(), move |texture| {
+            if counter.get() != generation {
+                return;
+            }
+            spinner.set_visible(false);
+            match texture {
+                Some(texture) => picture.set_paintable(Some(&texture)),
+                None if !placeholder => {
+                    picture.set_visible(false);
+                    empty_label.set_visible(true);
+                }
+                None => {}
+            }
+        });
+    }
+}
+
+pub fn slot_card<F>(key: &str, on_click: F) -> SlotCard
 where
     F: Fn() + 'static,
 {
@@ -315,6 +417,10 @@ where
     label.set_xalign(0.0);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label.set_single_line_mode(true);
+    // Cap the label's natural measure so the card's natural width is its
+    // designed width; the WrapBox allocates each card at its natural size,
+    // so a long slot name would otherwise widen the whole card.
+    label.set_max_width_chars(1);
     label.set_size_request(-1, 34);
     label.set_valign(gtk::Align::Start);
     label.add_css_class("caption");
@@ -323,39 +429,27 @@ where
 
     button.set_child(Some(&content));
 
-    match catalog {
-        Some(catalog) => {
-            match selected_url(catalog, choices, key) {
-                Some(url) => load_picture(&picture, Some(&spinner_slot), Some(&empty_label), &url),
-                None => {
-                    // Nothing to show and nothing loading: say so instead of
-                    // leaving a bare grey well that reads as "still loading".
-                    spinner_slot.set_visible(false);
-                    picture.set_visible(false);
-                    empty_label.set_visible(true);
-                }
-            }
-        }
-        // Before the catalog lands the slot keeps its final size and spins in
-        // the well, so the artwork page does not collapse into an empty strip
-        // and then jump when the cards appear.
-        None => {
-            picture.set_visible(false);
-            empty_label.set_visible(false);
-            spinner_slot.set_visible(true);
-            button.set_sensitive(false);
-        }
-    }
+    let card = SlotCard {
+        button: button.clone(),
+        key: key.to_string(),
+        picture,
+        spinner_slot,
+        empty_label,
+        load_generation: Rc::new(Cell::new(0)),
+    };
+    // Start on the loading state; the caller swaps in the artwork once the
+    // catalog or a picked variant is available.
+    card.show(None, &BTreeMap::new());
 
     button.connect_clicked(move |_| on_click());
-    button
+    card
 }
 
 /// Width one slot card column needs: the 174 px well plus button padding,
-/// at the 10 px column spacing the grids use. Three columns is the design
+/// at the 10 px row spacing the slot rows use. Three columns is the design
 /// width at a full-size dialog; narrower sheets (a bottom-sheet breakout
 /// in a small window) get two or one instead of clipping the third column
-/// off the right edge, which is what a fixed three-column grid does when
+/// off the right edge, which is what a fixed three-column layout does when
 /// the sheet is allocated less than its content width.
 const SLOT_COLUMN_WIDTH: i32 = 190;
 
@@ -368,72 +462,87 @@ pub fn slots_columns_for_width(available_width: i32) -> i32 {
 /// has to be right at the common widths; the size-allocate reflow below
 /// corrects it on the first frame that disagrees.
 pub fn initial_slots_columns(dialog: &adw::Dialog) -> i32 {
-    let host = ui_common::dialog_host_width(dialog);
     // A sheet wider than its window breaks out to a bottom sheet spanning
     // the window minus its stage margins; otherwise it keeps its content
     // width.
-    let sheet = ui_common::staged_sheet_width(dialog.content_width(), host);
+    let sheet = ui_common::dialog_sheet_width(dialog);
     // Page margins, group margins and the preferences clamp together take
-    // roughly 96 px off the sheet width before the grid is measured.
+    // roughly 96 px off the sheet width before the rows are measured.
     slots_columns_for_width((sheet - 96).max(SLOT_COLUMN_WIDTH))
 }
 
-/// Attach cards to the grid at `columns` per row.
-pub fn attach_slot_cards(grid: &gtk::Grid, cards: &[gtk::Button], columns: i32) {
-    for (index, card) in cards.iter().enumerate() {
-        let index = index as i32;
-        grid.attach(card, index % columns, index / columns, 1, 1);
+/// Attach cards to the slots box in centered rows of `columns` cards.
+/// The five slots are always the same set, so the rows are simply full
+/// rows plus a centered short last row: at three columns that is the
+/// 3+2 reverse pyramid (wide on top, the pair centered under the middle
+/// card instead of leaving the hole at the bottom right), at two
+/// columns 2+2+1 with the last card centered. A grid cannot offset a
+/// half column, which is why the rows are boxes now.
+pub fn attach_slot_cards(slots: &gtk::Box, cards: &[gtk::Button], columns: i32) {
+    while let Some(child) = slots.first_child() {
+        slots.remove(&child);
+    }
+    let columns = columns.max(1) as usize;
+    for chunk in cards.chunks(columns) {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row.set_halign(gtk::Align::Center);
+        for card in chunk {
+            card.unparent();
+            row.append(card);
+        }
+        slots.append(&row);
     }
 }
 
-/// Keep the slot grid wrapped to the width it is actually allocated. Card
-/// pictures report their texture size as natural width, so a wrapping
-/// container would put one card per row at every width; instead the grid
-/// keeps its fixed columns and this watch re-attaches the same cards at a
-/// new column count whenever the allocated width crosses a threshold.
+/// Keep the slot rows wrapped to the width the sheet is actually
+/// allocated. The cards report their texture size as natural width
+/// through their pictures, so a wrapping container would put one card
+/// per row at every width; instead the rows keep a fixed column count
+/// and this watch re-chunks the same cards at a new count whenever the
+/// allocated width crosses a threshold. The last row stays centered at
+/// every count, so narrowing the window keeps the reverse pyramid.
 /// GTK4 has no allocation signal, so the width is polled at the same
 /// 120 ms cadence as the window size watcher and stops with the dialog.
 /// Re-attaching triggers a resize, but at the new column count the next
 /// poll computes the same count and does nothing, so it cannot loop.
 pub fn wire_slots_reflow(
-    grid: &gtk::Grid,
+    slots: &gtk::Box,
     dialog: &adw::Dialog,
     cards: Rc<RefCell<Vec<gtk::Button>>>,
     columns: Rc<Cell<i32>>,
 ) {
-    let closed = Rc::new(Cell::new(false));
-    let closed_flag = closed.clone();
-    dialog.connect_closed(move |_| closed_flag.set(true));
-    let grid_weak = grid.downgrade();
+    let slots_weak = slots.downgrade();
     let dialog_weak = dialog.downgrade();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
-        if closed.get() {
-            return gtk::glib::ControlFlow::Break;
-        }
-        let Some(grid) = grid_weak.upgrade() else {
-            return gtk::glib::ControlFlow::Break;
+    let update = Rc::new(move |host_width: Option<i32>| {
+        let Some(slots) = slots_weak.upgrade() else {
+            return;
         };
-        // The grid reports its own natural width when it overflows, so the
-        // width that decides the column count is the sheet's allocated
-        // width: the grid wraps to what is left of it after the page and
-        // group margins, the same estimate the initial count uses.
-        let sheet_width = dialog_weak
-            .upgrade()
-            .and_then(|dialog| dialog.child())
-            .map(|child| child.width())
-            .unwrap_or(0);
-        if sheet_width > 0 {
-            let wanted = slots_columns_for_width((sheet_width - 96).max(SLOT_COLUMN_WIDTH));
-            if wanted != columns.get() {
-                columns.set(wanted);
-                while let Some(child) = grid.first_child() {
-                    grid.remove(&child);
-                }
-                attach_slot_cards(&grid, &cards.borrow(), wanted);
-            }
+        let Some(dialog) = dialog_weak.upgrade() else {
+            return;
+        };
+        // Use the staged design width from the host window rather than the
+        // live allocation: the sheet reports the allocated width in
+        // content-width once the rows are wider than the request, and
+        // reading that back would make the wrap lag one timer tick behind
+        // the resize it is meant to follow.
+        let sheet_width = match host_width {
+            Some(width) => ui_common::dialog_sheet_width_for_host(&dialog, width),
+            None => ui_common::dialog_sheet_width(&dialog),
+        };
+        if sheet_width <= 0 {
+            return;
         }
-        gtk::glib::ControlFlow::Continue
+        let wanted = slots_columns_for_width((sheet_width - 96).max(SLOT_COLUMN_WIDTH));
+        if wanted != columns.get() {
+            columns.set(wanted);
+            attach_slot_cards(&slots, &cards.borrow(), wanted);
+        }
     });
+    let update_for_resize = update.clone();
+    ui_common::on_dialog_host_resize(dialog, move |width, _| update_for_resize(Some(width)));
+    let update_for_map = update.clone();
+    dialog.connect_map(move |_| update_for_map(None));
+    update(None);
 }
 
 fn load_picture(
@@ -441,6 +550,7 @@ fn load_picture(
     spinner: Option<&adw::Spinner>,
     empty_label: Option<&gtk::Label>,
     url: &str,
+    generation: Option<(Rc<Cell<u64>>, u64)>,
 ) {
     if url.starts_with("http") {
         // Spin in the well until the bytes are decoded, then swap in the image,
@@ -452,6 +562,13 @@ fn load_picture(
         let spinner = spinner.cloned();
         let empty_label = empty_label.cloned();
         ui_common::load_texture_async(url.to_string(), move |texture| {
+            if let Some((counter, generation)) = &generation
+                && counter.get() != *generation
+            {
+                // A newer picture was requested after this fetch started;
+                // leave the well to that load.
+                return;
+            }
             ui_common::set_picture_from_texture(&picture, texture.as_ref());
             if let Some(spinner) = spinner {
                 spinner.set_visible(false);
@@ -474,17 +591,36 @@ fn load_picture(
     }
 }
 
-/// Start/end margin that centers this slot's tile rows in a sheet of the
-/// given width: the flow box's own 18 px template margins plus half the
-/// width left over after the widest row. The column spacing between tiles
-/// is 12 px.
-fn picker_center_margin(sheet_width: i32, tile_width: i32, tile_count: i32) -> i32 {
-    let available = (sheet_width - 36).max(0);
-    let per_line = ((available + 12) / (tile_width + 12)).clamp(1, 4);
-    let in_row = per_line.min(tile_count).max(1);
-    let content_width = in_row * tile_width + (in_row - 1) * 12;
-    let extra = ((available - content_width) / 2).max(0);
-    18 + extra
+/// Scroll the picker so the tile at `index` is centred in its scroller.
+/// Bounds are taken relative to the scroller itself, so the current scroll
+/// value plus the child's offset from the scroller's top edge gives the
+/// content coordinate to aim at. Returns quietly while the picker is still
+/// hidden behind the preview (no allocation to measure yet); the caller
+/// retries shortly after the preview closes.
+fn scroll_tile_to_index(
+    tiles: &Rc<RefCell<Vec<gtk::Button>>>,
+    scroller: &gtk::ScrolledWindow,
+    index: usize,
+) {
+    let Some(tile) = tiles.borrow().get(index).cloned() else {
+        return;
+    };
+    let Some(bounds) = tile.compute_bounds(scroller) else {
+        return;
+    };
+    scroll_tile_bounds_into_view(scroller, bounds);
+}
+
+fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::graphene::Rect) {
+    let adjustment = scroller.vadjustment();
+    let viewport_height = f64::from(scroller.height());
+    if viewport_height <= 0.0 {
+        return;
+    }
+    let target = adjustment.value() + f64::from(bounds.y()) + f64::from(bounds.height()) / 2.0
+        - viewport_height / 2.0;
+    let max = (adjustment.upper() - adjustment.page_size()).max(0.0);
+    adjustment.set_value(target.clamp(0.0, max));
 }
 
 pub fn open_picker_dialog(
@@ -493,119 +629,233 @@ pub fn open_picker_dialog(
     catalog: &ArtworkCatalog,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
-) {
+    on_preview_change: PreviewChangeFn,
+) -> adw::Dialog {
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
     let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
     let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
-    let flow: gtk::FlowBox = builder.object("picker_flow").expect("picker flow");
+    let wrap: adw::WrapBox = builder.object("picker_wrap").expect("picker wrap");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
 
     dialog.set_title(&slot_label(spec.key));
     picker_title.set_title(&slot_label(spec.key));
     let items = picker_items(key, catalog);
+    // The picker closes together with the preview once a variant is used, so
+    // the flow returns straight to the artwork cards.
+    let on_use_with_close: Rc<dyn Fn(String)> = {
+        let dialog = dialog.clone();
+        let on_pick = on_pick.clone();
+        Rc::new(move |url| {
+            on_pick(url);
+            dialog.close();
+        })
+    };
+    let tiles: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
+    // The tile the picker currently points at: the confirmed choice at open,
+    // then wherever arrow keys or the preview browsing moved focus.
+    let focused_index = Rc::new(Cell::new(0usize));
     if items.is_empty() {
         empty.set_title(&tr("No variants available"));
         empty.set_visible(true);
         scroller.set_visible(false);
     } else {
+        #[cfg(debug_assertions)]
+        crate::flow_keys::trace(&format!(
+            "picker open key={key} items={} current={}",
+            items.len(),
+            current.is_some()
+        ));
         for (index, item) in items.iter().enumerate() {
             let button = picker_tile(item, current == Some(item.url.as_str()), key);
+            tiles
+                .borrow_mut()
+                .push(button.clone().upcast::<gtk::Button>());
             let items_for_click = items.clone();
-            let on_pick = on_pick.clone();
+            let on_pick = on_use_with_close.clone();
             let parent = parent.clone();
             let key = key.to_string();
-            button.connect_clicked(move |_| {
-                open_preview_dialog(
-                    &parent,
-                    &key,
-                    items_for_click.clone(),
-                    index,
-                    on_pick.clone(),
-                );
-            });
-            flow.append(&button);
-            // Expand the flow box cell to the row width: with a single tile
-            // in the row (the common picker case) that centers the tile
-            // instead of leaving it stuck to the left edge.
-            if let Some(flow_child) = flow.child_at_index(index as i32) {
-                flow_child.set_hexpand(true);
+            let focus_controller = gtk::EventControllerFocus::new();
+            {
+                let focused_index = focused_index.clone();
+                focus_controller.connect_enter(move |_| focused_index.set(index));
             }
+            button.add_controller(focus_controller);
+            button.connect_clicked({
+                let tiles = tiles.clone();
+                let scroller = scroller.clone();
+                let focused_index = focused_index.clone();
+                let on_preview_change = on_preview_change.clone();
+                move |_| {
+                    // The preview reports every variant it lands on, so the
+                    // picker behind it follows along with focus and scroll.
+                    // Browsing only moves that focus: the confirmed choice
+                    // keeps its active mark until the user actually presses
+                    // Enter or the Use button in the preview. Escape and
+                    // Back therefore leave the slot's artwork unchanged.
+                    let used = Rc::new(Cell::new(false));
+                    let on_use_tracked: Rc<dyn Fn(String)> = {
+                        let used = used.clone();
+                        let on_pick = on_pick.clone();
+                        Rc::new(move |url| {
+                            used.set(true);
+                            on_pick(url);
+                        })
+                    };
+                    let on_view_change: Rc<dyn Fn(usize)> = {
+                        let tiles = tiles.clone();
+                        let scroller = scroller.clone();
+                        let focused_index = focused_index.clone();
+                        let on_preview_change = on_preview_change.clone();
+                        let items = items_for_click.clone();
+                        Rc::new(move |viewed| {
+                            focused_index.set(viewed);
+                            scroll_tile_to_index(&tiles, &scroller, viewed);
+                            // Live-apply the viewed variant on the background
+                            // slot card, without confirming it: closing the
+                            // preview unused restores the confirmed artwork.
+                            on_preview_change(
+                                items
+                                    .get(viewed)
+                                    .map(|item| (item.thumb.clone(), item.url.clone())),
+                            );
+                        })
+                    };
+                    let preview = open_preview_dialog(
+                        &parent,
+                        &key,
+                        items_for_click.clone(),
+                        index,
+                        on_use_tracked,
+                        on_view_change,
+                    );
+                    let tiles = tiles.clone();
+                    let scroller = scroller.clone();
+                    let focused_for_closed = focused_index.clone();
+                    let used_for_closed = used.clone();
+                    let on_preview_change_for_closed = on_preview_change.clone();
+                    preview.connect_closed(move |_| {
+                        if !used_for_closed.get() {
+                            on_preview_change_for_closed(None);
+                        }
+                        let viewed = focused_for_closed.get();
+                        if let Some(tile) = tiles.borrow().get(viewed).cloned() {
+                            crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
+                        }
+                        let tiles_for_scroll = tiles.clone();
+                        let scroller_for_scroll = scroller.clone();
+                        glib::timeout_add_local_once(
+                            std::time::Duration::from_millis(50),
+                            move || {
+                                scroll_tile_to_index(
+                                    &tiles_for_scroll,
+                                    &scroller_for_scroll,
+                                    viewed,
+                                );
+                            },
+                        );
+                    });
+                }
+            });
+            // Each card carries its own Apply button in its bottom-right
+            // corner, overlaying the tile button so a click there confirms
+            // this variant directly instead of opening the preview.
+            let apply_button = gtk::Button::with_label(&tr("Apply"));
+            apply_button.add_css_class("suggested-action");
+            apply_button.set_halign(gtk::Align::End);
+            apply_button.set_valign(gtk::Align::End);
+            apply_button.set_margin_bottom(6);
+            apply_button.set_margin_end(6);
+            {
+                let on_use_for_apply = on_use_with_close.clone();
+                let on_preview_change = on_preview_change.clone();
+                let thumb_url = item.thumb.clone();
+                let url = item.url.clone();
+                apply_button.connect_clicked(move |_| {
+                    // Show this card's already-loaded thumbnail on the
+                    // background slot at once, then confirm the choice.
+                    on_preview_change(Some((thumb_url.clone(), url.clone())));
+                    on_use_for_apply(url.clone());
+                });
+            }
+            let card_overlay = gtk::Overlay::new();
+            card_overlay.set_child(Some(&button));
+            card_overlay.add_overlay(&apply_button);
+            wrap.append(&card_overlay);
         }
+        wrap.set_focusable(false);
+        crate::flow_keys::install_grid_arrow_keys(&wrap, tiles.clone());
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
             let parent = parent.clone();
             let key = key.to_string();
             let items = items.clone();
-            let on_pick = on_pick.clone();
+            let on_pick = on_use_with_close.clone();
+            let on_preview_change = on_preview_change.clone();
             gtk::glib::timeout_add_seconds_local_once(1, move || {
-                open_preview_dialog(&parent, &key, items, 0, on_pick);
+                let used = Rc::new(Cell::new(false));
+                let on_use_tracked: Rc<dyn Fn(String)> = {
+                    let used = used.clone();
+                    let on_pick = on_pick.clone();
+                    Rc::new(move |url| {
+                        used.set(true);
+                        on_pick(url);
+                    })
+                };
+                let on_view_change: Rc<dyn Fn(usize)> = {
+                    let items = items.clone();
+                    let on_preview_change = on_preview_change.clone();
+                    Rc::new(move |viewed| {
+                        on_preview_change(
+                            items
+                                .get(viewed)
+                                .map(|item| (item.thumb.clone(), item.url.clone())),
+                        );
+                    })
+                };
+                let preview =
+                    open_preview_dialog(&parent, &key, items, 0, on_use_tracked, on_view_change);
+                preview.connect_closed(move |_| {
+                    if !used.get() {
+                        on_preview_change(None);
+                    }
+                });
             });
         }
     }
-    // Center the tiles from the first frame: the poll below only corrects
-    // this estimate on window resizes, so derive the same margins upfront
-    // from the host window the parent sheet lives in instead of letting
-    // the tiles sit at the left edge until the first poll tick.
-    if !items.is_empty() {
-        let (tile_width, _, _, _) = picker_tile_size(key);
-        let host_width = ui_common::dialog_host_width(parent);
-        let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
-        let margin = picker_center_margin(sheet_width, tile_width, items.len() as i32);
-        flow.set_margin_start(margin);
-        flow.set_margin_end(margin);
+    if let Some(root) = dialog.child() {
+        crate::flow_keys::install_enter_activates_button(&root);
     }
     crate::present_dialog("artwork-picker", &dialog, parent);
-    // Fit like every other dialog: the natural measure is taken at the
-    // design width, so at a narrow bottom-sheet allocation the flow box
-    // wraps to fewer tiles per row than measured and the sheet would keep
-    // the wrong height (varying by slot, since tile sizes differ per slot).
-    ui_common::fit_dialog_to_content_later(&dialog);
-
-    // Center the tile rows horizontally: a flow box packs from the left, so
-    // a single tile in a wide sheet sits at the edge with the rest of the
-    // row empty. Poll the allocated sheet width and split the leftover
-    // space into the flow box margins, the same width poll the slot grid
-    // reflow uses, recomputed from the tile size of this slot.
-    let (tile_width, _, _, _) = picker_tile_size(key);
-    let tile_count = items.len() as i32;
-    let flow_for_poll = flow.clone();
-    let picker_closed = Rc::new(Cell::new(false));
-    let picker_closed_flag = picker_closed.clone();
-    dialog.connect_closed(move |_| picker_closed_flag.set(true));
-    let picker_dialog_weak = dialog.downgrade();
-    glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
-        if picker_closed.get() {
-            return glib::ControlFlow::Break;
+    // Start on the current choice (or the first tile) so arrows and Enter
+    // work as soon as the picker opens.
+    if !items.is_empty() {
+        let focus_index = items
+            .iter()
+            .position(|item| current == Some(item.url.as_str()))
+            .unwrap_or(0);
+        focused_index.set(focus_index);
+        let focus_tile = tiles.borrow().get(focus_index).cloned();
+        if let Some(tile) = focus_tile {
+            crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
         }
-        let Some(dialog) = picker_dialog_weak.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        // Estimate the width the sheet is actually allocated from the host
-        // window, not from the child's current allocation: once margins
-        // push the flow box wider than the window, the allocation itself
-        // stays wide and a poll based on it would never shrink back.
-        let host_width = ui_common::dialog_host_width(&dialog);
-        let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
-        if sheet_width > 0 && tile_count > 0 && !ui_common::dialog_presenting(&dialog) {
-            let margin = picker_center_margin(sheet_width, tile_width, tile_count);
-            if flow_for_poll.margin_start() != margin {
-                flow_for_poll.set_margin_start(margin);
-                flow_for_poll.set_margin_end(margin);
-            }
-        }
-        glib::ControlFlow::Continue
-    });
+    }
+    dialog
 }
 
 #[derive(Clone)]
-struct PreviewItem {
-    url: String,
-    thumb: String,
-    title: String,
-    dimensions: String,
+pub(crate) struct PreviewItem {
+    pub(crate) url: String,
+    pub(crate) thumb: String,
+    pub(crate) title: String,
+    pub(crate) dimensions: String,
 }
+
+/// Live-preview report from the picker to the background slot card:
+/// `Some((thumb, full))` to show that variant now, `None` to restore the
+/// confirmed artwork after a cancelled preview.
+pub(crate) type PreviewChangeFn = Rc<dyn Fn(Option<(String, String)>)>;
 
 fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
     // Some sources (the official logo) carry no pixel dimensions at all.
@@ -642,266 +892,22 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
     items
 }
 
-/// Parse a catalog dimension label ("920×430") back into pixels, for the
-/// items that carry one. Unknown sizes stay unknown.
-fn parse_dimensions(text: &str) -> Option<(i32, i32)> {
-    let (width, height) = text.split_once('×')?;
-    let width = width.trim().parse::<i32>().ok()?;
-    let height = height.trim().parse::<i32>().ok()?;
-    if width > 0 && height > 0 {
-        Some((width, height))
-    } else {
-        None
-    }
-}
-
 fn open_preview_dialog(
     parent: &adw::Dialog,
     key: &str,
     items: Vec<PreviewItem>,
     start_index: usize,
     on_use: Rc<dyn Fn(String)>,
-) {
-    let builder = crate::ui_builder("preview");
-    let dialog: adw::Dialog = builder.object("preview_dialog").expect("preview dialog");
-    let preview_title: adw::WindowTitle = builder.object("preview_title").expect("preview title");
-    let previous: gtk::Button = builder.object("previous_button").expect("previous");
-    let next: gtk::Button = builder.object("next_button").expect("next");
-    let zoom_out: gtk::Button = builder.object("zoom_out_button").expect("zoom out");
-    let zoom_in: gtk::Button = builder.object("zoom_in_button").expect("zoom in");
-    let reset: gtk::Button = builder.object("reset_zoom_button").expect("reset zoom");
-    let picture: gtk::Picture = builder.object("preview_picture").expect("preview picture");
-    let dimensions: gtk::Label = builder.object("dimensions_label").expect("dimensions");
-    let use_button: gtk::Button = builder.object("use_button").expect("use button");
-
-    dialog.set_title(&slot_label(key));
-    preview_title.set_title(&slot_label(key));
-    previous.set_tooltip_text(Some(&tr("Previous variant")));
-    next.set_tooltip_text(Some(&tr("Next variant")));
-    zoom_out.set_tooltip_text(Some(&tr("Zoom out")));
-    zoom_in.set_tooltip_text(Some(&tr("Zoom in")));
-    reset.set_tooltip_text(Some(&tr("Reset zoom")));
-    use_button.set_label(&tr("Use this variant"));
-
-    let base = Rc::new(Cell::new((960i32, 720i32)));
-    // Size the stage synchronously from the catalog dimensions of the first
-    // variant, before presenting: the sheet then presents at its fitting
-    // height with libadwaita's stock animation alone. Starting from an
-    // unsized picture made the height fit only when the texture landed,
-    // and that second grow animation underneath the presentation slide is
-    // what read as a stretching custom dialog animation in bottom sheets.
-    let start_index = start_index.min(items.len().saturating_sub(1));
-    if let Some((width, height)) = items
-        .get(start_index)
-        .and_then(|item| parse_dimensions(&item.dimensions))
-    {
-        base.set((width, height));
-    }
-    let (initial_width, initial_height) = base.get();
-    picture.set_size_request(initial_width, initial_height);
-    // Hide the header title up front when the sheet will be too narrow for
-    // it next to the buttons, so the header does not reflow mid
-    // presentation when the poll first runs. The poll below only tracks
-    // later window resizes.
-    let host_width = ui_common::dialog_host_width(parent);
-    let sheet_width = ui_common::staged_sheet_width(dialog.content_width(), host_width);
-    preview_title.set_visible(sheet_width >= 600);
-    let zoom = Rc::new(Cell::new(1.0f64));
-    let apply_zoom = {
-        let picture = picture.clone();
-        let base = base.clone();
-        let zoom = zoom.clone();
-        let dialog_for_zoom = dialog.clone();
-        Rc::new(move || {
-            let (width, height) = base.get();
-            let factor = zoom.get();
-            picture.set_size_request(
-                ((width as f64) * factor).max(64.0) as i32,
-                ((height as f64) * factor).max(64.0) as i32,
-            );
-            // The dialog height follows the image at the current zoom, so a
-            // wide banner gets a short sheet and a portrait capsule a tall
-            // one, instead of a fixed full-window stage with vast empty
-            // letterbox space above and below a wide image.
-            ui_common::fit_dialog_to_content_later(&dialog_for_zoom);
-        })
-    };
-
-    let items = Rc::new(items);
-    let current = Rc::new(Cell::new(0usize));
-    let current_url = Rc::new(RefCell::new(String::new()));
-    let generation = Rc::new(Cell::new(0u64));
-    let show: Rc<dyn Fn(usize)> = {
-        let items = items.clone();
-        let picture = picture.clone();
-        let base = base.clone();
-        let zoom = zoom.clone();
-        let apply_zoom = apply_zoom.clone();
-        let current = current.clone();
-        let current_url = current_url.clone();
-        let generation = generation.clone();
-        let dimensions = dimensions.clone();
-        Rc::new(move |requested: usize| {
-            let len = items.len();
-            if len == 0 {
-                return;
-            }
-            let index = requested % len;
-            current.set(index);
-            let item = &items[index];
-            *current_url.borrow_mut() = item.url.clone();
-            let text = if item.dimensions.is_empty() {
-                format!("{} · {} / {}", item.title, index + 1, len)
-            } else {
-                format!(
-                    "{} · {} · {} / {}",
-                    item.title,
-                    item.dimensions,
-                    index + 1,
-                    len
-                )
-            };
-            dimensions.set_text(&text);
-            let token = generation.get().wrapping_add(1);
-            generation.set(token);
-            zoom.set(1.0);
-            let picture = picture.clone();
-            let base = base.clone();
-            let apply_zoom = apply_zoom.clone();
-            let generation = generation.clone();
-            ui_common::load_texture_async(item.url.clone(), move |texture| {
-                if generation.get() != token {
-                    return;
-                }
-                if let Some(texture) = texture {
-                    base.set((texture.width(), texture.height()));
-                    picture.set_paintable(Some(&texture));
-                    apply_zoom();
-                }
-            });
-        })
-    };
-    if items.is_empty() {
-        use_button.set_sensitive(false);
-    }
-    previous.set_sensitive(items.len() > 1);
-    next.set_sensitive(items.len() > 1);
-    show(start_index.min(items.len().saturating_sub(1)));
-
-    previous.connect_clicked({
-        let show = show.clone();
-        let current = current.clone();
-        let len = items.len();
-        move |_| {
-            let index = if current.get() == 0 {
-                len.saturating_sub(1)
-            } else {
-                current.get() - 1
-            };
-            show(index);
-        }
-    });
-    next.connect_clicked({
-        let show = show.clone();
-        let current = current.clone();
-        let len = items.len();
-        move |_| show((current.get() + 1) % len.max(1))
-    });
-
-    let keys = gtk::EventControllerKey::new();
-    keys.connect_key_pressed({
-        let show = show.clone();
-        let current = current.clone();
-        let len = items.len();
-        move |_, key, _, _| match key {
-            gtk::gdk::Key::Left => {
-                let index = if current.get() == 0 {
-                    len.saturating_sub(1)
-                } else {
-                    current.get() - 1
-                };
-                show(index);
-                gtk::glib::Propagation::Stop
-            }
-            gtk::gdk::Key::Right => {
-                show((current.get() + 1) % len.max(1));
-                gtk::glib::Propagation::Stop
-            }
-            _ => gtk::glib::Propagation::Proceed,
-        }
-    });
-    dialog.add_controller(keys);
-
-    zoom_out.connect_clicked({
-        let zoom = zoom.clone();
-        let apply_zoom = apply_zoom.clone();
-        move |_| {
-            zoom.set((zoom.get() / 1.25).max(0.25));
-            apply_zoom();
-        }
-    });
-    zoom_in.connect_clicked({
-        let zoom = zoom.clone();
-        let apply_zoom = apply_zoom.clone();
-        move |_| {
-            zoom.set((zoom.get() * 1.25).min(4.0));
-            apply_zoom();
-        }
-    });
-    reset.connect_clicked({
-        let zoom = zoom.clone();
-        let apply_zoom = apply_zoom.clone();
-        move |_| {
-            zoom.set(1.0);
-            apply_zoom();
-        }
-    });
-    use_button.connect_clicked({
-        let dialog = dialog.clone();
-        let current_url = current_url.clone();
-        move |_| {
-            let url = current_url.borrow().clone();
-            if !url.is_empty() {
-                on_use(url);
-                dialog.close();
-            }
-        }
-    });
-    // Pin the fitting height before presenting (the picture is already
-    // sized above), then present: libadwaita runs its stock presentation
-    // animation on a correctly sized sheet, and the guard in the fit
-    // system keeps any late correction from animating underneath it. The
-    // second fit call after presenting arms the resize watcher on the
-    // mapped dialog.
-    ui_common::fit_dialog_to_content_later(&dialog);
-    crate::present_dialog("artwork-preview", &dialog, parent);
-    ui_common::fit_dialog_to_content_later(&dialog);
-
-    // The header carries previous/next, both zooms and the reset ratio
-    // next to the title. Below a sheet width where they no longer fit
-    // beside it, the title hides (the footer dimensions line already says
-    // the variant name and size) instead of ellipsizing to a stub and
-    // squeezing the buttons. Polling the allocated width tracks window
-    // resizes and the bottom-sheet breakout the same way the slot grid
-    // reflow does.
-    let preview_closed = Rc::new(Cell::new(false));
-    let preview_closed_flag = preview_closed.clone();
-    dialog.connect_closed(move |_| preview_closed_flag.set(true));
-    let preview_title_for_poll = preview_title.clone();
-    let preview_dialog_weak = dialog.downgrade();
-    glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
-        if preview_closed.get() {
-            return glib::ControlFlow::Break;
-        }
-        let Some(dialog) = preview_dialog_weak.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        let width = dialog.child().map(|child| child.width()).unwrap_or(0);
-        if width > 0 && !ui_common::dialog_presenting(&dialog) {
-            preview_title_for_poll.set_visible(width >= 600);
-        }
-        glib::ControlFlow::Continue
-    });
+    on_view_change: Rc<dyn Fn(usize)>,
+) -> adw::Dialog {
+    crate::preview_viewer::open_preview_dialog(
+        parent,
+        key,
+        items,
+        start_index,
+        on_use,
+        on_view_change,
+    )
 }
 
 fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {
@@ -912,12 +918,9 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
     let button = gtk::ToggleButton::new();
     button.add_css_class("card");
+    // The WrapBox lays every child out at its natural size, so the tile pins
+    // its exact width and height with a size request.
     button.set_size_request(tile_width, tile_height);
-    // Expand to the flow box cell width: with a single tile in the row (the
-    // common picker case) the cell is the whole row, and the well below is
-    // centered inside it, instead of the tile sitting at the left edge
-    // with the rest of the row empty.
-    button.set_hexpand(true);
     // A toggle in its checked state is how Adwaita marks the current choice,
     // so the tile needs no style class of its own.
     button.set_active(selected);
@@ -953,6 +956,10 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     title.set_xalign(0.0);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_single_line_mode(true);
+    // Ellipsizing labels still report their full text width as natural
+    // width; capping the measure keeps every tile at the designed width so
+    // the WrapBox lays out uniform tiles and the long text ellipsizes to fit.
+    title.set_max_width_chars(1);
     title.add_css_class("caption");
     title.set_label(&item.title);
     content.append(&title);
@@ -961,6 +968,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     dims.set_xalign(0.0);
     dims.set_ellipsize(gtk::pango::EllipsizeMode::End);
     dims.set_single_line_mode(true);
+    dims.set_max_width_chars(1);
     dims.add_css_class("caption");
     dims.add_css_class("dim-label");
     dims.set_visible(!item.dimensions.is_empty());
@@ -968,6 +976,6 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     content.append(&dims);
 
     button.set_child(Some(&content));
-    load_picture(&picture, None, None, &item.thumb);
+    load_picture(&picture, None, None, &item.thumb, None);
     button
 }

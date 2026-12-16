@@ -11,6 +11,8 @@ use crate::i18n::{tr, tr_args};
 use crate::ui_common;
 use crate::{UiRefs, library, ui_builder};
 
+type ArtworkPickedFn = Rc<dyn Fn(&str, &str)>;
+
 pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let builder = ui_builder("edit");
     let dialog: adw::Dialog = builder.object("edit_dialog").expect("edit dialog");
@@ -51,20 +53,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let title = tr_args("Edit {name}", &[("name", &game.name)]);
     dialog.set_title(&title);
     edit_title.set_title(&title);
-    if let Some(path) = game
-        .hero
-        .as_ref()
-        .or(game.wide.as_ref())
-        .filter(|path| path.is_file())
-    {
-        if let Some(texture) = ui_common::load_local_texture(path) {
-            edit_preview.set_paintable(Some(&texture));
-        } else {
-            preview_group.set_visible(false);
-        }
-    } else {
-        preview_group.set_visible(false);
-    }
+    refresh_edit_preview(&edit_preview, &preview_group, game);
     details_group.set_title(&tr("Game details"));
     name_entry.set_title(&tr("Game name"));
     name_entry.set_text(&game.name);
@@ -92,9 +81,19 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let dialog_for_artwork = dialog.clone();
     let row_for_refresh = artwork_row.clone();
     let button_for_refresh = artwork_button.clone();
+    let edit_preview_for_artwork = edit_preview.clone();
+    let preview_group_for_artwork = preview_group.clone();
+    let preview_generation = Rc::new(Cell::new(0u64));
+    let preview_generation_for_button = preview_generation.clone();
     artwork_button.connect_clicked(move |_| {
         if sgdb::has_key() {
-            open_variant_editor(&refs_for_artwork, &game_for_artwork);
+            let _ = open_variant_editor_for_edit(
+                &refs_for_artwork,
+                &game_for_artwork,
+                &edit_preview_for_artwork,
+                &preview_group_for_artwork,
+                &preview_generation_for_button,
+            );
         } else {
             let row = row_for_refresh.clone();
             let button = button_for_refresh.clone();
@@ -191,7 +190,13 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let refs = refs.clone();
         let game = game.clone();
         gtk::glib::timeout_add_seconds_local_once(1, move || {
-            open_variant_editor(&refs, &game);
+            let _ = open_variant_editor_for_edit(
+                &refs,
+                &game,
+                &edit_preview,
+                &preview_group,
+                &preview_generation,
+            );
         });
     }
     #[cfg(debug_assertions)]
@@ -206,6 +211,141 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             edit_toast.add_toast(adw::Toast::new("Toast inside the sheet"));
         });
     }
+}
+
+/// The file the edit sheet's preview well shows: the hero banner when it
+/// exists, otherwise the wide capsule, with the game's own paths as a
+/// fallback for layouts predating those filenames.
+fn edit_preview_path(game: &steam::LibraryGame) -> Option<std::path::PathBuf> {
+    if let Some(root) = nonsteam_core::paths::steam_root()
+        && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
+    {
+        let grid = nonsteam_core::paths::grid_dir(&config);
+        let hero = grid.join(format!("{}_hero.png", game.appid));
+        if hero.is_file() {
+            return Some(hero);
+        }
+        let wide = grid.join(format!("{}.png", game.appid));
+        if wide.is_file() {
+            return Some(wide);
+        }
+    }
+    game.hero
+        .as_ref()
+        .or(game.wide.as_ref())
+        .filter(|path| path.is_file())
+        .cloned()
+}
+
+/// Reload the edit sheet's preview well from disk, bypassing the
+/// path-keyed texture cache: after the variant editor saves over the same
+/// file path, the cache would otherwise hand back the old texture.
+fn refresh_edit_preview(
+    preview: &gtk::Picture,
+    group: &adw::PreferencesGroup,
+    game: &steam::LibraryGame,
+) {
+    let texture = edit_preview_path(game)
+        .and_then(|path| gtk::gdk::Texture::from_file(&gtk::gio::File::for_path(&path)).ok());
+    match texture {
+        Some(texture) => {
+            preview.set_paintable(Some(&texture));
+            group.set_visible(true);
+        }
+        None => {
+            preview.set_paintable(None::<&gtk::gdk::Paintable>);
+            group.set_visible(false);
+        }
+    }
+}
+
+/// Open the variant editor wired to the edit sheet behind it: picking a
+/// hero or wide variant live-updates the preview well, and closing the
+/// editor refreshes that well from disk (new files after a save, original
+/// files after a cancel).
+fn open_variant_editor_for_edit(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    preview: &gtk::Picture,
+    group: &adw::PreferencesGroup,
+    generation: &Rc<Cell<u64>>,
+) -> adw::Dialog {
+    let on_picked: ArtworkPickedFn = {
+        let preview = preview.clone();
+        let group = group.clone();
+        let generation = generation.clone();
+        Rc::new(move |key: &str, url: &str| {
+            if key != "hero" && key != "wide" {
+                return;
+            }
+            let gen_id = generation.get() + 1;
+            generation.set(gen_id);
+            let preview = preview.clone();
+            let group = group.clone();
+            let generation = generation.clone();
+            ui_common::load_texture_async(url.to_string(), move |texture| {
+                if generation.get() != gen_id {
+                    return;
+                }
+                if let Some(texture) = texture {
+                    preview.set_paintable(Some(&texture));
+                    group.set_visible(true);
+                }
+            });
+        })
+    };
+    let editor = open_variant_editor(refs, game, on_picked);
+    let preview = preview.clone();
+    let group = group.clone();
+    let game = game.clone();
+    let generation = generation.clone();
+    editor.connect_closed(move |_| {
+        generation.set(generation.get() + 1);
+        refresh_edit_preview(&preview, &group, &game);
+    });
+    editor
+}
+
+/// The artwork already on disk for this game, by slot key: the paths the
+/// library listing found in the grid directory, plus the standard PNG
+/// filenames this app writes there (which also covers a save made earlier
+/// in the same edit session, before the listing is refreshed).
+fn existing_artwork_urls(game: &steam::LibraryGame) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut insert_path = |key: &str, path: &std::path::Path| {
+        if path.is_file() {
+            out.insert(key.to_string(), path.to_string_lossy().into_owned());
+        }
+    };
+    if let Some(path) = &game.wide {
+        insert_path("wide", path);
+    }
+    if let Some(path) = &game.portrait {
+        insert_path("portrait", path);
+    }
+    if let Some(path) = &game.hero {
+        insert_path("hero", path);
+    }
+    insert_path("icon", &game.icon);
+    if let Some(root) = nonsteam_core::paths::steam_root()
+        && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
+    {
+        let grid = nonsteam_core::paths::grid_dir(&config);
+        for (key, filename) in [
+            ("wide", format!("{}.png", game.appid)),
+            ("portrait", format!("{}p.png", game.appid)),
+            ("hero", format!("{}_hero.png", game.appid)),
+            ("logo", format!("{}_logo.png", game.appid)),
+            ("icon", format!("{}_icon.png", game.appid)),
+        ] {
+            let path = grid.join(filename);
+            if path.is_file() {
+                out.entry(key.to_string())
+                    .or_insert_with(|| path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    out
 }
 
 /// The artwork row follows the key state: with a key it opens the variant
@@ -299,26 +439,22 @@ fn confirm_remove(
     alert.present(Some(parent));
 }
 
-fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
+fn open_variant_editor(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    on_artwork_picked: ArtworkPickedFn,
+) -> adw::Dialog {
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
+    ui_common::register_dialog_host_window(&dialog, &refs.window);
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
-    let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
+    let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
     let status: gtk::Label = builder.object("status_label").expect("status label");
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
-    // Same responsive wrapping as the add flow's artwork page: the column
-    // count follows the width the sheet is allocated, so a narrow window
-    // gets two or one columns instead of a clipped third.
     let slot_cards: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
-    let slot_columns = Rc::new(Cell::new(artwork_ui::initial_slots_columns(&dialog)));
-    artwork_ui::wire_slots_reflow(
-        &slots_grid,
-        &dialog,
-        slot_cards.clone(),
-        slot_columns.clone(),
-    );
+    crate::flow_keys::install_grid_arrow_keys(&slots_grid, slot_cards.clone());
 
     dialog.set_title(&tr("Artwork"));
     variant_title.set_title(&tr("Artwork"));
@@ -341,30 +477,111 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // Draw the cards straight away, before the catalog answers: each slot
     // keeps its final size with a spinner in the well, so the dialog opens
     // once at its final layout and the catalog arriving only swaps the well
-    // contents, never the height or the visible structure.
+    // contents, never the height or the visible structure. The cards are
+    // never rebuilt; their buttons stay the same widgets for the dialog's
+    // lifetime, so focus and the sheet's Escape shortcut are never disturbed.
+    let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
     {
         let mut built = Vec::new();
-        for spec in artwork_ui::slot_specs().iter() {
-            built.push(artwork_ui::slot_card(
-                None,
-                &choices.borrow(),
-                spec.key,
-                || {},
-            ));
+        for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
+            let key = spec.key.to_string();
+            let catalog_for_card = catalog.clone();
+            let choices_for_card = choices.clone();
+            let parent_for_card = dialog.clone();
+            let apply_for_card = apply.clone();
+            let status_for_card = status.clone();
+            let card = artwork_ui::slot_card(spec.key, {
+                let key = key.clone();
+                let catalog = catalog_for_card;
+                let choices = choices_for_card;
+                let parent = parent_for_card;
+                let apply = apply_for_card;
+                let status = status_for_card;
+                let handles = card_handles.clone();
+                let on_artwork_picked = on_artwork_picked.clone();
+                let game_for_preview = game.clone();
+                move || {
+                    let Some(catalog_value) = catalog.borrow().clone() else {
+                        return;
+                    };
+                    let current = choices.borrow().get(&key).cloned();
+                    let on_pick: Rc<dyn Fn(String)> = {
+                        let choices = choices.clone();
+                        let catalog = catalog.clone();
+                        let handles = handles.clone();
+                        let on_artwork_picked = on_artwork_picked.clone();
+                        let key = key.clone();
+                        let apply = apply.clone();
+                        let status = status.clone();
+                        Rc::new(move |url| {
+                            let picked_url = url.clone();
+                            choices.borrow_mut().insert(key.clone(), url);
+                            // Swap this slot's picture to the picked variant
+                            // right away, so returning to the artwork dialog
+                            // shows the choice instead of the original art.
+                            if let Some(card) = handles.borrow().get(index).cloned() {
+                                card.show(catalog.borrow().as_ref(), &choices.borrow());
+                            }
+                            on_artwork_picked(&key, &picked_url);
+                            apply.set_sensitive(true);
+                            status.set_label(&tr("Artwork is ready"));
+                        })
+                    };
+                    // Live-preview browsed variants on this slot's card in
+                    // the background artwork dialog; a cancelled preview
+                    // restores the confirmed artwork through this callback.
+                    let on_preview_change: artwork_ui::PreviewChangeFn = {
+                        let handles = handles.clone();
+                        let catalog = catalog.clone();
+                        let choices = choices.clone();
+                        let game = game_for_preview.clone();
+                        Rc::new(move |preview_url| {
+                            if let Some(card) = handles.borrow().get(index).cloned() {
+                                match &preview_url {
+                                    Some((thumb, full)) => card.show_preview(thumb, full),
+                                    None => {
+                                        // Restore what is actually saved for
+                                        // this slot (grid files on disk, with
+                                        // this session's picks winning), not
+                                        // just the Steam catalog fallback.
+                                        let mut shown = existing_artwork_urls(&game);
+                                        for (key, url) in choices.borrow().iter() {
+                                            shown.insert(key.clone(), url.clone());
+                                        }
+                                        card.show(catalog.borrow().as_ref(), &shown);
+                                    }
+                                }
+                            }
+                        })
+                    };
+                    let _ = artwork_ui::open_picker_dialog(
+                        &parent,
+                        &key,
+                        &catalog_value,
+                        current.as_deref(),
+                        on_pick,
+                        on_preview_change,
+                    );
+                }
+            });
+            built.push(card);
         }
-        *slot_cards.borrow_mut() = built.clone();
-        artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
-    }
+        let buttons: Vec<gtk::Button> = built.iter().map(|card| card.button()).collect();
+        *slot_cards.borrow_mut() = buttons.clone();
+        for button in &buttons {
+            slots_grid.append(button);
+        }
+        *card_handles.borrow_mut() = built;
+    };
     let load: Rc<dyn Fn()> = Rc::new(move || {
         let game = game_for_load.clone();
-        let slots_grid = slots_grid.clone();
-        let slot_cards = slot_cards.clone();
-        let slot_columns = slot_columns.clone();
         let catalog_slot = catalog_for_load.clone();
         let parent = dialog_for_load.clone();
         let apply = apply_for_load.clone();
         let choices = choices_for_load.clone();
         let status = status_for_load.clone();
+        let handles = card_handles.clone();
+        let game_for_done = game.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
@@ -381,72 +598,38 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         ArtworkCatalog::default()
                     }
                 };
-                while let Some(child) = slots_grid.first_child() {
-                    slots_grid.remove(&child);
+                *catalog_slot.borrow_mut() = Some(catalog_value.clone());
+                // Cards start from the artwork already on disk for this
+                // game, not from the Steam catalog: a variant saved in an
+                // earlier session must still be what the editor opens on,
+                // with this session's picks taking precedence once made.
+                let mut shown = existing_artwork_urls(&game_for_done);
+                for (key, url) in choices.borrow().iter() {
+                    shown.insert(key.clone(), url.clone());
                 }
-                let mut built = Vec::new();
-                for spec in artwork_ui::slot_specs().iter() {
-                    let key = spec.key.to_string();
-                    let catalog_for_card = catalog_value.clone();
-                    let choices_for_card = choices.clone();
-                    let parent_for_card = parent.clone();
-                    let apply_for_card = apply.clone();
-                    let status_for_card = status.clone();
-                    let card =
-                        artwork_ui::slot_card(Some(&catalog_value), &choices.borrow(), &key, {
-                            let key = key.clone();
-                            let catalog = catalog_for_card.clone();
-                            let choices = choices_for_card.clone();
-                            let parent = parent_for_card.clone();
-                            let apply = apply_for_card.clone();
-                            let status = status_for_card.clone();
-                            move || {
-                                let current = choices.borrow().get(&key).cloned();
-                                let on_pick: Rc<dyn Fn(String)> = {
-                                    let choices = choices.clone();
-                                    let key = key.clone();
-                                    let apply = apply.clone();
-                                    let status = status.clone();
-                                    Rc::new(move |url| {
-                                        choices.borrow_mut().insert(key.clone(), url);
-                                        apply.set_sensitive(true);
-                                        status.set_label(&tr("Artwork is ready"));
-                                    })
-                                };
-                                artwork_ui::open_picker_dialog(
-                                    &parent,
-                                    &key,
-                                    &catalog,
-                                    current.as_deref(),
-                                    on_pick,
-                                );
-                            }
-                        });
-                    built.push(card);
+                for card in handles.borrow().iter() {
+                    card.show(Some(&catalog_value), &shown);
                 }
-                *slot_cards.borrow_mut() = built.clone();
-                artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
                 if !failed {
                     status.set_label("");
                 }
                 apply.set_sensitive(false);
-                ui_common::fit_dialog_to_content_later(&parent);
                 #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
                     let parent = parent.clone();
                     let catalog_value = catalog_value.clone();
                     gtk::glib::timeout_add_seconds_local_once(1, move || {
                         let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
-                        artwork_ui::open_picker_dialog(
+                        let _ = artwork_ui::open_picker_dialog(
                             &parent,
                             "portrait",
                             &catalog_value,
                             None,
                             on_pick,
+                            Rc::new(|_| {}),
                         );
                     });
                 }
-                *catalog_slot.borrow_mut() = Some(catalog_value);
             },
         );
     });
@@ -522,10 +705,9 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
 
+    if let Some(root) = dialog.child() {
+        crate::flow_keys::install_enter_activates_button(&root);
+    }
     crate::present_dialog("variants", &dialog, &refs.window);
-    // Fit at the fitted height from the first frame: without this the sheet
-    // opens at libadwaita's own measure and only comes down to the fitted
-    // height when the catalog callback refits after loading, so the dialog
-    // was taller while loading than once loaded.
-    ui_common::fit_dialog_to_content_later(&dialog);
+    dialog
 }

@@ -16,6 +16,7 @@ mod add_dialog;
 mod add_search;
 mod artwork_ui;
 mod edit_dialog;
+mod flow_keys;
 mod grid_keys;
 mod help_dialog;
 mod i18n;
@@ -23,10 +24,12 @@ mod image_cache;
 mod library;
 mod live_status;
 mod preferences_dialog;
+mod preview_viewer;
 mod setup_dialog;
 mod tilt_picture;
 mod ui_common;
 mod update;
+mod zoom_view;
 
 use i18n::{tr, tr_args};
 
@@ -39,7 +42,7 @@ pub(crate) const APP_ICON_MARK: &str = "nonsteam-games-mark";
 #[derive(Clone)]
 pub(crate) struct UiRefs {
     pub window: adw::ApplicationWindow,
-    pub flow: gtk::FlowBox,
+    pub library_grid: library::LibraryGrid,
     pub toast: adw::ToastOverlay,
     pub menu_button: gtk::MenuButton,
     pub scroller: gtk::ScrolledWindow,
@@ -348,6 +351,19 @@ pub(crate) fn present_dialog(
     if dialog_open(kind) {
         return false;
     }
+    // Pin the fitting height from measures before the stock presentation
+    // animation draws its first frame, so the sheet never steps to its
+    // fitting height a frame into the slide. About keeps libadwaita's own
+    // sizing; the artwork picker and the variant editor also use the stock
+    // sizing so they stay stable while the window is resized, and every
+    // other dialog here already runs the fit system after presenting.
+    if kind != "about"
+        && kind != "artwork-preview"
+        && kind != "artwork-picker"
+        && kind != "variants"
+    {
+        ui_common::pin_dialog_height_before_present(dialog, parent);
+    }
     push_dialog(Some(kind), dialog);
     arm_dialog_shortcuts(dialog);
     dialog.present(Some(parent));
@@ -448,7 +464,6 @@ fn build_ui(app: &adw::Application) {
     let add: gtk::Button = builder.object("add_button").expect("add button");
     let menu_button: gtk::MenuButton = builder.object("menu_button").expect("menu button");
     let toast: adw::ToastOverlay = builder.object("toast").expect("toast overlay");
-    let flow: gtk::FlowBox = builder.object("flow").expect("library flow");
     let scroller: gtk::ScrolledWindow = builder.object("scroller").expect("library scroller");
     let empty_page: adw::StatusPage = builder.object("empty_page").expect("empty state");
     let empty_button: gtk::Button = builder
@@ -469,9 +484,21 @@ fn build_ui(app: &adw::Application) {
 
     menu_button.set_menu_model(Some(&build_menu()));
 
+    // The library grid is a custom widget (centered rows, own measure), so
+    // the blueprint scroller is empty and the grid becomes its child here.
+    let library_grid = library::LibraryGrid::new();
+    // The grid reports its full stack as its minimum height (that is what
+    // makes the scroller overflow), and `min-content-height` caps the window
+    // floor at one row so the window stays shrinkable while the extra rows
+    // scroll under the stock Adwaita overlay scrollbar. Without the full
+    // stack as the minimum the scroller took the child's height as the
+    // viewport height and clipped the rows below the fold.
+    scroller.set_min_content_height(library::MIN_HEIGHT);
+    scroller.set_child(Some(&library_grid));
+
     let refs = Rc::new(UiRefs {
         window: window.clone(),
-        flow,
+        library_grid,
         toast,
         menu_button,
         scroller,
@@ -481,6 +508,7 @@ fn build_ui(app: &adw::Application) {
     });
 
     grid_keys::install(&refs);
+    library::install_reflow(&refs);
     library::refresh(&refs);
     // The header's add button takes the first focus so the grid does not start
     // with an invisible focus on its first card. A first Tab then walks the
@@ -937,6 +965,7 @@ fn show_shortcuts(refs: &UiRefs) {
                 shortcut_label("0")
             ),
         ),
+        (tr("Copy image"), shortcut_label("C")),
         (tr("Close dialog"), format!("Esc / {}", shortcut_label("W"))),
     ] {
         shortcut_row(&artwork, &title, &accel);
@@ -999,10 +1028,11 @@ pub(crate) fn install_css() {
             font-weight: 600;
         }
         /* Adwaita tints a FlowBox child with 4 % of currentColor on hover, and
-           that child carries padding around the card. The picture already
-           fills the card, so the tint showed up as a bright frame 3 to 5 px
-           outside it, which is the unbalanced edge. The veil is the hover
-           effect, so the child stays transparent. */
+           that child carries padding around the tile. The picture already
+           fills the tile, so the tint showed up as a bright frame 3 to 5 px
+           outside it, which is the unbalanced edge (the artwork picker is
+           the last FlowBox; the library grid is centered row boxes now).
+           The veil is the hover effect, so the child stays transparent. */
         flowbox > flowboxchild,
         flowbox > flowboxchild:hover,
         flowbox > flowboxchild:active {
@@ -1037,6 +1067,26 @@ pub(crate) fn install_css() {
             background-color: alpha(@window_bg_color, 0.97);
             border: 2px dashed alpha(@accent_color, 0.85);
             border-radius: 12px;
+        }
+        /* The artwork viewer follows Bazaar's screenshot page: a black
+           full-bleed stage with translucent OSD boxes overlaid on the
+           image, so the controls stay readable over any artwork. */
+        .view-dark {
+            background-color: black;
+            color: white;
+        }
+        .osd-box {
+            border-radius: 12px;
+            background-color: alpha(black, 0.65);
+            padding: 6px;
+            color: white;
+        }
+        .osd-box button {
+            color: white;
+        }
+        .header-osd box.horizontal:not(.end) {
+            background-color: alpha(black, 0.65);
+            border-radius: 10px;
         }
         "#,
     );
@@ -1116,13 +1166,6 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
         edit_dialog::open_edit_dialog(&refs_for_click, &game_for_click);
     });
 
-    let long_press = gtk::GestureLongPress::new();
-    let game_for_press = game.clone();
-    let refs_for_press = refs.clone();
-    long_press.connect_pressed(move |_, _, _| {
-        refresh_artwork(&refs_for_press, &game_for_press, None);
-    });
-    card.add_controller(long_press);
     card.upcast()
 }
 

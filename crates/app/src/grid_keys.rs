@@ -1,12 +1,10 @@
 //! Keyboard navigation for the library grid.
 //!
-//! Adwaita paints two different focus rings inside a FlowBox: one around the
-//! whole cell (`flowbox > flowboxchild:focus:focus-visible` in its stylesheet)
-//! and the stock `button.card` ring around the card. A cell is wider than a
-//! centred card, so the two rings never line up and moving with the arrow keys
-//! swapped one for the other. Only the button ring is wanted, so the cells and
-//! the FlowBox itself stop taking focus and the keys move real focus between
-//! the card buttons instead.
+//! The keys move real focus between the card buttons along their actual
+//! allocations, so the navigation follows whatever layout the centered
+//! rows produce (a short last row sits under the middle of the full rows
+//! above it, a handful of cards forms a centered pile) instead of
+//! assuming a fixed column count.
 
 use gtk::prelude::*;
 use gtk::{gdk, glib};
@@ -61,30 +59,28 @@ pub(crate) fn neighbour(cells: &[Cell], current: usize, direction: Direction) ->
     best.map(|(_, index)| index)
 }
 
-/// Card buttons in grid order, one per FlowBox cell.
-fn cards(flow: &gtk::FlowBox) -> Vec<gtk::Button> {
+/// Card buttons in grid order, one per slot in the centered rows.
+fn cards(library_grid: &crate::library::LibraryGrid) -> Vec<gtk::Button> {
     let mut cards = Vec::new();
-    let mut child = flow.first_child();
-    while let Some(widget) = child {
-        if let Some(card) = widget
-            .clone()
-            .downcast::<gtk::FlowBoxChild>()
-            .ok()
-            .and_then(|cell| cell.child())
-            .and_then(|inner| inner.downcast::<gtk::Button>().ok())
-        {
-            cards.push(card);
+    let mut row = library_grid.first_child();
+    while let Some(row_widget) = row {
+        let mut child = row_widget.first_child();
+        while let Some(widget) = child {
+            if let Ok(card) = widget.clone().downcast::<gtk::Button>() {
+                cards.push(card);
+            }
+            child = widget.next_sibling();
         }
-        child = widget.next_sibling();
+        row = row_widget.next_sibling();
     }
     cards
 }
 
-/// Where each card sits, in FlowBox coordinates.
-fn cells(flow: &gtk::FlowBox, cards: &[gtk::Button]) -> Vec<Cell> {
+/// Where each card sits, in library grid coordinates.
+fn cells(library_grid: &crate::library::LibraryGrid, cards: &[gtk::Button]) -> Vec<Cell> {
     cards
         .iter()
-        .map(|card| match card.compute_bounds(flow) {
+        .map(|card| match card.compute_bounds(library_grid) {
             Some(rect) => (
                 f64::from(rect.x()),
                 f64::from(rect.y()),
@@ -96,17 +92,18 @@ fn cells(flow: &gtk::FlowBox, cards: &[gtk::Button]) -> Vec<Cell> {
         .collect()
 }
 
-/// Hand the grid's arrow keys to the card buttons and keep the FlowBox cells
-/// out of the focus chain, so only the card's own Adwaita ring is ever drawn.
+/// Hand the grid's arrow keys to the card buttons and keep the library
+/// box itself out of the focus chain, so only the card's own Adwaita ring
+/// is ever drawn.
 pub(crate) fn install(refs: &Rc<UiRefs>) {
-    refs.flow.set_focusable(false);
+    refs.library_grid.set_focusable(false);
     let keys = gtk::EventControllerKey::new();
-    let flow = refs.flow.clone();
+    let library_grid = refs.library_grid.clone();
     keys.connect_key_pressed(move |_, key, _, state| {
         if state.intersects(gtk::accelerator_get_default_mod_mask()) {
             return glib::Propagation::Proceed;
         }
-        let cards = cards(&flow);
+        let cards = cards(&library_grid);
         let Some(current) = cards.iter().position(|card| card.is_focus()) else {
             return glib::Propagation::Proceed;
         };
@@ -123,47 +120,42 @@ pub(crate) fn install(refs: &Rc<UiRefs>) {
                 return glib::Propagation::Proceed;
             }
         };
-        let cells = cells(&flow, &cards);
+        let cells = cells(&library_grid, &cards);
         if let Some(target) = neighbour(&cells, current, direction) {
             cards[target].grab_focus();
         }
         glib::Propagation::Stop
     });
-    refs.flow.add_controller(keys);
-}
-
-/// Keep a fresh cell out of the focus chain. Called for every card the library
-/// appends, because a refresh builds new cells each time.
-pub(crate) fn relax_cell(card: &gtk::Widget) {
-    if let Some(cell) = card
-        .parent()
-        .and_then(|p| p.downcast::<gtk::FlowBoxChild>().ok())
-    {
-        cell.set_focusable(false);
-    }
+    refs.library_grid.add_controller(keys);
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Cell, Direction, neighbour};
 
-    /// Two columns, five cards: 1 2 / 3 4 / 5.
+    /// Two columns, five cards: 1 2 / 3 4 / 5 centered under the row above.
     fn two_columns() -> Vec<Cell> {
         let mut cells = Vec::new();
         for (row, count) in [(0, 2), (1, 2), (2, 1)] {
+            let offset = if count == 1 { 116.0 } else { 0.0 };
             for column in 0..count {
-                cells.push((column as f64 * 232.0, row as f64 * 342.0, 220.0, 330.0));
+                cells.push((
+                    offset + column as f64 * 232.0,
+                    row as f64 * 342.0,
+                    220.0,
+                    330.0,
+                ));
             }
         }
         cells
     }
 
-    /// Four columns on the first row, one card below: 1 2 3 4 / 5.
+    /// Four columns on the first row, one card centered below: 1 2 3 4 / 5.
     fn four_columns() -> Vec<Cell> {
         let mut cells: Vec<Cell> = (0..4)
             .map(|column| (column as f64 * 232.0, 0.0, 220.0, 330.0))
             .collect();
-        cells.push((0.0, 342.0, 220.0, 330.0));
+        cells.push((348.0, 342.0, 220.0, 330.0));
         cells
     }
 
@@ -181,10 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_last_row_does_not_pull_the_wrong_neighbour_down() {
+    fn a_centered_last_row_pulls_the_nearest_neighbour_down() {
         let cells = four_columns();
         assert_eq!(neighbour(&cells, 1, Direction::Down), Some(4));
-        assert_eq!(neighbour(&cells, 4, Direction::Up), Some(0));
+        assert_eq!(neighbour(&cells, 4, Direction::Up), Some(1));
         assert_eq!(neighbour(&cells, 0, Direction::Down), Some(4));
         assert_eq!(neighbour(&cells, 3, Direction::Left), Some(2));
     }

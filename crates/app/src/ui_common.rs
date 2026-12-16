@@ -103,6 +103,13 @@ where
     });
 }
 
+/// The cached texture for `url`, if one was downloaded before. Lets a
+/// caller swap in an already-loaded image synchronously instead of showing
+/// a spinner while the same bytes load again.
+pub fn cached_texture(url: &str) -> Option<gdk::Texture> {
+    TEXTURE_CACHE.with(|cache| cache.borrow_mut().get(url).cloned())
+}
+
 pub fn load_texture_async<F>(url: String, done: F)
 where
     F: FnOnce(Option<gdk::Texture>) + 'static,
@@ -191,6 +198,12 @@ pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
 
 type NeededEntry = (glib::WeakRef<adw::Dialog>, i32, i32, i32);
 type CorrectionEntry = (String, i32, i32, i32, i32);
+type HostResizeListener = Rc<dyn Fn(i32, i32)>;
+type PendingHostResize = (
+    glib::WeakRef<adw::Dialog>,
+    Rc<Cell<(i32, i32)>>,
+    Rc<Cell<bool>>,
+);
 
 thread_local! {
     /// Height animations still running, keyed by dialog. Keeping them lets a
@@ -273,6 +286,29 @@ thread_local! {
     /// the sheet up and down under the stock slide.
     static PRESENTATION_PINNED: RefCell<Vec<(glib::WeakRef<adw::Dialog>, i32)>> =
         const { RefCell::new(Vec::new()) };
+
+    /// Host window registered for a dialog that is about to be presented.
+    /// Before `present` the dialog has no window ancestor, so measuring it
+    /// would use the monitor height and the design width instead of the
+    /// window it will actually live in, and the first correct pin would
+    /// land a frame into the stock presentation slide. Registering the
+    /// presentation parent window lets the pre-present pin measure and
+    /// cap exactly as the sheet will be allocated.
+    static HOST_WINDOWS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, gtk::Window)>> =
+        const { RefCell::new(Vec::new()) };
+
+    /// Callbacks fired after the host window size changes, keyed by dialog.
+    /// Slot reflow, the picker centering margins and the preview header all
+    /// follow the same allocations as the height fit, so they run from the
+    /// same resize report instead of each polling on its own 120 ms timer.
+    static HOST_RESIZE_LISTENERS: RefCell<Vec<(glib::WeakRef<adw::Dialog>, HostResizeListener)>> =
+        const { RefCell::new(Vec::new()) };
+    /// Latest host size queued for the next frame, per dialog. Resize
+    /// listeners must not mutate widgets from inside the surface layout
+    /// report itself: reparenting rows there re-enters layout and can spin
+    /// the frame loop. The tick callback runs them just before the next
+    /// frame is drawn instead.
+    static HOST_RESIZE_PENDING: RefCell<Vec<PendingHostResize>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Dialog height transitions use libadwaita's own idiom: a 200 ms timed
@@ -398,10 +434,99 @@ fn dialog_natural_height(dialog: &adw::Dialog) -> i32 {
 /// sheet hangs in an `Adw.DialogHost` inside that window, so its content
 /// root reports a widget root and only the ancestor walk finds the window.
 fn dialog_window(dialog: &adw::Dialog) -> Option<gtk::Window> {
-    dialog
+    let actual = dialog
         .child()
         .and_then(|child| child.ancestor(gtk::Window::static_type()))
-        .and_then(|widget| widget.downcast::<gtk::Window>().ok())
+        .and_then(|widget| widget.downcast::<gtk::Window>().ok());
+    actual.or_else(|| {
+        HOST_WINDOWS.with(|slot| {
+            slot.borrow()
+                .iter()
+                .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+                .map(|(_, window)| window.clone())
+        })
+    })
+}
+
+/// Remember which window `dialog` is about to be presented on, by walking
+/// the presentation parent up to its window. Called from `present_dialog`
+/// so the fitting pin below measures at the real host size.
+pub fn register_dialog_host_window(dialog: &adw::Dialog, parent: &impl IsA<gtk::Widget>) {
+    let widget = parent.upcast_ref::<gtk::Widget>();
+    let window = widget
+        .ancestor(gtk::Window::static_type())
+        .and_then(|ancestor| ancestor.downcast::<gtk::Window>().ok())
+        .or_else(|| widget.clone().downcast::<gtk::Window>().ok());
+    let Some(window) = window else {
+        return;
+    };
+    HOST_WINDOWS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        match entries
+            .iter_mut()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            Some(entry) => entry.1 = window,
+            None => entries.push((dialog.downgrade(), window)),
+        }
+    });
+}
+
+/// Pin the fitting height from measures before the stock presentation
+/// animation draws its first frame. Without this the sheet opens at
+/// libadwaita's own allocation and the first settle a frame in steps it to
+/// the fitting height underneath the slide, which reads as the dialog
+/// resizing while it animates in. The registered host window makes the
+/// measures and the height cap match the window the sheet will live in;
+/// after presenting, `dialog_window` finds that same window as an
+/// ancestor, so the override only matters until the map.
+pub fn pin_dialog_height_before_present(dialog: &adw::Dialog, parent: &impl IsA<gtk::Widget>) {
+    register_dialog_host_window(dialog, parent);
+    // Arm the watcher first so the design width is recorded before staging
+    // changes the live content width, then stage explicitly: a caller that
+    // already fitted before presenting armed the watcher without a host
+    // window, so its staging could not know the narrow width yet.
+    arm_dialog_resize_watcher(dialog);
+    update_stage_content_width(dialog);
+    propagate_natural_height(dialog);
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
+        println!(
+            "PIN-BEFORE title={:?} content_h={} wanted={} natural={} measure_w={} host_w={}",
+            dialog.title().to_string(),
+            dialog.content_height(),
+            dialog_wanted_height(dialog),
+            dialog_natural_height(dialog),
+            dialog_measure_width(dialog),
+            dialog_window(dialog)
+                .map(|window| window.width())
+                .unwrap_or(-1)
+        );
+    }
+    // AdwDialog starts at a default content height of 200, not -1, so an
+    // unset-height check would never pin and the first correct height would
+    // land a frame into the presentation slide instead.
+    settle_dialog_height(dialog);
+    // The pre-present pin is the presentation pin: record it so the first
+    // settle during the slide does not step the sheet again when measures
+    // taken after the first allocation differ by a few pixels. The fit
+    // watch still settles to the allocation based height once the stock
+    // animation is done.
+    let pin = dialog.content_height();
+    if pin > 0 {
+        PRESENTATION_PINNED.with(|slot| {
+            let mut entries = slot.borrow_mut();
+            entries.retain(|(watched, _)| watched.upgrade().is_some());
+            match entries
+                .iter_mut()
+                .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            {
+                Some(entry) => entry.1 = pin,
+                None => entries.push((dialog.downgrade(), pin)),
+            }
+        });
+    }
 }
 
 /// Width of the window the sheet lives in, or the sheet's own content width
@@ -432,7 +557,7 @@ pub fn staged_sheet_width(content_width: i32, host_width: i32) -> i32 {
     }
 }
 
-/// The width this dialog was built with, before any staging changed the
+/// Width this dialog was built with, before any staging changed the
 /// live content width. Learned overheads and corrections are keyed by
 /// it so staging does not fragment them per host width.
 fn design_width(dialog: &adw::Dialog) -> i32 {
@@ -442,8 +567,121 @@ fn design_width(dialog: &adw::Dialog) -> i32 {
                 .iter()
                 .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
                 .map(|entry| entry.1)
+                .filter(|width| *width > 0)
         })
         .unwrap_or_else(|| dialog.content_width())
+}
+
+/// Record the design width a dialog was built with, before its content can
+/// change what `content_width()` reports. AdwDialog reports the live
+/// allocation there once the child is wider than the request, so learning
+/// the width late (after tiles are appended, or after the first layout)
+/// makes later staged-width calculations chase the allocation they are
+/// supposed to control.
+pub fn register_dialog_design_width(dialog: &adw::Dialog, width: i32) {
+    if width <= 0 {
+        return;
+    }
+    DESIGN_WIDTHS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        match entries
+            .iter_mut()
+            .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            Some(entry) => entry.1 = width,
+            None => entries.push((dialog.downgrade(), width)),
+        }
+    });
+}
+
+/// Width the sheet will be allocated at in the host window it currently
+/// lives in, computed from the design width and the host width instead of the
+/// live content allocation.
+pub fn dialog_sheet_width(dialog: &adw::Dialog) -> i32 {
+    staged_sheet_width(design_width(dialog), dialog_host_width(dialog))
+}
+
+/// Same staged width for a known host width, used before the dialog has a
+/// window ancestor of its own.
+pub fn dialog_sheet_width_for_host(dialog: &adw::Dialog, host_width: i32) -> i32 {
+    staged_sheet_width(design_width(dialog), host_width)
+}
+
+/// Subscribe to host window size changes for this dialog. Callbacks run from
+/// the resize refit idle, after `update_stage_content_width` and the height
+/// settle, so a drag reflows the slot rows, picker margins and preview header
+/// on the same frame instead of waiting for a separate 120 ms poll.
+pub fn on_dialog_host_resize(dialog: &adw::Dialog, callback: impl Fn(i32, i32) + 'static) {
+    HOST_RESIZE_LISTENERS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        entries.push((dialog.downgrade(), Rc::new(callback)));
+    });
+}
+
+fn notify_dialog_host_resize(dialog: &adw::Dialog) {
+    let Some(window) = dialog_window(dialog) else {
+        return;
+    };
+    notify_dialog_host_resize_values(dialog, window.width(), window.height());
+}
+
+fn notify_dialog_host_resize_values(dialog: &adw::Dialog, width: i32, height: i32) {
+    let callbacks: Vec<HostResizeListener> = HOST_RESIZE_LISTENERS.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _)| watched.upgrade().is_some());
+        entries
+            .iter()
+            .filter(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+            .map(|(_, callback)| callback.clone())
+            .collect()
+    });
+    for callback in callbacks {
+        callback(width, height);
+    }
+}
+
+/// Queue host resize listeners for the next frame. The surface layout
+/// report is inside GTK's layout pass, so mutating the widget hierarchy
+/// there (re-chunking slot rows, changing flow margins) can re-enter
+/// measure/allocate and spin. A one-shot tick callback runs before the
+/// frame is drawn, which is still the same frame the user sees, without
+/// the reentrancy.
+fn queue_dialog_host_resize(dialog: &adw::Dialog, width: i32, height: i32) {
+    let (size, queued) = HOST_RESIZE_PENDING.with(|slot| {
+        let mut entries = slot.borrow_mut();
+        entries.retain(|(watched, _, _)| watched.upgrade().is_some());
+        if let Some(entry) = entries
+            .iter()
+            .find(|(watched, _, _)| watched.upgrade().as_ref() == Some(dialog))
+        {
+            entry.1.set((width, height));
+            (entry.1.clone(), entry.2.clone())
+        } else {
+            let size = Rc::new(Cell::new((width, height)));
+            let queued = Rc::new(Cell::new(false));
+            entries.push((dialog.downgrade(), size.clone(), queued.clone()));
+            (size, queued)
+        }
+    });
+    if queued.replace(true) {
+        return;
+    }
+    let Some(child) = dialog.child() else {
+        queued.set(false);
+        notify_dialog_host_resize_values(dialog, width, height);
+        return;
+    };
+    let target = dialog.downgrade();
+    child.add_tick_callback(move |_, _| {
+        queued.set(false);
+        if let Some(dialog) = target.upgrade() {
+            let (width, height) = size.get();
+            notify_dialog_host_resize_values(&dialog, width, height);
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 /// Keep the dialog's content width in the stage the host width calls
@@ -1111,6 +1349,9 @@ fn settle_dialog_height_instant(dialog: &adw::Dialog) {
 /// from the start instead of being revealed only as the height animation
 /// catches up.
 pub fn fit_dialog_now(dialog: &adw::Dialog) {
+    if dialog_presenting(dialog) {
+        return;
+    }
     let natural = dialog_wanted_height(dialog);
     if natural <= 0 {
         return;
@@ -1156,8 +1397,12 @@ fn schedule_dialog_resize_refit(dialog: &adw::Dialog) {
             slot.borrow_mut()
                 .retain(|watched| watched.upgrade().as_ref() != Some(&dialog));
         });
+        if dialog_presenting(&dialog) {
+            return glib::ControlFlow::Break;
+        }
         update_stage_content_width(&dialog);
         settle_dialog_height_instant(&dialog);
+        notify_dialog_host_resize(&dialog);
         glib::ControlFlow::Break
     });
 }
@@ -1257,9 +1502,16 @@ fn start_window_size_poll(dialog: &adw::Dialog) {
             return glib::ControlFlow::Break;
         };
         if let Some(window) = dialog_window(&dialog) {
+            if dialog_presenting(&dialog) {
+                // Leave last_size untouched so the first tick after the
+                // presentation schedules the deferred refit instead of
+                // swallowing this size change.
+                return glib::ControlFlow::Continue;
+            }
             let size = (window.width(), window.height());
             if last_size.is_some_and(|last| last != size) {
                 schedule_dialog_resize_refit(&dialog);
+                queue_dialog_host_resize(&dialog, size.0, size.1);
             }
             last_size = Some(size);
         }
@@ -1287,9 +1539,14 @@ fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
     };
     let handler_ids = Rc::new(RefCell::new(Vec::new()));
     let target = dialog.downgrade();
-    let handler = surface.connect_layout(move |_, _, _| {
+    let handler = surface.connect_layout(move |_, width, height| {
         if let Some(dialog) = target.upgrade() {
             schedule_dialog_resize_refit(&dialog);
+            // Queue the layout listeners for the next frame tick instead of
+            // running them inside this layout report: re-chunking rows or
+            // changing flow margins during layout re-enters measure and can
+            // spin the frame loop until the dialog stops reacting.
+            queue_dialog_host_resize(&dialog, width, height);
         }
     });
     handler_ids.borrow_mut().push(handler);

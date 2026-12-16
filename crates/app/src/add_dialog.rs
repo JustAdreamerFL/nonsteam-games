@@ -76,6 +76,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         "It will be used exactly like a file chosen with Choose….",
     ));
     name_row.set_title(&tr("Game name"));
+    // No name and no Steam search until an executable is loaded: the row
+    // (with its Search Steam button) stays out of the form entirely and
+    // only appears after a file is chosen or dropped.
+    name_row.set_visible(false);
+    name_row.set_sensitive(false);
+    search_button.set_sensitive(false);
     search_button.set_label(&tr("Search Steam"));
     continue_button.set_label(&tr("Continue"));
     match_group.set_title(&tr("Steam match"));
@@ -93,14 +99,49 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     match_row.set_subtitle_lines(1);
     change_match.set_label(&tr("Change…"));
     change_match.set_visible(false);
+    // Enter on the focused rows runs their action, so the keyboard never
+    // lands on a row that ignores the key.
+    crate::flow_keys::install_return_action(&executable_row, {
+        let choose_button = choose_button.clone();
+        Rc::new(move || choose_button.emit_clicked())
+    });
+    crate::flow_keys::install_return_action(&match_row, {
+        let change_match = change_match.clone();
+        let continue_button = continue_button.clone();
+        Rc::new(move || {
+            if change_match.is_visible() && change_match.is_sensitive() {
+                change_match.emit_clicked();
+            } else if continue_button.is_sensitive() {
+                continue_button.emit_clicked();
+            }
+        })
+    });
 
     navigation.push(&select_page);
     navigation.connect_popped({
         let dialog = dialog.clone();
-        move |_, _| {
+        let nav_for_focus = navigation.clone();
+        let name_row_for_focus = name_row.clone();
+        let choose_for_focus = choose_button.clone();
+        move |_, page| {
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace(&format!("popped page {:?}", page.title()));
             dialog.set_title(&tr("Add Game"));
             ui_common::release_height_floor(&dialog);
             ui_common::fit_dialog_to_content_later(&dialog);
+            let nav = nav_for_focus.clone();
+            let name_row = name_row_for_focus.clone();
+            let choose = choose_for_focus.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(160), move || {
+                if nav.visible_page_tag().as_deref() != Some("add-select") {
+                    return;
+                }
+                if name_row.is_visible() && name_row.is_sensitive() {
+                    name_row.grab_focus();
+                } else {
+                    choose.grab_focus();
+                }
+            });
         }
     });
     // Every page has its own height, so the sheet follows the page that is
@@ -111,10 +152,20 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // Steam search. The floor is dropped again when the page is popped.
     navigation.connect_pushed({
         let dialog = dialog.clone();
-        move |_| {
+        move |navigation| {
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace(&format!(
+                "pushed page visible={:?}",
+                navigation.visible_page_tag()
+            ));
             ui_common::hold_dialog_height(&dialog);
             ui_common::fit_dialog_to_content_later(&dialog);
         }
+    });
+    dialog.connect_closed(|dialog| {
+        #[cfg(debug_assertions)]
+        crate::flow_keys::trace(&format!("add dialog closed, title={:?}", dialog.title()));
+        let _ = dialog;
     });
 
     let state = Rc::new(RefCell::new(AddState::default()));
@@ -207,7 +258,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             #[cfg(debug_assertions)]
                             if std::env::var_os("NONSTEAM_TEST_OPEN_MATCH").is_some() {
                                 let value = state.borrow();
-                                let page = build_match_page(
+                                let (page, _) = build_match_page(
                                     &value.results,
                                     value.selected.as_ref(),
                                     Rc::new(|_| {}),
@@ -249,10 +300,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 value.results.clear();
                 value.selected = None;
             }
+            name_row.set_visible(true);
             name_row.set_sensitive(true);
             search_button.set_sensitive(true);
             name_row.set_text(&detected);
             run_auto_search();
+            name_row.grab_focus();
         })
     };
 
@@ -279,21 +332,112 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     });
 
+    // A finished add with Add another on returns here. Clear the previous game
+    // so the next one starts from an empty form instead of looking unfinished.
+    let reset_form: Rc<dyn Fn()> = {
+        let state = state.clone();
+        let executable_row = executable_row.clone();
+        let name_row = name_row.clone();
+        let search_button = search_button.clone();
+        let continue_button = continue_button.clone();
+        let match_row = match_row.clone();
+        let match_spinner = match_spinner.clone();
+        let change_match = change_match.clone();
+        let choose_button = choose_button.clone();
+        let dialog = dialog.clone();
+        Rc::new(move || {
+            executable_row.set_subtitle(&tr("Choose the game executable first."));
+            name_row.set_text("");
+            name_row.set_visible(false);
+            name_row.set_sensitive(false);
+            search_button.set_sensitive(false);
+            continue_button.set_sensitive(false);
+            match_spinner.set_visible(false);
+            match_row.set_subtitle(&tr("Search to find a match"));
+            change_match.set_visible(false);
+            match_row.set_tooltip_text(None);
+            let mut value = state.borrow_mut();
+            value.path = None;
+            value.name.clear();
+            value.results.clear();
+            value.selected = None;
+            drop(value);
+            // The name row and the match group leaving the page shrinks the
+            // sheet back to the pick-only height.
+            ui_common::fit_dialog_to_content_later(&dialog);
+            let choose_button = choose_button.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
+                choose_button.grab_focus();
+            });
+        })
+    };
+
+    // Move the wizard to the artwork step. Reached by Enter or Continue on
+    // the select page and by picking a match on the Change or Steam search
+    // pages, which replaces the picked page so Back returns to the form.
+    let go_to_artwork: Rc<dyn Fn()> = {
+        let dialog = dialog.clone();
+        let navigation = navigation.clone();
+        let state = state.clone();
+        let name_row = name_row.clone();
+        let refs = refs.clone();
+        let reset_form = reset_form.clone();
+        Rc::new(move || {
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace(&format!(
+                "go_to_artwork from {:?}",
+                navigation.visible_page_tag()
+            ));
+            if navigation.visible_page_tag().as_deref() == Some("add-artwork") {
+                return;
+            }
+            let value = state.borrow().clone();
+            let name = name_row.text().trim().to_string();
+            if value.path.is_none() || name.is_empty() {
+                return;
+            }
+            let review = build_review_page(
+                &refs,
+                &dialog,
+                &navigation,
+                &name,
+                value.selected.clone(),
+                value.path.clone(),
+                reset_form.clone(),
+            );
+            let from_subpage = matches!(
+                navigation.visible_page_tag().as_deref(),
+                Some("add-search") | Some("add-match")
+            );
+            if from_subpage {
+                navigation.pop_to_tag("add-select");
+            }
+            dialog.set_title(&tr("Artwork"));
+            navigation.push(&review);
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace(&format!(
+                "after push visible={:?}",
+                navigation.visible_page_tag()
+            ));
+        })
+    };
+
     let open_search_page: Rc<dyn Fn()> = {
         let navigation = navigation.clone();
         let dialog = dialog.clone();
         let name_row = name_row.clone();
         let display_match = display_match.clone();
+        let go_to_artwork = go_to_artwork.clone();
         Rc::new(move || {
             if navigation.visible_page_tag().as_deref() == Some("add-search") {
                 return;
             }
             let query = name_row.text().trim().to_string();
-            let navigation_for_pick = navigation.clone();
             let display_match = display_match.clone();
+            let go_to_artwork = go_to_artwork.clone();
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
                 display_match(picked);
-                navigation_for_pick.pop();
+                go_to_artwork();
             });
             let page = add_search::build_search_page(&dialog, &query, on_pick);
             dialog.set_title(&tr("Search Steam"));
@@ -315,6 +459,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let navigation = navigation.clone();
         let state = state.clone();
         let match_row = match_row.clone();
+        let go_to_artwork = go_to_artwork.clone();
         move |_| {
             let value = state.borrow();
             if value.results.len() < 2 {
@@ -323,7 +468,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = {
                 let state = state.clone();
                 let match_row = match_row.clone();
-                let navigation = navigation.clone();
+                let go_to_artwork = go_to_artwork.clone();
                 Rc::new(move |picked| {
                     match_row.set_subtitle(&glib::markup_escape_text(&format!(
                         "{} · {}",
@@ -331,11 +476,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                     )));
                     let mut value = state.borrow_mut();
                     value.selected = Some(picked);
-                    navigation.pop();
+                    drop(value);
+                    go_to_artwork();
                 })
             };
-            let page = build_match_page(&value.results, value.selected.as_ref(), on_pick);
+            let (page, rows) = build_match_page(&value.results, value.selected.as_ref(), on_pick);
+            let selected_id = value.selected.as_ref().map(|item| item.id);
             navigation.push(&page);
+            focus_match_rows(rows, selected_id);
         }
     });
 
@@ -348,81 +496,28 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     });
 
-    // Enter in the name field opens the Steam search with the typed text,
-    // like the Search Steam button. AdwEntryRow's apply signal does not fire
-    // on Enter in this build (verified in the Flatpak rig: the handler is
-    // never called), so the Return key is caught in the capture phase on the
-    // row instead, before the entry below it can consume it. Capture also
-    // guarantees the apply signal cannot fire second and push twice; the
-    // guard in open_search_page covers any other double path.
-    let name_keys = gtk::EventControllerKey::new();
-    name_keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let open_search_page_for_keys = open_search_page.clone();
-    name_keys.connect_key_pressed(move |_, key, _, _| {
-        if key == gdk::Key::Return || key == gdk::Key::KP_Enter {
-            open_search_page_for_keys();
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    name_row.add_controller(name_keys.clone());
-
-    // A finished add with Add another on returns here. Clear the previous game
-    // so the next one starts from an empty form instead of looking unfinished.
-    let reset_form: Rc<dyn Fn()> = {
-        let state = state.clone();
-        let executable_row = executable_row.clone();
-        let name_row = name_row.clone();
-        let search_button = search_button.clone();
-        let continue_button = continue_button.clone();
-        let match_row = match_row.clone();
-        let match_spinner = match_spinner.clone();
-        let change_match = change_match.clone();
+    // Enter in the name field is the wizard's Continue: after choosing the
+    // executable the name row gets focus, so pressing Enter lands on the
+    // artwork page. Searching Steam stays on its own button.
+    let continue_for_name = continue_button.clone();
+    let go_to_artwork_for_name = go_to_artwork.clone();
+    crate::flow_keys::install_return_action(
+        &name_row,
         Rc::new(move || {
-            executable_row.set_subtitle(&tr("Choose the game executable first."));
-            name_row.set_text("");
-            name_row.set_sensitive(false);
-            search_button.set_sensitive(false);
-            continue_button.set_sensitive(false);
-            match_spinner.set_visible(false);
-            match_row.set_subtitle(&tr("Search to find a match"));
-            change_match.set_visible(false);
-            match_row.set_tooltip_text(None);
-            let mut value = state.borrow_mut();
-            value.path = None;
-            value.name.clear();
-            value.results.clear();
-            value.selected = None;
-        })
-    };
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace("name row return action");
+            if continue_for_name.is_sensitive() {
+                go_to_artwork_for_name();
+            }
+        }),
+    );
 
     continue_button.connect_clicked({
-        let dialog = dialog.clone();
-        let navigation = navigation.clone();
-        let state = state.clone();
-        let name_row = name_row.clone();
-        let refs = refs.clone();
-        move |_| {
-            let value = state.borrow().clone();
-            let name = name_row.text().trim().to_string();
-            if value.path.is_none() || name.is_empty() {
-                return;
-            }
-            let review = build_review_page(
-                &refs,
-                &dialog,
-                &navigation,
-                &name,
-                value.selected.clone(),
-                value.path.clone(),
-                reset_form.clone(),
-            );
-            dialog.set_title(&tr("Artwork"));
-            navigation.push(&review);
-        }
+        let go_to_artwork = go_to_artwork.clone();
+        move |_| go_to_artwork()
     });
 
+    let had_initial_path = initial_path.is_some();
     if let Some(path) = initial_path {
         apply_path(path);
         #[cfg(debug_assertions)]
@@ -439,6 +534,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // One drop area for the whole sheet, on every page of the navigation.
     if let Some(root) = dialog.child() {
         install_drop_targets(&root, &apply_path, &drop_overlay, false);
+        crate::flow_keys::install_enter_activates_button(&root);
     }
     // Once the overlay covers the sheet it owns the drop, so a file released
     // over an entry cannot be pasted into it as text.
@@ -484,6 +580,16 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     }
 
     crate::present_dialog("add", &dialog, &refs.window);
+    #[cfg(debug_assertions)]
+    crate::flow_keys::trace("add dialog presented");
+    if !had_initial_path {
+        crate::flow_keys::focus_when_ready(choose_button.clone().upcast(), "choose");
+    } else {
+        let name_row = name_row.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+            name_row.grab_focus();
+        });
+    }
     // Pin the opening page too, like every other dialog that fits. Without
     // this the select page keeps libadwaita's own natural height, which can
     // come up a few pixels short against its scroller and shows a scrollbar
@@ -509,7 +615,7 @@ fn build_review_page(
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
     let artwork_title: adw::WindowTitle = builder.object("artwork_title").expect("artwork title");
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
-    let slots_grid: gtk::Grid = builder.object("slots_grid").expect("slots grid");
+    let slots_grid: gtk::Box = builder.object("slots_grid").expect("slots grid");
     let install: gtk::Button = builder.object("install_button").expect("install button");
     let add_another: gtk::Switch = builder.object("add_another").expect("add another");
     let add_another_label: gtk::Label = builder
@@ -550,10 +656,47 @@ fn build_review_page(
         slot_cards.clone(),
         slot_columns.clone(),
     );
+    crate::flow_keys::install_grid_arrow_keys(&slots_grid, slot_cards.clone());
+    let focus_slot_card = {
+        let slot_cards = slot_cards.clone();
+        let install = install.clone();
+        let keys: Vec<String> = artwork_ui::slot_specs()
+            .iter()
+            .map(|spec| spec.key.to_string())
+            .collect();
+        Rc::new(move |chosen_key: &str, advance: bool| {
+            let cards = slot_cards.borrow();
+            let index = keys.iter().position(|key| key == chosen_key);
+            let target: Option<gtk::Widget> = if advance {
+                index
+                    .and_then(|index| cards.get(index + 1))
+                    .map(|card| card.clone().upcast())
+                    .or_else(|| Some(install.clone().upcast()))
+            } else {
+                index
+                    .and_then(|index| cards.get(index))
+                    .map(|card| card.clone().upcast())
+            };
+            drop(cards);
+            if let Some(target) = target {
+                let label = if advance { "next slot" } else { "same slot" };
+                crate::flow_keys::focus_when_ready(target, label);
+            }
+        })
+    };
+    let focus_first_slot = {
+        let slot_cards = slot_cards.clone();
+        Rc::new(move || {
+            if let Some(card) = slot_cards.borrow().first().cloned() {
+                crate::flow_keys::focus_when_ready(card.upcast(), "first slot");
+            }
+        })
+    };
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
     let holder: RebuildHolder = Rc::new(RefCell::new(None));
+    let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
     let rebuild: Rebuild = {
         let choices = choices.clone();
         let catalog = catalog.clone();
@@ -562,54 +705,108 @@ fn build_review_page(
         let slots_grid = slots_grid.clone();
         let slot_cards = slot_cards.clone();
         let slot_columns = slot_columns.clone();
+        let focus_slot_card = focus_slot_card.clone();
+        let card_handles = card_handles.clone();
         Rc::new(move || {
-            while let Some(child) = slots_grid.first_child() {
-                slots_grid.remove(&child);
-            }
             let catalog_value = catalog.borrow().clone();
-            let mut built = Vec::new();
-            for spec in artwork_ui::slot_specs().iter() {
-                let key = spec.key.to_string();
-                let catalog_for_card = catalog_value.clone();
-                let choices_for_card = choices.clone();
-                let holder_for_card = holder.clone();
-                let parent_for_card = parent.clone();
-                let card =
-                    artwork_ui::slot_card(catalog_value.as_ref(), &choices.borrow(), &key, {
-                        let key = key.clone();
-                        let catalog = catalog_for_card.clone();
-                        let choices = choices_for_card.clone();
-                        let holder = holder_for_card.clone();
-                        let parent = parent_for_card.clone();
-                        move || {
-                            let current = choices.borrow().get(&key).cloned();
-                            let holder_for_pick = holder.clone();
-                            let choices_for_pick = choices.clone();
-                            let key_for_pick = key.clone();
-                            let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
-                                choices_for_pick
-                                    .borrow_mut()
-                                    .insert(key_for_pick.clone(), url);
-                                if let Some(rebuild) = holder_for_pick.borrow().clone() {
-                                    rebuild();
-                                }
-                            });
-                            let Some(catalog) = catalog.as_ref() else {
-                                return;
-                            };
-                            artwork_ui::open_picker_dialog(
-                                &parent,
-                                &key,
-                                catalog,
-                                current.as_deref(),
-                                on_pick,
-                            );
-                        }
-                    });
-                built.push(card);
+            {
+                let mut handles = card_handles.borrow_mut();
+                if handles.is_empty() {
+                    // Build the cards once, with a spinner in the well, and
+                    // from then on only swap each card's picture: rebuilding
+                    // them on every catalog answer or pick would remove the
+                    // widget that holds keyboard focus, dropping focus out of
+                    // the sheet and taking its Escape shortcut with it.
+                    for spec in artwork_ui::slot_specs().iter() {
+                        let key = spec.key.to_string();
+                        let catalog_for_card = catalog.clone();
+                        let choices_for_card = choices.clone();
+                        let holder_for_card = holder.clone();
+                        let parent_for_card = parent.clone();
+                        let focus_for_card = focus_slot_card.clone();
+                        let slot_index = artwork_ui::slot_specs()
+                            .iter()
+                            .position(|candidate| candidate.key == spec.key)
+                            .unwrap_or(0);
+                        let handles_for_preview = card_handles.clone();
+                        let card = artwork_ui::slot_card(spec.key, {
+                            let key = key.clone();
+                            let catalog = catalog_for_card;
+                            let choices = choices_for_card;
+                            let holder = holder_for_card;
+                            let parent = parent_for_card;
+                            let focus_slot_card = focus_for_card;
+                            let handles = handles_for_preview;
+                            move || {
+                                let Some(catalog_value) = catalog.borrow().clone() else {
+                                    return;
+                                };
+                                let current = choices.borrow().get(&key).cloned();
+                                let holder_for_pick = holder.clone();
+                                let choices_for_pick = choices.clone();
+                                let key_for_pick = key.clone();
+                                let picked = Rc::new(Cell::new(false));
+                                let picked_for_pick = picked.clone();
+                                let on_pick: Rc<dyn Fn(String)> = Rc::new(move |url| {
+                                    picked_for_pick.set(true);
+                                    choices_for_pick
+                                        .borrow_mut()
+                                        .insert(key_for_pick.clone(), url);
+                                    if let Some(rebuild) = holder_for_pick.borrow().clone() {
+                                        rebuild();
+                                    }
+                                });
+                                // Live-preview browsed variants on this
+                                // slot's card in the background artwork page;
+                                // a cancelled preview restores the confirmed
+                                // artwork through this same callback.
+                                let on_preview_change: artwork_ui::PreviewChangeFn = {
+                                    let handles = handles.clone();
+                                    let catalog = catalog.clone();
+                                    let choices = choices.clone();
+                                    Rc::new(move |preview_url| {
+                                        if let Some(card) =
+                                            handles.borrow().get(slot_index).cloned()
+                                        {
+                                            match &preview_url {
+                                                Some((thumb, full)) => {
+                                                    card.show_preview(thumb, full)
+                                                }
+                                                None => card.show(
+                                                    catalog.borrow().as_ref(),
+                                                    &choices.borrow(),
+                                                ),
+                                            }
+                                        }
+                                    })
+                                };
+                                let picker = artwork_ui::open_picker_dialog(
+                                    &parent,
+                                    &key,
+                                    &catalog_value,
+                                    current.as_deref(),
+                                    on_pick,
+                                    on_preview_change,
+                                );
+                                let focus_slot_card = focus_slot_card.clone();
+                                let key_for_close = key.clone();
+                                picker.connect_closed(move |_| {
+                                    focus_slot_card(&key_for_close, picked.get());
+                                });
+                            }
+                        });
+                        handles.push(card);
+                    }
+                    let buttons: Vec<gtk::Button> =
+                        handles.iter().map(|card| card.button()).collect();
+                    *slot_cards.borrow_mut() = buttons.clone();
+                    artwork_ui::attach_slot_cards(&slots_grid, &buttons, slot_columns.get());
+                } else {
+                    for card in handles.iter() {
+                        card.show(catalog_value.as_ref(), &choices.borrow());
+                    }
+                }
             }
-            *slot_cards.borrow_mut() = built.clone();
-            artwork_ui::attach_slot_cards(&slots_grid, &built, slot_columns.get());
             ui_common::fit_dialog_to_content_later(&parent);
         })
     };
@@ -625,6 +822,7 @@ fn build_review_page(
     let rebuild_for_load = rebuild.clone();
     let install_for_load = install.clone();
     let toast_for_load = refs.toast.clone();
+    let focus_first_slot_for_load = focus_first_slot.clone();
     #[allow(unused_variables)]
     let parent_for_load = parent.clone();
     ui_common::run_async(
@@ -646,6 +844,7 @@ fn build_review_page(
             *catalog_for_load.borrow_mut() = Some(catalog_value);
             rebuild_for_load();
             install_for_load.set_sensitive(true);
+            focus_first_slot_for_load();
             #[cfg(debug_assertions)]
             if std::env::var_os("NONSTEAM_TEST_INSTALL").is_some() {
                 let install = install_for_load.clone();
@@ -659,12 +858,13 @@ fn build_review_page(
                 let catalog_value = catalog_for_load.borrow().clone().unwrap_or_default();
                 glib::timeout_add_seconds_local_once(1, move || {
                     let on_pick: Rc<dyn Fn(String)> = Rc::new(|_| {});
-                    artwork_ui::open_picker_dialog(
+                    let _ = artwork_ui::open_picker_dialog(
                         &parent,
                         "portrait",
                         &catalog_value,
                         None,
                         on_pick,
+                        Rc::new(|_| {}),
                     );
                 });
             }
@@ -776,7 +976,7 @@ fn build_match_page(
     results: &[artwork::SearchResult],
     selected: Option<&artwork::SearchResult>,
     on_pick: Rc<dyn Fn(artwork::SearchResult)>,
-) -> adw::NavigationPage {
+) -> (adw::NavigationPage, Rc<RefCell<Vec<adw::ActionRow>>>) {
     let page = adw::NavigationPage::builder()
         .title(tr("Matching game"))
         .tag("add-match")
@@ -790,6 +990,7 @@ fn build_match_page(
         .title(tr("Matching game"))
         .description(tr("Pick the game that matches your executable."))
         .build();
+    let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
     for item in results {
         let row = adw::ActionRow::builder()
             .title(&item.name)
@@ -813,15 +1014,44 @@ fn build_match_page(
             check.add_css_class("accent");
             row.add_suffix(&check);
         }
-        let item = item.clone();
-        let on_pick = on_pick.clone();
-        row.connect_activated(move |_| on_pick(item.clone()));
+        let item_for_activate = item.clone();
+        let on_pick_for_activate = on_pick.clone();
+        row.connect_activated(move |_| on_pick_for_activate(item_for_activate.clone()));
+        let item_for_return = item.clone();
+        let on_pick_for_return = on_pick.clone();
+        crate::flow_keys::install_return_action(
+            &row,
+            Rc::new(move || on_pick_for_return(item_for_return.clone())),
+        );
         group.add(&row);
+        rows.borrow_mut().push(row);
     }
+    crate::flow_keys::install_vertical_arrow_keys(&prefs_page, rows.clone());
     prefs_page.add(&group);
     toolbar.set_content(Some(&prefs_page));
     page.set_child(Some(&toolbar));
-    page
+    (page, rows)
+}
+
+/// Focus the picked row (or the first one) once the match page is on screen,
+/// so Enter picks a match and arrows move through the list.
+fn focus_match_rows(rows: Rc<RefCell<Vec<adw::ActionRow>>>, selected_id: Option<u64>) {
+    glib::timeout_add_local_once(std::time::Duration::from_millis(220), move || {
+        let rows = rows.borrow();
+        let target = selected_id
+            .and_then(|id| {
+                rows.iter()
+                    .find(|row| {
+                        row.subtitle()
+                            .is_some_and(|text| text.ends_with(&format!(" {id}")))
+                    })
+                    .cloned()
+            })
+            .or_else(|| rows.first().cloned());
+        if let Some(target) = target {
+            crate::flow_keys::focus_when_ready(target.upcast(), "match row");
+        }
+    });
 }
 
 fn install_drop_targets(

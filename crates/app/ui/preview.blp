@@ -3,83 +3,141 @@ using Adw 1;
 
 Adw.Dialog preview_dialog {
   title: "Artwork";
-  content-width: 960;
+  content-width: 1100;
+  content-height: 720;
 
-  Adw.ToolbarView {
-    [top]
-    Adw.HeaderBar {
-      title-widget: Adw.WindowTitle preview_title {
-        title: "Artwork";
+  Adw.ToastOverlay preview_toast {
+    child: Adw.ToolbarView preview_toolbar {
+      top-bar-style: flat;
+      extend-content-to-top-edge: true;
+      styles ["view-dark"]
+
+      [top]
+      Adw.HeaderBar preview_header {
+        styles ["flat", "header-osd"]
+        show-title: false;
+        show-start-title-buttons: false;
+        show-end-title-buttons: false;
+
+        [start]
+        Gtk.Button back_button {
+          icon-name: "go-previous-symbolic";
+          tooltip-text: "Close dialog";
+          styles ["flat"]
+        }
+
+        [end]
+        Gtk.Button use_button {
+          label: "Use this variant";
+          styles ["suggested-action"]
+        }
+      }
+
+      content: Gtk.Overlay preview_overlay {
+        Gtk.Box preview_stage {
+          orientation: vertical;
+
+          Adw.Carousel preview_carousel {
+            hexpand: true;
+            vexpand: true;
+            can-focus: false;
+            allow-long-swipes: false;
+          }
+        }
+
+        [overlay]
+        Gtk.Box preview_controls_start {
+          orientation: horizontal;
+          halign: start;
+          valign: end;
+          margin-bottom: 18;
+          margin-start: 18;
+          spacing: 6;
+
+          Gtk.Box navigation_controls {
+            spacing: 6;
+            styles ["osd-box"]
+
+            Gtk.Button previous_button {
+              icon-name: "go-previous-symbolic";
+              tooltip-text: "Previous variant";
+              styles ["flat"]
+            }
+
+            Gtk.Button next_button {
+              icon-name: "go-next-symbolic";
+              tooltip-text: "Next variant";
+              styles ["flat"]
+            }
+          }
+
+          Gtk.Box copy_controls {
+            spacing: 6;
+            styles ["osd-box"]
+
+            Gtk.Button copy_button {
+              icon-name: "edit-copy-symbolic";
+              tooltip-text: "Copy image";
+              styles ["flat"]
+            }
+          }
+        }
+
+        [overlay]
+        Gtk.Revealer caption_revealer {
+          halign: center;
+          valign: end;
+          margin-bottom: 18;
+          transition-type: crossfade;
+          can-target: false;
+
+          Gtk.Box caption_box {
+            styles ["osd-box"]
+
+            Gtk.Label caption_label {
+              halign: center;
+              justify: center;
+              wrap: true;
+              wrap-mode: word_char;
+              max-width-chars: 44;
+              styles ["heading"]
+            }
+          }
+        }
+
+        [overlay]
+        Gtk.Box zoom_controls {
+          orientation: horizontal;
+          halign: end;
+          valign: end;
+          margin-bottom: 18;
+          margin-end: 18;
+          styles ["osd-box"]
+
+          Gtk.Revealer reset_revealer {
+            reveal-child: false;
+            transition-type: slide_right;
+
+            Gtk.Button reset_zoom_button {
+              icon-name: "zoom-original-symbolic";
+              tooltip-text: "Reset zoom";
+              styles ["flat"]
+            }
+          }
+
+          Gtk.Button zoom_out_button {
+            icon-name: "zoom-out-symbolic";
+            tooltip-text: "Zoom out";
+            styles ["flat"]
+          }
+
+          Gtk.Button zoom_in_button {
+            icon-name: "zoom-in-symbolic";
+            tooltip-text: "Zoom in";
+            styles ["flat"]
+          }
+        }
       };
-
-      [start]
-      Gtk.Button previous_button {
-        icon-name: "go-previous-symbolic";
-        tooltip-text: "Previous variant";
-        styles ["flat"]
-      }
-
-      Gtk.Button next_button {
-        icon-name: "go-next-symbolic";
-        tooltip-text: "Next variant";
-        styles ["flat"]
-      }
-
-      [end]
-      Gtk.Button reset_zoom_button {
-        label: "1:1";
-        tooltip-text: "Reset zoom";
-        styles ["flat"]
-      }
-
-      Gtk.Button zoom_in_button {
-        icon-name: "zoom-in-symbolic";
-        tooltip-text: "Zoom in";
-        styles ["flat"]
-      }
-
-      Gtk.Button zoom_out_button {
-        icon-name: "zoom-out-symbolic";
-        tooltip-text: "Zoom out";
-        styles ["flat"]
-      }
-    }
-
-    content: Gtk.ScrolledWindow {
-      hexpand: true;
-      vexpand: true;
-      propagate-natural-height: true;
-      hscrollbar-policy: automatic;
-      vscrollbar-policy: automatic;
-
-      Gtk.Picture preview_picture {
-        content-fit: contain;
-        can-shrink: false;
-        hexpand: true;
-        vexpand: true;
-      }
     };
-
-    [bottom]
-    Gtk.Box {
-      spacing: 12;
-      margin-top: 10;
-      margin-bottom: 10;
-      margin-start: 18;
-      margin-end: 18;
-
-      Gtk.Label dimensions_label {
-        hexpand: true;
-        xalign: 0;
-        ellipsize: middle;
-        single-line-mode: true;
-        styles ["dim-label"]
-      }
-
-      Gtk.Button use_button {
-        label: "Use this variant";
-        styles ["suggested-action"]
-      }
-    }
   }
 }

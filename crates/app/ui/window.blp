@@ -34,26 +34,12 @@ Adw.ApplicationWindow window {
           revealed: false;
         }
 
+        // No child in the template: the grid is a custom widget built in
+        // code (library::LibraryGrid), which a blueprint cannot name.
         Gtk.ScrolledWindow scroller {
           vexpand: true;
           hscrollbar-policy: never;
           vscrollbar-policy: automatic;
-
-          Gtk.FlowBox flow {
-            selection-mode: none;
-            homogeneous: true;
-            styles ["background"]
-            column-spacing: 12;
-            row-spacing: 12;
-            margin-top: 18;
-            margin-bottom: 18;
-            margin-start: 18;
-            margin-end: 18;
-            min-children-per-line: 2;
-            max-children-per-line: 12;
-            valign: start;
-            halign: fill;
-          }
         }
 
         Adw.StatusPage empty_page {
