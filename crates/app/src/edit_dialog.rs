@@ -508,6 +508,7 @@ fn open_variant_editor(
                 let status = status_for_card;
                 let handles = card_handles.clone();
                 let on_artwork_picked = on_artwork_picked.clone();
+                let game_for_preview = game.clone();
                 move || {
                     let Some(catalog_value) = catalog.borrow().clone() else {
                         return;
@@ -542,11 +543,22 @@ fn open_variant_editor(
                         let handles = handles.clone();
                         let catalog = catalog.clone();
                         let choices = choices.clone();
+                        let game = game_for_preview.clone();
                         Rc::new(move |preview_url| {
                             if let Some(card) = handles.borrow().get(index).cloned() {
                                 match &preview_url {
                                     Some((thumb, full)) => card.show_preview(thumb, full),
-                                    None => card.show(catalog.borrow().as_ref(), &choices.borrow()),
+                                    None => {
+                                        // Restore what is actually saved for
+                                        // this slot (grid files on disk, with
+                                        // this session's picks winning), not
+                                        // just the Steam catalog fallback.
+                                        let mut shown = existing_artwork_urls(&game);
+                                        for (key, url) in choices.borrow().iter() {
+                                            shown.insert(key.clone(), url.clone());
+                                        }
+                                        card.show(catalog.borrow().as_ref(), &shown);
+                                    }
                                 }
                             }
                         })
