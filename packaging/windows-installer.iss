@@ -7,6 +7,9 @@
 #ifndef InstallerOutputDir
   #define InstallerOutputDir "..\dist"
 #endif
+#ifndef IconFile
+  #define IconFile "..\crates\app\icons\nonsteam-games-installer.ico"
+#endif
 
 [Setup]
 AppId={{7C1E3A9B-6F4D-4A2B-9C8E-3D5F7A1B2C44}
@@ -29,6 +32,7 @@ WizardStyle=modern
 SetupLogging=yes
 CloseApplications=yes
 UninstallDisplayIcon={app}\launcher.exe
+SetupIconFile={#IconFile}
 VersionInfoCompany=nonsteam games
 VersionInfoDescription=nonsteam games installer
 VersionInfoProductName=nonsteam games
@@ -45,8 +49,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\nonsteam games"; Filename: "{app}\launcher.exe"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"
-Name: "{autodesktop}\nonsteam games"; Filename: "{app}\launcher.exe"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\nonsteam games"; Filename: "{app}\launcher.exe"; IconFilename: "{app}\nonsteam-games.ico"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"
+Name: "{autodesktop}\nonsteam games"; Filename: "{app}\launcher.exe"; IconFilename: "{app}\nonsteam-games.ico"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\launcher.exe"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; Description: "{cm:LaunchProgram,nonsteam games}"; Flags: nowait postinstall skipifsilent

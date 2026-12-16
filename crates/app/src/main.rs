@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;

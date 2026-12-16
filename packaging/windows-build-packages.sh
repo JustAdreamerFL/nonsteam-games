@@ -4,6 +4,7 @@
 set -euo pipefail
 VERSION=${1:?version}
 OUT=${2:-dist}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TARGET=${CARGO_TARGET_DIR:-target}/x86_64-pc-windows-gnullvm/release
 APP=$TARGET/nonsteam-games.exe
 LAUNCHER=$TARGET/launcher.exe
@@ -117,6 +118,7 @@ say "installable runtime staged"
 copy_locales "$INSTALLED"
 cp "$LAUNCHER" "$INSTALLED/launcher.exe"
 cp "$UPDATER" "$INSTALLED/updater.exe"
+cp "$ROOT/crates/app/icons/nonsteam-games.ico" "$INSTALLED/nonsteam-games.ico"
 echo "$VERSION" > "$INSTALLED/current.txt"
 cat > "$INSTALLED/update.json" <<'UPDATE'
 {
@@ -142,6 +144,7 @@ say "installable tree ready"
 PORTABLE="$OUT/win-portable"
 copy_runtime "$PORTABLE" "$APP"
 copy_locales "$PORTABLE"
+cp "$ROOT/crates/app/icons/nonsteam-games.ico" "$PORTABLE/nonsteam-games.ico"
 cat > "$PORTABLE/nonsteam-games.cmd" <<'CMD'
 @echo off
 set DIR=%~dp0

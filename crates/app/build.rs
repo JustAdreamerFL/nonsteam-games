@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+include!("../../packaging/windows-icon-build.rs");
+
 const UI_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/ui";
 const ICONS_PREFIX: &str = "/io/github/justadreamerfl/NonSteamGamesRs/icons";
 
@@ -12,6 +14,7 @@ fn main() {
     let ui_dir = manifest_dir.join("ui").join("generated");
     let icons_dir = manifest_dir.join("icons");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("out dir"));
+    embed_windows_icon(&manifest_dir, &out_dir, "icons/nonsteam-games.ico");
     let target = out_dir.join("resources.gresource");
     let manifest = out_dir.join("resources.gresource.xml");
 

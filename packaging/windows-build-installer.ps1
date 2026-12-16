@@ -11,7 +11,8 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $StagingDir = (Resolve-Path $StagingDir).Path
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$OutDir = (Resolve-Path $OutDir).Path
+$outDir = (Resolve-Path $OutDir).Path
+$IconFile = (Resolve-Path (Join-Path $scriptRoot '..\crates\app\icons\nonsteam-games-installer.ico')).Path
 
 if (-not (Test-Path (Join-Path $StagingDir "versions\$Version\nonsteam-games.exe"))) {
   throw "staging tree has no versions\$Version\nonsteam-games.exe: $StagingDir"
@@ -34,6 +35,7 @@ $iss = Join-Path $scriptRoot 'windows-installer.iss'
 & $Iscc "/DMyAppVersion=$Version" `
   "/DStagingDir=$StagingDir" `
   "/DInstallerOutputDir=$OutDir" `
+  "/DIconFile=$IconFile" `
   $iss
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 

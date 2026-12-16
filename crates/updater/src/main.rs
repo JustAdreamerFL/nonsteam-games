@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use anyhow::{Context, Result, bail};
 use nonsteam_updater::{InstallLayout, default_arch, default_os};
 use std::env;

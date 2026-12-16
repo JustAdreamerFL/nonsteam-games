@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use anyhow::{Context, Result, bail};
 use nonsteam_updater::{CappedLog, InstallLayout, RELAUNCH_FLAG};
 use std::env;
