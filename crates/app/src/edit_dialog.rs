@@ -306,6 +306,48 @@ fn open_variant_editor_for_edit(
     editor
 }
 
+/// The artwork already on disk for this game, by slot key: the paths the
+/// library listing found in the grid directory, plus the standard PNG
+/// filenames this app writes there (which also covers a save made earlier
+/// in the same edit session, before the listing is refreshed).
+fn existing_artwork_urls(game: &steam::LibraryGame) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut insert_path = |key: &str, path: &std::path::Path| {
+        if path.is_file() {
+            out.insert(key.to_string(), path.to_string_lossy().into_owned());
+        }
+    };
+    if let Some(path) = &game.wide {
+        insert_path("wide", path);
+    }
+    if let Some(path) = &game.portrait {
+        insert_path("portrait", path);
+    }
+    if let Some(path) = &game.hero {
+        insert_path("hero", path);
+    }
+    insert_path("icon", &game.icon);
+    if let Some(root) = nonsteam_core::paths::steam_root()
+        && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
+    {
+        let grid = nonsteam_core::paths::grid_dir(&config);
+        for (key, filename) in [
+            ("wide", format!("{}.png", game.appid)),
+            ("portrait", format!("{}p.png", game.appid)),
+            ("hero", format!("{}_hero.png", game.appid)),
+            ("logo", format!("{}_logo.png", game.appid)),
+            ("icon", format!("{}_icon.png", game.appid)),
+        ] {
+            let path = grid.join(filename);
+            if path.is_file() {
+                out.entry(key.to_string())
+                    .or_insert_with(|| path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    out
+}
+
 /// The artwork row follows the key state: with a key it opens the variant
 /// editor, without one it offers the stacked setup dialog instead.
 fn refresh_artwork_row(row: &adw::ActionRow, button: &gtk::Button) {
@@ -534,6 +576,7 @@ fn open_variant_editor(
         let choices = choices_for_load.clone();
         let status = status_for_load.clone();
         let handles = card_handles.clone();
+        let game_for_done = game.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
@@ -551,8 +594,16 @@ fn open_variant_editor(
                     }
                 };
                 *catalog_slot.borrow_mut() = Some(catalog_value.clone());
+                // Cards start from the artwork already on disk for this
+                // game, not from the Steam catalog: a variant saved in an
+                // earlier session must still be what the editor opens on,
+                // with this session's picks taking precedence once made.
+                let mut shown = existing_artwork_urls(&game_for_done);
+                for (key, url) in choices.borrow().iter() {
+                    shown.insert(key.clone(), url.clone());
+                }
                 for card in handles.borrow().iter() {
-                    card.show(Some(&catalog_value), &choices.borrow());
+                    card.show(Some(&catalog_value), &shown);
                 }
                 if !failed {
                     status.set_label("");
