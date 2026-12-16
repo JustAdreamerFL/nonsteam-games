@@ -535,6 +535,30 @@ fn picker_center_margin(sheet_width: i32, tile_width: i32, tile_count: i32) -> i
     18 + extra
 }
 
+/// Scroll the picker so the tile at `index` is centred in its scroller.
+/// Bounds are taken relative to the scroller itself, so the current scroll
+/// value plus the child's offset from the scroller's top edge gives the
+/// content coordinate to aim at. Returns quietly while the picker is still
+/// hidden behind the preview (no allocation to measure yet); the caller
+/// retries shortly after the preview closes.
+fn scroll_flow_to_index(flow: &gtk::FlowBox, scroller: &gtk::ScrolledWindow, index: usize) {
+    let Some(child) = flow.child_at_index(index as i32) else {
+        return;
+    };
+    let Some(bounds) = child.compute_bounds(scroller) else {
+        return;
+    };
+    let adjustment = scroller.vadjustment();
+    let viewport_height = f64::from(scroller.height());
+    if viewport_height <= 0.0 {
+        return;
+    }
+    let target = adjustment.value() + f64::from(bounds.y()) + f64::from(bounds.height()) / 2.0
+        - viewport_height / 2.0;
+    let max = (adjustment.upper() - adjustment.page_size()).max(0.0);
+    adjustment.set_value(target.clamp(0.0, max));
+}
+
 pub fn open_picker_dialog(
     parent: &adw::Dialog,
     key: &str,
@@ -585,14 +609,64 @@ pub fn open_picker_dialog(
             let on_pick = on_use_with_close.clone();
             let parent = parent.clone();
             let key = key.to_string();
-            button.connect_clicked(move |_| {
-                open_preview_dialog(
-                    &parent,
-                    &key,
-                    items_for_click.clone(),
-                    index,
-                    on_pick.clone(),
-                );
+            button.connect_clicked({
+                let tiles = tiles.clone();
+                let flow = flow.clone();
+                let scroller = scroller.clone();
+                move |_| {
+                    // The preview reports every variant it lands on, so the
+                    // picker behind it follows along: the viewed tile is
+                    // marked and scrolled into view, and when the preview
+                    // closes focus lands back on that same tile.
+                    let last_viewed = Rc::new(Cell::new(index));
+                    let on_view_change: Rc<dyn Fn(usize)> = {
+                        let tiles = tiles.clone();
+                        let flow = flow.clone();
+                        let scroller = scroller.clone();
+                        let last_viewed = last_viewed.clone();
+                        Rc::new(move |viewed| {
+                            last_viewed.set(viewed);
+                            for (i, tile) in tiles.borrow().iter().enumerate() {
+                                if let Ok(toggle) = tile.clone().downcast::<gtk::ToggleButton>() {
+                                    toggle.set_active(i == viewed);
+                                }
+                            }
+                            scroll_flow_to_index(&flow, &scroller, viewed);
+                        })
+                    };
+                    let preview = open_preview_dialog(
+                        &parent,
+                        &key,
+                        items_for_click.clone(),
+                        index,
+                        on_pick.clone(),
+                        on_view_change,
+                    );
+                    let tiles = tiles.clone();
+                    let flow = flow.clone();
+                    let scroller = scroller.clone();
+                    preview.connect_closed(move |_| {
+                        let viewed = last_viewed.get();
+                        if let Some(tile) = tiles.borrow().get(viewed).cloned() {
+                            if let Ok(toggle) = tile.clone().downcast::<gtk::ToggleButton>() {
+                                toggle.set_active(true);
+                            }
+                            crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
+                        }
+                        let flow_for_scroll = flow.clone();
+                        let scroller_for_scroll = scroller.clone();
+                        glib::timeout_add_local_once(
+                            std::time::Duration::from_millis(50),
+                            move || {
+                                scroll_flow_to_index(
+                                    &flow_for_scroll,
+                                    &scroller_for_scroll,
+                                    viewed,
+                                );
+                            },
+                        );
+                    });
+                }
             });
             flow.append(&button);
             // Expand the flow box cell to the row width: with a single tile
@@ -613,7 +687,7 @@ pub fn open_picker_dialog(
             let items = items.clone();
             let on_pick = on_use_with_close.clone();
             gtk::glib::timeout_add_seconds_local_once(1, move || {
-                open_preview_dialog(&parent, &key, items, 0, on_pick);
+                let _ = open_preview_dialog(&parent, &key, items, 0, on_pick, Rc::new(|_| {}));
             });
         }
     }
@@ -737,8 +811,16 @@ fn open_preview_dialog(
     items: Vec<PreviewItem>,
     start_index: usize,
     on_use: Rc<dyn Fn(String)>,
-) {
-    crate::preview_viewer::open_preview_dialog(parent, key, items, start_index, on_use);
+    on_view_change: Rc<dyn Fn(usize)>,
+) -> adw::Dialog {
+    crate::preview_viewer::open_preview_dialog(
+        parent,
+        key,
+        items,
+        start_index,
+        on_use,
+        on_view_change,
+    )
 }
 
 fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {

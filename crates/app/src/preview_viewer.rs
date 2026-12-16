@@ -53,7 +53,8 @@ pub(crate) fn open_preview_dialog(
     items: Vec<PreviewItem>,
     start_index: usize,
     on_use: Rc<dyn Fn(String)>,
-) {
+    on_view_change: Rc<dyn Fn(usize)>,
+) -> adw::Dialog {
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_DIALOG_METRICS").is_some() {
         println!(
@@ -248,6 +249,7 @@ pub(crate) fn open_preview_dialog(
     }
 
     if len > 0 {
+        on_view_change(start_index);
         update_caption(start_index);
         load_page(start_index);
         if start_index + 1 < len {
@@ -315,6 +317,7 @@ pub(crate) fn open_preview_dialog(
         let update_caption = update_caption.clone();
         let apply_zoom_ui = apply_zoom_ui.clone();
         let load_page = load_page.clone();
+        let on_view_change = on_view_change.clone();
         carousel.connect_position_notify(move |carousel| {
             if len == 0 {
                 return;
@@ -333,6 +336,7 @@ pub(crate) fn open_preview_dialog(
                 old_page.spinner.set_visible(false);
             }
             current.set(new_index);
+            on_view_change(new_index);
             if let Some(new_page) = pages.get(new_index)
                 && !new_page.loaded.get()
             {
@@ -597,4 +601,5 @@ pub(crate) fn open_preview_dialog(
     crate::present_dialog("artwork-preview", &dialog, parent);
     let use_for_focus = use_button.clone();
     crate::flow_keys::focus_when_ready(use_for_focus.upcast(), "preview use");
+    dialog
 }
