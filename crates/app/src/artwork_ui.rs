@@ -282,17 +282,7 @@ impl SlotCard {
         self.load_generation.set(generation);
         match catalog {
             Some(catalog) => match selected_url(catalog, choices, &self.key) {
-                Some(url) => {
-                    self.empty_label.set_visible(false);
-                    self.picture.set_visible(true);
-                    load_picture(
-                        &self.picture,
-                        Some(&self.spinner_slot),
-                        Some(&self.empty_label),
-                        &url,
-                        Some((self.load_generation.clone(), generation)),
-                    );
-                }
+                Some(url) => self.show_url(&url),
                 None => {
                     // Nothing to show and nothing loading: say so instead of
                     // leaving a bare grey well that reads as "still loading".
@@ -307,6 +297,25 @@ impl SlotCard {
                 self.spinner_slot.set_visible(true);
             }
         }
+    }
+
+    /// Show one specific artwork URL in this slot's well, regardless of the
+    /// confirmed choice. Used for the live preview while browsing variants
+    /// in the preview viewer: the background card follows along immediately,
+    /// and showing the confirmed artwork again (through `show`) is what a
+    /// cancelled preview restores it to.
+    pub fn show_url(&self, url: &str) {
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
+        self.empty_label.set_visible(false);
+        self.picture.set_visible(true);
+        load_picture(
+            &self.picture,
+            Some(&self.spinner_slot),
+            Some(&self.empty_label),
+            url,
+            Some((self.load_generation.clone(), generation)),
+        );
     }
 }
 
@@ -580,6 +589,7 @@ pub fn open_picker_dialog(
     catalog: &ArtworkCatalog,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
+    on_preview_change: Rc<dyn Fn(Option<String>)>,
 ) -> adw::Dialog {
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
@@ -638,6 +648,7 @@ pub fn open_picker_dialog(
                 let flow = flow.clone();
                 let scroller = scroller.clone();
                 let focused_index = focused_index.clone();
+                let on_preview_change = on_preview_change.clone();
                 move |_| {
                     // The preview reports every variant it lands on, so the
                     // picker behind it follows along with focus and scroll.
@@ -645,13 +656,28 @@ pub fn open_picker_dialog(
                     // keeps its active mark until the user actually presses
                     // Enter or the Use button in the preview. Escape and
                     // Back therefore leave the slot's artwork unchanged.
+                    let used = Rc::new(Cell::new(false));
+                    let on_use_tracked: Rc<dyn Fn(String)> = {
+                        let used = used.clone();
+                        let on_pick = on_pick.clone();
+                        Rc::new(move |url| {
+                            used.set(true);
+                            on_pick(url);
+                        })
+                    };
                     let on_view_change: Rc<dyn Fn(usize)> = {
                         let flow = flow.clone();
                         let scroller = scroller.clone();
                         let focused_index = focused_index.clone();
+                        let on_preview_change = on_preview_change.clone();
+                        let items = items_for_click.clone();
                         Rc::new(move |viewed| {
                             focused_index.set(viewed);
                             scroll_flow_to_index(&flow, &scroller, viewed);
+                            // Live-apply the viewed variant on the background
+                            // slot card, without confirming it: closing the
+                            // preview unused restores the confirmed artwork.
+                            on_preview_change(items.get(viewed).map(|item| item.url.clone()));
                         })
                     };
                     let preview = open_preview_dialog(
@@ -659,14 +685,19 @@ pub fn open_picker_dialog(
                         &key,
                         items_for_click.clone(),
                         index,
-                        on_pick.clone(),
+                        on_use_tracked,
                         on_view_change,
                     );
                     let tiles = tiles.clone();
                     let flow = flow.clone();
                     let scroller = scroller.clone();
                     let focused_for_closed = focused_index.clone();
+                    let used_for_closed = used.clone();
+                    let on_preview_change_for_closed = on_preview_change.clone();
                     preview.connect_closed(move |_| {
+                        if !used_for_closed.get() {
+                            on_preview_change_for_closed(None);
+                        }
                         let viewed = focused_for_closed.get();
                         if let Some(tile) = tiles.borrow().get(viewed).cloned() {
                             crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
@@ -724,8 +755,31 @@ pub fn open_picker_dialog(
             let key = key.to_string();
             let items = items.clone();
             let on_pick = on_use_with_close.clone();
+            let on_preview_change = on_preview_change.clone();
             gtk::glib::timeout_add_seconds_local_once(1, move || {
-                let _ = open_preview_dialog(&parent, &key, items, 0, on_pick, Rc::new(|_| {}));
+                let used = Rc::new(Cell::new(false));
+                let on_use_tracked: Rc<dyn Fn(String)> = {
+                    let used = used.clone();
+                    let on_pick = on_pick.clone();
+                    Rc::new(move |url| {
+                        used.set(true);
+                        on_pick(url);
+                    })
+                };
+                let on_view_change: Rc<dyn Fn(usize)> = {
+                    let items = items.clone();
+                    let on_preview_change = on_preview_change.clone();
+                    Rc::new(move |viewed| {
+                        on_preview_change(items.get(viewed).map(|item| item.url.clone()));
+                    })
+                };
+                let preview =
+                    open_preview_dialog(&parent, &key, items, 0, on_use_tracked, on_view_change);
+                preview.connect_closed(move |_| {
+                    if !used.get() {
+                        on_preview_change(None);
+                    }
+                });
             });
         }
     }

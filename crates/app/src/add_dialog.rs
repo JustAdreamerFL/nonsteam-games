@@ -725,6 +725,11 @@ fn build_review_page(
                         let holder_for_card = holder.clone();
                         let parent_for_card = parent.clone();
                         let focus_for_card = focus_slot_card.clone();
+                        let slot_index = artwork_ui::slot_specs()
+                            .iter()
+                            .position(|candidate| candidate.key == spec.key)
+                            .unwrap_or(0);
+                        let handles_for_preview = card_handles.clone();
                         let card = artwork_ui::slot_card(spec.key, {
                             let key = key.clone();
                             let catalog = catalog_for_card;
@@ -732,6 +737,7 @@ fn build_review_page(
                             let holder = holder_for_card;
                             let parent = parent_for_card;
                             let focus_slot_card = focus_for_card;
+                            let handles = handles_for_preview;
                             move || {
                                 let Some(catalog_value) = catalog.borrow().clone() else {
                                     return;
@@ -751,12 +757,35 @@ fn build_review_page(
                                         rebuild();
                                     }
                                 });
+                                // Live-preview browsed variants on this
+                                // slot's card in the background artwork page;
+                                // a cancelled preview restores the confirmed
+                                // artwork through this same callback.
+                                let on_preview_change: Rc<dyn Fn(Option<String>)> = {
+                                    let handles = handles.clone();
+                                    let catalog = catalog.clone();
+                                    let choices = choices.clone();
+                                    Rc::new(move |preview_url| {
+                                        if let Some(card) =
+                                            handles.borrow().get(slot_index).cloned()
+                                        {
+                                            match &preview_url {
+                                                Some(url) => card.show_url(url),
+                                                None => card.show(
+                                                    catalog.borrow().as_ref(),
+                                                    &choices.borrow(),
+                                                ),
+                                            }
+                                        }
+                                    })
+                                };
                                 let picker = artwork_ui::open_picker_dialog(
                                     &parent,
                                     &key,
                                     &catalog_value,
                                     current.as_deref(),
                                     on_pick,
+                                    on_preview_change,
                                 );
                                 let focus_slot_card = focus_slot_card.clone();
                                 let key_for_close = key.clone();
@@ -834,6 +863,7 @@ fn build_review_page(
                         &catalog_value,
                         None,
                         on_pick,
+                        Rc::new(|_| {}),
                     );
                 });
             }

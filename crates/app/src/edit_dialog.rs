@@ -493,12 +493,29 @@ fn open_variant_editor(
                             status.set_label(&tr("Artwork is ready"));
                         })
                     };
+                    // Live-preview browsed variants on this slot's card in
+                    // the background artwork dialog; a cancelled preview
+                    // restores the confirmed artwork through this callback.
+                    let on_preview_change: Rc<dyn Fn(Option<String>)> = {
+                        let handles = handles.clone();
+                        let catalog = catalog.clone();
+                        let choices = choices.clone();
+                        Rc::new(move |preview_url| {
+                            if let Some(card) = handles.borrow().get(index).cloned() {
+                                match &preview_url {
+                                    Some(url) => card.show_url(url),
+                                    None => card.show(catalog.borrow().as_ref(), &choices.borrow()),
+                                }
+                            }
+                        })
+                    };
                     let _ = artwork_ui::open_picker_dialog(
                         &parent,
                         &key,
                         &catalog_value,
                         current.as_deref(),
                         on_pick,
+                        on_preview_change,
                     );
                 }
             });
@@ -554,6 +571,7 @@ fn open_variant_editor(
                             &catalog_value,
                             None,
                             on_pick,
+                            Rc::new(|_| {}),
                         );
                     });
                 }
