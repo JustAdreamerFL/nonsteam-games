@@ -51,11 +51,15 @@ Adw.NavigationPage select_page {
         }
       }
 
-      // Always visible: the match section reserves its height from the
-      // first frame, so showing the spinner and swapping it for the result
-      // never changes the sheet height.
+      // Hidden until an executable is chosen: before that there is no name
+      // and no match to show, and the match section only adds a second empty
+      // form row to the first step. It appears together with the name row as
+      // soon as apply_path starts the automatic suggestion pass, and stays
+      // visible through searching and the result so the sheet keeps its
+      // height while the spinner runs.
       Adw.PreferencesGroup match_group {
         title: "Steam match";
+        visible: false;
 
         Adw.ActionRow match_row {
           title: "Matching game";

@@ -99,6 +99,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     match_row.set_subtitle_lines(1);
     change_match.set_label(&tr("Change…"));
     change_match.set_visible(false);
+    match_group.set_visible(false);
     // Enter on the focused rows runs their action, so the keyboard never
     // lands on a row that ignores the key.
     crate::flow_keys::install_return_action(&executable_row, {
@@ -192,6 +193,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // own page and is opened by the Search Steam button.
     let run_auto_search: Rc<dyn Fn()> = {
         let state = state.clone();
+        let match_group = match_group.clone();
         let match_row = match_row.clone();
         let match_spinner = match_spinner.clone();
         let change_match = change_match.clone();
@@ -208,6 +210,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let dialog = dialog.clone();
         Rc::new(move || {
             let term = name_row.text().trim().to_string();
+            match_group.set_visible(true);
             change_match.set_visible(false);
             match_row.set_tooltip_text(None);
             if term.is_empty() {
@@ -340,6 +343,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let name_row = name_row.clone();
         let search_button = search_button.clone();
         let continue_button = continue_button.clone();
+        let match_group = match_group.clone();
         let match_row = match_row.clone();
         let match_spinner = match_spinner.clone();
         let change_match = change_match.clone();
@@ -352,6 +356,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             name_row.set_sensitive(false);
             search_button.set_sensitive(false);
             continue_button.set_sensitive(false);
+            match_group.set_visible(false);
             match_spinner.set_visible(false);
             match_row.set_subtitle(&tr("Search to find a match"));
             change_match.set_visible(false);
