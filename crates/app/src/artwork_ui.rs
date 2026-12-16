@@ -417,6 +417,10 @@ where
     label.set_xalign(0.0);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label.set_single_line_mode(true);
+    // Cap the label's natural measure so the card's natural width is its
+    // designed width; the WrapBox allocates each card at its natural size,
+    // so a long slot name would otherwise widen the whole card.
+    label.set_max_width_chars(1);
     label.set_size_request(-1, 34);
     label.set_valign(gtk::Align::Start);
     label.add_css_class("caption");
@@ -587,32 +591,27 @@ fn load_picture(
     }
 }
 
-/// Start/end margin that centers this slot's tile rows in a sheet of the
-/// given width: the flow box's own 18 px template margins plus half the
-/// width left over after the widest row. The column spacing between tiles
-/// is 12 px.
-fn picker_center_margin(sheet_width: i32, tile_width: i32, tile_count: i32) -> i32 {
-    let available = (sheet_width - 36).max(0);
-    let per_line = ((available + 12) / (tile_width + 12)).clamp(1, 4);
-    let in_row = per_line.min(tile_count).max(1);
-    let content_width = in_row * tile_width + (in_row - 1) * 12;
-    let extra = ((available - content_width) / 2).max(0);
-    18 + extra
-}
-
 /// Scroll the picker so the tile at `index` is centred in its scroller.
 /// Bounds are taken relative to the scroller itself, so the current scroll
 /// value plus the child's offset from the scroller's top edge gives the
 /// content coordinate to aim at. Returns quietly while the picker is still
 /// hidden behind the preview (no allocation to measure yet); the caller
 /// retries shortly after the preview closes.
-fn scroll_flow_to_index(flow: &gtk::FlowBox, scroller: &gtk::ScrolledWindow, index: usize) {
-    let Some(child) = flow.child_at_index(index as i32) else {
+fn scroll_tile_to_index(
+    tiles: &Rc<RefCell<Vec<gtk::Button>>>,
+    scroller: &gtk::ScrolledWindow,
+    index: usize,
+) {
+    let Some(tile) = tiles.borrow().get(index).cloned() else {
         return;
     };
-    let Some(bounds) = child.compute_bounds(scroller) else {
+    let Some(bounds) = tile.compute_bounds(scroller) else {
         return;
     };
+    scroll_tile_bounds_into_view(scroller, bounds);
+}
+
+fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::graphene::Rect) {
     let adjustment = scroller.vadjustment();
     let viewport_height = f64::from(scroller.height());
     if viewport_height <= 0.0 {
@@ -635,12 +634,8 @@ pub fn open_picker_dialog(
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
     let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
-    // Record the blueprint width before the tiles are appended: afterwards
-    // the live content width already reflects their margins, and every
-    // staged-width calculation downstream would chase its own allocation.
-    ui_common::register_dialog_design_width(&dialog, 680);
     let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
-    let flow: gtk::FlowBox = builder.object("picker_flow").expect("picker flow");
+    let wrap: adw::WrapBox = builder.object("picker_wrap").expect("picker wrap");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
 
@@ -672,7 +667,6 @@ pub fn open_picker_dialog(
             items.len(),
             current.is_some()
         ));
-        flow.set_focusable(false);
         for (index, item) in items.iter().enumerate() {
             let button = picker_tile(item, current == Some(item.url.as_str()), key);
             tiles
@@ -690,7 +684,6 @@ pub fn open_picker_dialog(
             button.add_controller(focus_controller);
             button.connect_clicked({
                 let tiles = tiles.clone();
-                let flow = flow.clone();
                 let scroller = scroller.clone();
                 let focused_index = focused_index.clone();
                 let on_preview_change = on_preview_change.clone();
@@ -711,14 +704,14 @@ pub fn open_picker_dialog(
                         })
                     };
                     let on_view_change: Rc<dyn Fn(usize)> = {
-                        let flow = flow.clone();
+                        let tiles = tiles.clone();
                         let scroller = scroller.clone();
                         let focused_index = focused_index.clone();
                         let on_preview_change = on_preview_change.clone();
                         let items = items_for_click.clone();
                         Rc::new(move |viewed| {
                             focused_index.set(viewed);
-                            scroll_flow_to_index(&flow, &scroller, viewed);
+                            scroll_tile_to_index(&tiles, &scroller, viewed);
                             // Live-apply the viewed variant on the background
                             // slot card, without confirming it: closing the
                             // preview unused restores the confirmed artwork.
@@ -738,7 +731,6 @@ pub fn open_picker_dialog(
                         on_view_change,
                     );
                     let tiles = tiles.clone();
-                    let flow = flow.clone();
                     let scroller = scroller.clone();
                     let focused_for_closed = focused_index.clone();
                     let used_for_closed = used.clone();
@@ -751,13 +743,13 @@ pub fn open_picker_dialog(
                         if let Some(tile) = tiles.borrow().get(viewed).cloned() {
                             crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
                         }
-                        let flow_for_scroll = flow.clone();
+                        let tiles_for_scroll = tiles.clone();
                         let scroller_for_scroll = scroller.clone();
                         glib::timeout_add_local_once(
                             std::time::Duration::from_millis(50),
                             move || {
-                                scroll_flow_to_index(
-                                    &flow_for_scroll,
+                                scroll_tile_to_index(
+                                    &tiles_for_scroll,
                                     &scroller_for_scroll,
                                     viewed,
                                 );
@@ -788,21 +780,12 @@ pub fn open_picker_dialog(
                 });
             }
             let card_overlay = gtk::Overlay::new();
-            card_overlay.set_hexpand(true);
             card_overlay.set_child(Some(&button));
             card_overlay.add_overlay(&apply_button);
-            flow.append(&card_overlay);
-            // Expand the flow box cell to the row width: with a single tile
-            // in the row (the common picker case) that centers the tile
-            // instead of leaving it stuck to the left edge. The cell itself
-            // stays out of the focus chain so only the tile button draws the
-            // focus ring.
-            if let Some(flow_child) = flow.child_at_index(index as i32) {
-                flow_child.set_focusable(false);
-                flow_child.set_hexpand(true);
-            }
+            wrap.append(&card_overlay);
         }
-        crate::flow_keys::install_grid_arrow_keys(&flow, tiles.clone());
+        wrap.set_focusable(false);
+        crate::flow_keys::install_grid_arrow_keys(&wrap, tiles.clone());
         #[cfg(debug_assertions)]
         if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
             let parent = parent.clone();
@@ -841,27 +824,10 @@ pub fn open_picker_dialog(
             });
         }
     }
-    // Center the tiles from the first frame: the poll below only corrects
-    // this estimate on window resizes, so derive the same margins upfront
-    // from the host window the parent sheet lives in instead of letting
-    // the tiles sit at the left edge until the first poll tick.
-    if !items.is_empty() {
-        let (tile_width, _, _, _) = picker_tile_size(key);
-        let host_width = ui_common::dialog_host_width(parent);
-        let sheet_width = ui_common::dialog_sheet_width_for_host(&dialog, host_width);
-        let margin = picker_center_margin(sheet_width, tile_width, items.len() as i32);
-        flow.set_margin_start(margin);
-        flow.set_margin_end(margin);
-    }
     if let Some(root) = dialog.child() {
         crate::flow_keys::install_enter_activates_button(&root);
     }
     crate::present_dialog("artwork-picker", &dialog, parent);
-    // Fit like every other dialog: the natural measure is taken at the
-    // design width, so at a narrow bottom-sheet allocation the flow box
-    // wraps to fewer tiles per row than measured and the sheet would keep
-    // the wrong height (varying by slot, since tile sizes differ per slot).
-    ui_common::fit_dialog_to_content_later(&dialog);
     // Start on the current choice (or the first tile) so arrows and Enter
     // work as soon as the picker opens.
     if !items.is_empty() {
@@ -875,44 +841,6 @@ pub fn open_picker_dialog(
             crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
         }
     }
-
-    // Center the tile rows horizontally from the resize report, the same
-    // signal the height fit follows: a flow box packs from the left, so the
-    // leftover width is split into its margins on every host resize. Reading
-    // the staged design width (never the live content allocation, which
-    // already includes these margins) keeps the calculation from feeding
-    // itself and growing the sheet a few pixels on every tick.
-    let (tile_width, _, _, _) = picker_tile_size(key);
-    let tile_count = items.len() as i32;
-    let picker_flow_weak = flow.downgrade();
-    let picker_dialog_weak = dialog.downgrade();
-    let update_margin = Rc::new(move |host_width: Option<i32>| {
-        let Some(dialog) = picker_dialog_weak.upgrade() else {
-            return;
-        };
-        let Some(flow) = picker_flow_weak.upgrade() else {
-            return;
-        };
-        if ui_common::dialog_presenting(&dialog) {
-            return;
-        }
-        let sheet_width = match host_width {
-            Some(width) => ui_common::dialog_sheet_width_for_host(&dialog, width),
-            None => ui_common::dialog_sheet_width(&dialog),
-        };
-        if sheet_width > 0 && tile_count > 0 {
-            let margin = picker_center_margin(sheet_width, tile_width, tile_count);
-            if flow.margin_start() != margin {
-                flow.set_margin_start(margin);
-                flow.set_margin_end(margin);
-            }
-        }
-    });
-    let update_for_resize = update_margin.clone();
-    ui_common::on_dialog_host_resize(&dialog, move |width, _| update_for_resize(Some(width)));
-    let update_for_map = update_margin.clone();
-    dialog.connect_map(move |_| update_for_map(None));
-    update_margin(None);
     dialog
 }
 
@@ -990,12 +918,9 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
     let button = gtk::ToggleButton::new();
     button.add_css_class("card");
+    // The WrapBox lays every child out at its natural size, so the tile pins
+    // its exact width and height with a size request.
     button.set_size_request(tile_width, tile_height);
-    // Expand to the flow box cell width: with a single tile in the row (the
-    // common picker case) the cell is the whole row, and the well below is
-    // centered inside it, instead of the tile sitting at the left edge
-    // with the rest of the row empty.
-    button.set_hexpand(true);
     // A toggle in its checked state is how Adwaita marks the current choice,
     // so the tile needs no style class of its own.
     button.set_active(selected);
@@ -1031,6 +956,10 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     title.set_xalign(0.0);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_single_line_mode(true);
+    // Ellipsizing labels still report their full text width as natural
+    // width; capping the measure keeps every tile at the designed width so
+    // the WrapBox lays out uniform tiles and the long text ellipsizes to fit.
+    title.set_max_width_chars(1);
     title.add_css_class("caption");
     title.set_label(&item.title);
     content.append(&title);
@@ -1039,6 +968,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     dims.set_xalign(0.0);
     dims.set_ellipsize(gtk::pango::EllipsizeMode::End);
     dims.set_single_line_mode(true);
+    dims.set_max_width_chars(1);
     dims.add_css_class("caption");
     dims.add_css_class("dim-label");
     dims.set_visible(!item.dimensions.is_empty());

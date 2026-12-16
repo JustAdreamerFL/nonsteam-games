@@ -447,24 +447,13 @@ fn open_variant_editor(
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
     ui_common::register_dialog_host_window(&dialog, &refs.window);
-    ui_common::register_dialog_design_width(&dialog, 680);
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
-    let slots_grid: gtk::Box = builder.object("slots_grid").expect("slots grid");
+    let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
     let status: gtk::Label = builder.object("status_label").expect("status label");
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
-    // Same responsive wrapping as the add flow's artwork page: the column
-    // count follows the width the sheet is allocated, so a narrow window
-    // gets two or one columns instead of a clipped third.
     let slot_cards: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
-    let slot_columns = Rc::new(Cell::new(artwork_ui::initial_slots_columns(&dialog)));
-    artwork_ui::wire_slots_reflow(
-        &slots_grid,
-        &dialog,
-        slot_cards.clone(),
-        slot_columns.clone(),
-    );
     crate::flow_keys::install_grid_arrow_keys(&slots_grid, slot_cards.clone());
 
     dialog.set_title(&tr("Artwork"));
@@ -579,7 +568,9 @@ fn open_variant_editor(
         }
         let buttons: Vec<gtk::Button> = built.iter().map(|card| card.button()).collect();
         *slot_cards.borrow_mut() = buttons.clone();
-        artwork_ui::attach_slot_cards(&slots_grid, &buttons, slot_columns.get());
+        for button in &buttons {
+            slots_grid.append(button);
+        }
         *card_handles.borrow_mut() = built;
     };
     let load: Rc<dyn Fn()> = Rc::new(move || {
@@ -623,7 +614,6 @@ fn open_variant_editor(
                     status.set_label("");
                 }
                 apply.set_sensitive(false);
-                ui_common::fit_dialog_to_content_later(&parent);
                 #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
                     let parent = parent.clone();
@@ -719,10 +709,5 @@ fn open_variant_editor(
         crate::flow_keys::install_enter_activates_button(&root);
     }
     crate::present_dialog("variants", &dialog, &refs.window);
-    // Fit at the fitted height from the first frame: without this the sheet
-    // opens at libadwaita's own measure and only comes down to the fitted
-    // height when the catalog callback refits after loading, so the dialog
-    // was taller while loading than once loaded.
-    ui_common::fit_dialog_to_content_later(&dialog);
     dialog
 }

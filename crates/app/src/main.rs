@@ -354,9 +354,14 @@ pub(crate) fn present_dialog(
     // Pin the fitting height from measures before the stock presentation
     // animation draws its first frame, so the sheet never steps to its
     // fitting height a frame into the slide. About keeps libadwaita's own
-    // sizing; every other dialog here already runs the fit system after
-    // presenting, this only moves the first pin ahead of the animation.
-    if kind != "about" && kind != "artwork-preview" {
+    // sizing; the artwork picker and the variant editor also use the stock
+    // sizing so they stay stable while the window is resized, and every
+    // other dialog here already runs the fit system after presenting.
+    if kind != "about"
+        && kind != "artwork-preview"
+        && kind != "artwork-picker"
+        && kind != "variants"
+    {
         ui_common::pin_dialog_height_before_present(dialog, parent);
     }
     push_dialog(Some(kind), dialog);

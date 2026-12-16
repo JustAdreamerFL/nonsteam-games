@@ -21,17 +21,14 @@ Adw.Dialog picker_dialog {
         hscrollbar-policy: never;
         propagate-natural-height: true;
 
-        Gtk.FlowBox picker_flow {
-          selection-mode: none;
-          homogeneous: true;
-          column-spacing: 12;
-          row-spacing: 12;
+        Adw.WrapBox picker_wrap {
+          align: 0.5;
+          child-spacing: 12;
+          line-spacing: 12;
           margin-top: 18;
           margin-bottom: 18;
           margin-start: 18;
           margin-end: 18;
-          min-children-per-line: 1;
-          max-children-per-line: 4;
           valign: start;
         }
       }

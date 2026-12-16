@@ -13,23 +13,32 @@ Adw.Dialog variant_dialog {
       };
     }
 
-    content: Gtk.Overlay {
-      Adw.PreferencesPage {
+    content: Gtk.ScrolledWindow variant_scroller {
+      vexpand: true;
+      hscrollbar-policy: never;
+      propagate-natural-height: true;
+
+      Gtk.Box variant_content {
+        orientation: vertical;
+        spacing: 12;
+        margin-top: 12;
+        margin-bottom: 12;
+        margin-start: 18;
+        margin-end: 18;
+
         Adw.PreferencesGroup intro_group {
           title: "Artwork";
           description: "This is what Steam uses now. Click a card to change only that artwork.";
         }
 
-        Adw.PreferencesGroup {
-          Gtk.Box slots_grid {
-            orientation: vertical;
-            spacing: 10;
-            halign: center;
-            margin-top: 6;
-          }
+        Adw.WrapBox slots_grid {
+          align: 0.5;
+          child-spacing: 10;
+          line-spacing: 10;
+          margin-top: 6;
+          halign: fill;
         }
       }
-
     };
 
     [bottom]
