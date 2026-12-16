@@ -11,6 +11,8 @@ use crate::i18n::{tr, tr_args};
 use crate::ui_common;
 use crate::{UiRefs, library, ui_builder};
 
+type ArtworkPickedFn = Rc<dyn Fn(&str, &str)>;
+
 pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let builder = ui_builder("edit");
     let dialog: adw::Dialog = builder.object("edit_dialog").expect("edit dialog");
@@ -51,20 +53,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let title = tr_args("Edit {name}", &[("name", &game.name)]);
     dialog.set_title(&title);
     edit_title.set_title(&title);
-    if let Some(path) = game
-        .hero
-        .as_ref()
-        .or(game.wide.as_ref())
-        .filter(|path| path.is_file())
-    {
-        if let Some(texture) = ui_common::load_local_texture(path) {
-            edit_preview.set_paintable(Some(&texture));
-        } else {
-            preview_group.set_visible(false);
-        }
-    } else {
-        preview_group.set_visible(false);
-    }
+    refresh_edit_preview(&edit_preview, &preview_group, game);
     details_group.set_title(&tr("Game details"));
     name_entry.set_title(&tr("Game name"));
     name_entry.set_text(&game.name);
@@ -92,9 +81,19 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let dialog_for_artwork = dialog.clone();
     let row_for_refresh = artwork_row.clone();
     let button_for_refresh = artwork_button.clone();
+    let edit_preview_for_artwork = edit_preview.clone();
+    let preview_group_for_artwork = preview_group.clone();
+    let preview_generation = Rc::new(Cell::new(0u64));
+    let preview_generation_for_button = preview_generation.clone();
     artwork_button.connect_clicked(move |_| {
         if sgdb::has_key() {
-            open_variant_editor(&refs_for_artwork, &game_for_artwork);
+            let _ = open_variant_editor_for_edit(
+                &refs_for_artwork,
+                &game_for_artwork,
+                &edit_preview_for_artwork,
+                &preview_group_for_artwork,
+                &preview_generation_for_button,
+            );
         } else {
             let row = row_for_refresh.clone();
             let button = button_for_refresh.clone();
@@ -191,7 +190,13 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let refs = refs.clone();
         let game = game.clone();
         gtk::glib::timeout_add_seconds_local_once(1, move || {
-            open_variant_editor(&refs, &game);
+            let _ = open_variant_editor_for_edit(
+                &refs,
+                &game,
+                &edit_preview,
+                &preview_group,
+                &preview_generation,
+            );
         });
     }
     #[cfg(debug_assertions)]
@@ -206,6 +211,99 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             edit_toast.add_toast(adw::Toast::new("Toast inside the sheet"));
         });
     }
+}
+
+/// The file the edit sheet's preview well shows: the hero banner when it
+/// exists, otherwise the wide capsule, with the game's own paths as a
+/// fallback for layouts predating those filenames.
+fn edit_preview_path(game: &steam::LibraryGame) -> Option<std::path::PathBuf> {
+    if let Some(root) = nonsteam_core::paths::steam_root()
+        && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
+    {
+        let grid = nonsteam_core::paths::grid_dir(&config);
+        let hero = grid.join(format!("{}_hero.png", game.appid));
+        if hero.is_file() {
+            return Some(hero);
+        }
+        let wide = grid.join(format!("{}.png", game.appid));
+        if wide.is_file() {
+            return Some(wide);
+        }
+    }
+    game.hero
+        .as_ref()
+        .or(game.wide.as_ref())
+        .filter(|path| path.is_file())
+        .cloned()
+}
+
+/// Reload the edit sheet's preview well from disk, bypassing the
+/// path-keyed texture cache: after the variant editor saves over the same
+/// file path, the cache would otherwise hand back the old texture.
+fn refresh_edit_preview(
+    preview: &gtk::Picture,
+    group: &adw::PreferencesGroup,
+    game: &steam::LibraryGame,
+) {
+    let texture = edit_preview_path(game)
+        .and_then(|path| gtk::gdk::Texture::from_file(&gtk::gio::File::for_path(&path)).ok());
+    match texture {
+        Some(texture) => {
+            preview.set_paintable(Some(&texture));
+            group.set_visible(true);
+        }
+        None => {
+            preview.set_paintable(None::<&gtk::gdk::Paintable>);
+            group.set_visible(false);
+        }
+    }
+}
+
+/// Open the variant editor wired to the edit sheet behind it: picking a
+/// hero or wide variant live-updates the preview well, and closing the
+/// editor refreshes that well from disk (new files after a save, original
+/// files after a cancel).
+fn open_variant_editor_for_edit(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    preview: &gtk::Picture,
+    group: &adw::PreferencesGroup,
+    generation: &Rc<Cell<u64>>,
+) -> adw::Dialog {
+    let on_picked: ArtworkPickedFn = {
+        let preview = preview.clone();
+        let group = group.clone();
+        let generation = generation.clone();
+        Rc::new(move |key: &str, url: &str| {
+            if key != "hero" && key != "wide" {
+                return;
+            }
+            let gen_id = generation.get() + 1;
+            generation.set(gen_id);
+            let preview = preview.clone();
+            let group = group.clone();
+            let generation = generation.clone();
+            ui_common::load_texture_async(url.to_string(), move |texture| {
+                if generation.get() != gen_id {
+                    return;
+                }
+                if let Some(texture) = texture {
+                    preview.set_paintable(Some(&texture));
+                    group.set_visible(true);
+                }
+            });
+        })
+    };
+    let editor = open_variant_editor(refs, game, on_picked);
+    let preview = preview.clone();
+    let group = group.clone();
+    let game = game.clone();
+    let generation = generation.clone();
+    editor.connect_closed(move |_| {
+        generation.set(generation.get() + 1);
+        refresh_edit_preview(&preview, &group, &game);
+    });
+    editor
 }
 
 /// The artwork row follows the key state: with a key it opens the variant
@@ -299,7 +397,11 @@ fn confirm_remove(
     alert.present(Some(parent));
 }
 
-fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
+fn open_variant_editor(
+    refs: &Rc<UiRefs>,
+    game: &steam::LibraryGame,
+    on_artwork_picked: ArtworkPickedFn,
+) -> adw::Dialog {
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
@@ -363,6 +465,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 let apply = apply_for_card;
                 let status = status_for_card;
                 let handles = card_handles.clone();
+                let on_artwork_picked = on_artwork_picked.clone();
                 move || {
                     let Some(catalog_value) = catalog.borrow().clone() else {
                         return;
@@ -372,10 +475,12 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         let choices = choices.clone();
                         let catalog = catalog.clone();
                         let handles = handles.clone();
+                        let on_artwork_picked = on_artwork_picked.clone();
                         let key = key.clone();
                         let apply = apply.clone();
                         let status = status.clone();
                         Rc::new(move |url| {
+                            let picked_url = url.clone();
                             choices.borrow_mut().insert(key.clone(), url);
                             // Swap this slot's picture to the picked variant
                             // right away, so returning to the artwork dialog
@@ -383,6 +488,7 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                             if let Some(card) = handles.borrow().get(index).cloned() {
                                 card.show(catalog.borrow().as_ref(), &choices.borrow());
                             }
+                            on_artwork_picked(&key, &picked_url);
                             apply.set_sensitive(true);
                             status.set_label(&tr("Artwork is ready"));
                         })
@@ -535,4 +641,5 @@ fn open_variant_editor(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // height when the catalog callback refits after loading, so the dialog
     // was taller while loading than once loaded.
     ui_common::fit_dialog_to_content_later(&dialog);
+    dialog
 }
