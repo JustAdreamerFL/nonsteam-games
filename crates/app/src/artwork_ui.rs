@@ -615,22 +615,18 @@ pub fn open_picker_dialog(
                 let scroller = scroller.clone();
                 move |_| {
                     // The preview reports every variant it lands on, so the
-                    // picker behind it follows along: the viewed tile is
-                    // marked and scrolled into view, and when the preview
-                    // closes focus lands back on that same tile.
+                    // picker behind it follows along with focus and scroll.
+                    // Browsing only moves that focus: the confirmed choice
+                    // keeps its active mark until the user actually presses
+                    // Enter or the Use button in the preview. Escape and
+                    // Back therefore leave the slot's artwork unchanged.
                     let last_viewed = Rc::new(Cell::new(index));
                     let on_view_change: Rc<dyn Fn(usize)> = {
-                        let tiles = tiles.clone();
                         let flow = flow.clone();
                         let scroller = scroller.clone();
                         let last_viewed = last_viewed.clone();
                         Rc::new(move |viewed| {
                             last_viewed.set(viewed);
-                            for (i, tile) in tiles.borrow().iter().enumerate() {
-                                if let Ok(toggle) = tile.clone().downcast::<gtk::ToggleButton>() {
-                                    toggle.set_active(i == viewed);
-                                }
-                            }
                             scroll_flow_to_index(&flow, &scroller, viewed);
                         })
                     };
@@ -648,9 +644,6 @@ pub fn open_picker_dialog(
                     preview.connect_closed(move |_| {
                         let viewed = last_viewed.get();
                         if let Some(tile) = tiles.borrow().get(viewed).cloned() {
-                            if let Ok(toggle) = tile.clone().downcast::<gtk::ToggleButton>() {
-                                toggle.set_active(true);
-                            }
                             crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
                         }
                         let flow_for_scroll = flow.clone();
