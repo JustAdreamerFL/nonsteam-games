@@ -376,7 +376,7 @@ pub(crate) fn open_preview_dialog(
             if let Some(display) = gtk::gdk::Display::default() {
                 display.clipboard().set_texture(&texture);
                 if let Some(toast) = toast_weak.upgrade() {
-                    let message = adw::Toast::new(&tr("Copied!"));
+                    let message = adw::Toast::new(&tr("Copied to clipboard"));
                     message.set_timeout(1);
                     toast.add_toast(message);
                 }

@@ -896,6 +896,7 @@ fn build_review_page(
         };
         let choices = choices_for_click.borrow().clone();
         let name = name_for_click.clone();
+        let name_for_error = name.clone();
         let refs = refs_for_click.clone();
         let dialog = dialog_for_click.clone();
         let add_another = add_another_for_click.clone();
@@ -951,9 +952,9 @@ fn build_review_page(
                     result.appid,
                     &result.grid_dir.join(format!("{}_icon.png", result.appid)),
                 );
-                Ok(format!(
-                    "Installed {name} (appid {}). Restart Steam to see it in your library.",
-                    result.appid
+                Ok(tr_args(
+                    "Added {name} to your library. Restart Steam to see it.",
+                    &[("name", &name)],
                 ))
             },
             move |result| match result {
@@ -973,7 +974,10 @@ fn build_review_page(
                 Err(error) => {
                     ui_common::toast(
                         &add_toast_for_cb,
-                        &tr_args("Install failed: {error}", &[("error", &error)]),
+                        &tr_args(
+                            "Couldn't add {name}: {error}",
+                            &[("name", &name_for_error), ("error", &error)],
+                        ),
                     );
                     install_for_cb.set_label(&tr("Create Shortcut"));
                     install_for_cb.set_sensitive(true);

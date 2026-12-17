@@ -178,7 +178,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                     );
                     ui_common::toast(
                         &refs_for_signal.toast,
-                        &tr("Live artwork disabled. Restart Steam to close the debug port."),
+                        &tr("Live artwork disabled. Restart Steam to finish."),
                     );
                 }
                 Err(error) => {
@@ -225,7 +225,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                     refresh_status(&refs, &status, dialog_for_refresh.clone());
                     ui_common::toast(
                         &refs.toast,
-                        &tr("Live artwork enabled. Restart Steam to activate the debug port."),
+                        &tr("Live artwork enabled. Restart Steam to finish."),
                     );
                 }
                 Err(error) => {

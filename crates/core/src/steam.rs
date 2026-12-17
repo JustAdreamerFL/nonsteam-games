@@ -236,7 +236,7 @@ pub fn apply_game_with_check(
         shortcuts_path,
         grid_dir: grid,
         backup,
-        message: format!("Shortcut for {name:?} written (appid {unsigned})"),
+        message: format!("Added {name} to Steam."),
     })
 }
 
@@ -333,7 +333,7 @@ pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>)
             new_appid: game.appid,
             name: game.name.clone(),
             backup: None,
-            message: "Name is empty".to_string(),
+            message: "Enter a game name.".to_string(),
         };
     }
     let Some(root) = paths::steam_root() else {
@@ -378,7 +378,7 @@ pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>)
             new_appid: game.appid,
             name: game.name.clone(),
             backup: None,
-            message: "Shortcut not found".to_string(),
+            message: "This shortcut no longer exists in Steam.".to_string(),
         };
     };
     let exe = entries[index]
@@ -481,9 +481,7 @@ pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>)
         new_appid: new_unsigned,
         name: new_name.to_string(),
         backup,
-        message: format!(
-            "Renamed to {new_name:?} (appid {new_unsigned}); restart Steam to see it."
-        ),
+        message: format!("Renamed to {new_name}. Restart Steam to see it."),
     }
 }
 
@@ -497,7 +495,7 @@ pub fn delete_game_full(
     let shortcuts_path = config.join("shortcuts.vdf");
     let mut entries = read_shortcuts(&shortcuts_path)?;
     let Some(index) = entries.iter().position(|(id, _)| *id == appid) else {
-        bail!("Shortcut not found");
+        bail!("This shortcut no longer exists in Steam.");
     };
     let map = entries.remove(index).1;
     let name = map
@@ -539,10 +537,7 @@ pub fn delete_game_full(
         name: name.clone(),
         backup,
         removed_assets: removed_assets.clone(),
-        message: format!(
-            "Removed {name:?} (appid {appid}); deleted {} artwork file(s)",
-            removed_assets.len()
-        ),
+        message: format!("Removed {name} from Steam."),
     })
 }
 

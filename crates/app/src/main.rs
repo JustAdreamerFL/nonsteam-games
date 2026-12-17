@@ -1196,7 +1196,7 @@ pub(crate) fn refresh_artwork(
         &[("name", &name)],
     );
     match dialog_toast {
-        Some(overlay) => overlay.add_toast(adw::Toast::new(&start)),
+        Some(overlay) => overlay.add_toast(ui_common::new_toast(&start)),
         None => ui_common::toast(&refs.toast, &start),
     }
     let dialog_toast = dialog_toast.cloned();
@@ -1217,7 +1217,30 @@ pub(crate) fn refresh_artwork(
             (messages, live)
         },
         move |(messages, live)| {
-            let text = if messages.is_empty() {
+            let fatal = messages
+                .iter()
+                .find(|line| {
+                    *line == "Steam installation not found" || *line == "No Steam user config found"
+                })
+                .cloned();
+            let failed = messages
+                .iter()
+                .any(|line| line.contains(": FAIL") || line.ends_with(": no source"));
+            let text = if let Some(fatal) = fatal {
+                tr(&fatal)
+            } else if failed {
+                match live {
+                    Some(true) => tr(
+                        "Official artwork refreshed, but some images couldn't be downloaded. Applied live.",
+                    ),
+                    Some(false) => tr(
+                        "Official artwork refreshed, but some images couldn't be downloaded. Restart Steam to apply.",
+                    ),
+                    None => {
+                        tr("Official artwork refreshed, but some images couldn't be downloaded.")
+                    }
+                }
+            } else {
                 match live {
                     Some(true) => tr("Official artwork refreshed live"),
                     Some(false) => {
@@ -1225,21 +1248,9 @@ pub(crate) fn refresh_artwork(
                     }
                     None => tr("Official artwork refreshed"),
                 }
-            } else {
-                let mut text = messages.join(", ");
-                if live == Some(true) {
-                    text.push(',');
-                    text.push(' ');
-                    text.push_str(&tr("applied live"));
-                } else if live == Some(false) {
-                    text.push(',');
-                    text.push(' ');
-                    text.push_str(&tr("restart Steam to apply"));
-                }
-                text
             };
             match &dialog_toast {
-                Some(overlay) => overlay.add_toast(adw::Toast::new(&text)),
+                Some(overlay) => overlay.add_toast(ui_common::new_toast(&text)),
                 None => ui_common::toast(&refs.toast, &text),
             }
             library::refresh(&refs);

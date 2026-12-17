@@ -163,7 +163,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     save.connect_clicked(move |_| {
         let new_name = name_entry.text().trim().to_string();
         if new_name.is_empty() {
-            edit_toast_for_save.add_toast(adw::Toast::new(&tr("The game name cannot be empty.")));
+            edit_toast_for_save
+                .add_toast(ui_common::new_toast(&tr("The game name cannot be empty.")));
             return;
         }
         if new_name != game_for_save.name {
@@ -171,11 +172,15 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             // change which Steam game the artwork belongs to.
             let result = steam::rename_game(&game_for_save, &new_name, *saved_id_for_save.borrow());
             if result.ok {
-                ui_common::toast(&refs_for_save.toast, &result.message);
+                let text = tr_args(
+                    "Renamed to {name}. Restart Steam to see it.",
+                    &[("name", &new_name)],
+                );
+                ui_common::toast(&refs_for_save.toast, &text);
                 dialog_for_save.close();
                 library::refresh(&refs_for_save);
             } else {
-                edit_toast_for_save.add_toast(adw::Toast::new(&result.message));
+                edit_toast_for_save.add_toast(ui_common::new_toast(&result.message));
             }
         } else {
             dialog_for_save.close();
@@ -208,7 +213,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     if std::env::var_os("NONSTEAM_TEST_EDIT_TOAST").is_some() {
         let edit_toast = edit_toast.clone();
         gtk::glib::timeout_add_seconds_local_once(2, move || {
-            edit_toast.add_toast(adw::Toast::new("Toast inside the sheet"));
+            edit_toast.add_toast(ui_common::new_toast("Toast inside the sheet"));
         });
     }
 }
@@ -428,11 +433,12 @@ fn confirm_remove(
             });
         match result {
             Ok(result) => {
-                ui_common::toast(&refs.toast, &result.message);
+                let text = tr_args("Removed {name} from Steam.", &[("name", &result.name)]);
+                ui_common::toast(&refs.toast, &text);
                 dialog.close();
                 library::refresh(&refs);
             }
-            Err(error) => toast_overlay.add_toast(adw::Toast::new(&error)),
+            Err(error) => toast_overlay.add_toast(ui_common::new_toast(&error)),
         }
     });
     crate::track_dialog(alert.upcast_ref());
@@ -676,7 +682,9 @@ fn open_variant_editor(
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| !result.error.is_empty())
-                    .map(|result| format!("{}: {}", result.key, result.error))
+                    .map(|result| {
+                        format!("{}: {}", artwork_ui::slot_label(&result.key), result.error)
+                    })
                     .collect();
                 if !failures.is_empty() {
                     return Err(failures.join(", "));
@@ -684,13 +692,13 @@ fn open_variant_editor(
                 let icon = grid.join(format!("{}_icon.png", game.appid));
                 let _ = steam::update_shortcut_icon(game.appid, &icon);
                 if !live_artwork::enabled() {
-                    return Ok(tr("Artwork is ready. Restart Steam to see it."));
+                    return Ok(tr("Artwork saved. Restart Steam to see it."));
                 }
                 match live_artwork::apply_installed(game.appid, &grid, Some(&only)) {
                     Ok(applied) if applied > 0 => Ok(tr("Artwork applied live.")),
-                    Ok(_) => Ok(tr("Artwork is ready. Restart Steam to see it.")),
+                    Ok(_) => Ok(tr("Artwork saved. Restart Steam to see it.")),
                     Err(_) => Ok(tr(
-                        "Artwork saved. Live apply failed; restart Steam to see it.",
+                        "Couldn't apply the artwork live. Restart Steam to see it.",
                     )),
                 }
             },
@@ -700,7 +708,10 @@ fn open_variant_editor(
                     dialog_for_cb.close();
                     library::refresh(&refs_for_cb);
                 }
-                Err(error) => ui_common::toast(&refs_for_cb.toast, &error),
+                Err(error) => ui_common::toast(
+                    &refs_for_cb.toast,
+                    &tr_args("Couldn't save the artwork: {error}", &[("error", &error)]),
+                ),
             },
         );
     });

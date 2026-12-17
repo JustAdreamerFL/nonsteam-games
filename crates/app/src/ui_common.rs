@@ -192,8 +192,19 @@ pub fn set_picture_from_texture(picture: &gtk::Picture, texture: Option<&gdk::Te
     }
 }
 
+const TOAST_TIMEOUT_SECONDS: u32 = 4;
+
+/// Build a toast that dismisses itself after a few seconds. The library
+/// default is supposed to time out too, but explicit timeouts keep toasts
+/// from staying up forever when a window is not focused.
+pub fn new_toast(text: &str) -> adw::Toast {
+    let toast = adw::Toast::new(text);
+    toast.set_timeout(TOAST_TIMEOUT_SECONDS);
+    toast
+}
+
 pub fn toast(overlay: &adw::ToastOverlay, text: &str) {
-    overlay.add_toast(adw::Toast::new(text));
+    overlay.add_toast(new_toast(text));
 }
 
 type NeededEntry = (glib::WeakRef<adw::Dialog>, i32, i32, i32);
