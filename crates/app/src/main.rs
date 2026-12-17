@@ -1066,7 +1066,7 @@ pub(crate) fn install_css() {
             background-color: alpha(@accent_bg_color, 0.22);
         }
         .drop-overlay {
-            background-color: alpha(@window_bg_color, 0.97);
+            background-color: @window_bg_color;
             border: 2px dashed alpha(@accent_color, 0.85);
             border-radius: 12px;
         }

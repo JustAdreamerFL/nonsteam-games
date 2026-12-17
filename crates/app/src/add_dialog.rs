@@ -35,6 +35,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let dialog_builder = ui_builder("add-dialog");
     let dialog: adw::Dialog = dialog_builder.object("add_dialog").expect("add dialog");
     let add_toast: adw::ToastOverlay = dialog_builder.object("add_toast").expect("add toast");
+    let content_overlay: gtk::Overlay = dialog_builder
+        .object("content_overlay")
+        .expect("content overlay");
     let navigation: adw::NavigationView = dialog_builder.object("navigation").expect("navigation");
     let drop_overlay: gtk::Box = dialog_builder.object("drop_overlay").expect("drop overlay");
     let drop_title: gtk::Label = dialog_builder.object("drop_title").expect("drop title");
@@ -85,6 +88,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     search_button.set_sensitive(false);
     search_button.set_label(&tr("Search Steam"));
     continue_button.set_label(&tr("Continue"));
+    continue_button.set_sensitive(false);
     match_group.set_title(&tr("Steam match"));
     // One fixed description for every match state. Its wrapped height is
     // part of the sheet height, so swapping or clearing it when the search
@@ -541,12 +545,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // navigation. The overlay layer covers the content while a drag hovers.
     // One drop area for the whole sheet, on every page of the navigation.
     if let Some(root) = dialog.child() {
-        install_drop_targets(&root, &apply_path, &drop_overlay, false);
         crate::flow_keys::install_enter_activates_button(&root);
     }
-    // Once the overlay covers the sheet it owns the drop, so a file released
-    // over an entry cannot be pasted into it as text.
-    install_drop_targets(&drop_overlay, &apply_path, &drop_overlay, true);
+    // One drop target on the content overlay covers every page and sees the
+    // drop even while the visual drop hint is shown above it; the hint itself
+    // has no controller, so it cannot steal or reject the release.
+    install_drop_targets(&content_overlay, &apply_path, &drop_overlay, true);
 
     // Debug harness: take the executable path while the dialog is already on
     // screen, which is what choosing a file does interactively.
