@@ -26,6 +26,7 @@ Adw.ApplicationWindow window {
       };
     }
     content: Adw.ToastOverlay toast {
+      Gtk.Overlay main_overlay {
       Gtk.Box content_box {
         orientation: vertical;
 
@@ -56,6 +57,61 @@ Adw.ApplicationWindow window {
             styles ["suggested-action", "pill"]
           }
         }
+      }
+
+      [overlay]
+      Gtk.Box main_drop_overlay {
+        visible: false;
+        orientation: vertical;
+        halign: fill;
+        valign: fill;
+        margin-top: 12;
+        margin-bottom: 12;
+        margin-start: 12;
+        margin-end: 12;
+        styles ["drop-overlay"]
+
+        Gtk.Box {
+          vexpand: true;
+        }
+
+        Gtk.Box {
+          orientation: vertical;
+          spacing: 8;
+          halign: center;
+          valign: center;
+          margin-start: 18;
+          margin-end: 18;
+
+          Gtk.Image {
+            icon-name: "list-add-symbolic";
+            pixel-size: 48;
+            halign: center;
+            styles ["accent"]
+          }
+
+          Gtk.Label main_drop_title {
+            label: "Drop the game file here";
+            halign: center;
+            justify: center;
+            wrap: true;
+            styles ["title-1"]
+          }
+
+          Gtk.Label main_drop_subtitle {
+            label: "Add Game opens with this file ready.";
+            halign: center;
+            justify: center;
+            wrap: true;
+            max-width-chars: 50;
+            styles ["dim-label"]
+          }
+        }
+
+        Gtk.Box {
+          vexpand: true;
+        }
+      }
       }
     };
   }

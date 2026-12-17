@@ -83,7 +83,10 @@ pub fn restart_steam() -> Result<()> {
         }
     };
 
-    let _ = Command::new(&executable).arg("-shutdown").status();
+    let mut shutdown = Command::new(&executable);
+    shutdown.arg("-shutdown");
+    crate::process_util::hide_console(&mut shutdown);
+    let _ = shutdown.status();
     // Steam can take a few seconds to close cleanly. Do not start a second
     // client while the old one is still running.
     for _ in 0..40 {
@@ -100,6 +103,7 @@ pub fn restart_steam() -> Result<()> {
     };
     #[cfg(not(target_os = "macos"))]
     let mut starter = Command::new(&executable);
+    crate::process_util::hide_console(&mut starter);
     starter.spawn().context("start Steam again")?;
     Ok(())
 }

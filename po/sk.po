@@ -1219,9 +1219,6 @@ msgstr "nonsteam games"
 #~ "Použije sa pri zatvorení aplikácie. Nainštalovať a reštartovať to spraví "
 #~ "hneď."
 
-#~ msgid "Update ready"
-#~ msgstr "Aktualizácia je pripravená"
-
 #~ msgid "No Steam match. Generated artwork will be used."
 #~ msgstr "Zhoda na Steame sa nenašla. Použije sa vygenerovaný obrázok."
 
@@ -1276,3 +1273,15 @@ msgstr "nonsteam games"
 
 #~ msgid "Select the matching game, or search Steam for more."
 #~ msgstr "Vyberte zodpovedajúcu hru alebo hľadajte ďalšie v Steame."
+
+msgid "Update available"
+msgstr "K dispozícii je aktualizácia"
+
+msgid "Update ready"
+msgstr "Aktualizácia je pripravená"
+
+msgid "Drop the game file here"
+msgstr "Sem pretiahnite súbor hry"
+
+msgid "Add Game opens with this file ready."
+msgstr "Otvorí sa Pridať hru s pripraveným súborom."

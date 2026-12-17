@@ -20,17 +20,17 @@ say() { printf '[%3ss] %s\n' "$SECONDS" "$*"; }
 # module, while ldd spawns several per module and needs tens of seconds for the
 # GTK set. Falls back to ldd when the import table cannot be read.
 RUNTIME_DLLS=()
+declare -A RUNTIME_SEEN=()
 DLL_METHOD=objdump
 
 collect_runtime_dlls_objdump() {
-  local exe=$1
-  local -A map=() seen=()
+  local -A map=()
   local file
   for file in "$PREFIX"/bin/*.dll; do
     [ -e "$file" ] || continue
     map[$(basename "$file" | tr 'A-Z' 'a-z')]=$file
   done
-  local -a queue=("$exe")
+  local -a queue=("$@")
   while [ ${#queue[@]} -gt 0 ]; do
     local item=${queue[0]}
     local name path
@@ -38,10 +38,10 @@ collect_runtime_dlls_objdump() {
     while IFS= read -r name; do
       name=$(printf '%s' "$name" | tr 'A-Z' 'a-z')
       [ -z "$name" ] && continue
-      [ -n "${seen[$name]:-}" ] && continue
+      [ -n "${RUNTIME_SEEN[$name]:-}" ] && continue
       path=${map[$name]:-}
       [ -z "$path" ] && continue
-      seen[$name]=1
+      RUNTIME_SEEN[$name]=1
       RUNTIME_DLLS+=("$path")
       queue+=("$path")
     done < <(objdump -p "$item" 2>/dev/null | awk '/DLL Name:/ {print $3}')
@@ -49,9 +49,7 @@ collect_runtime_dlls_objdump() {
 }
 
 collect_runtime_dlls_ldd() {
-  local exe=$1
-  local -a queue=("$exe")
-  local -A seen=()
+  local -a queue=("$@")
   while [ ${#queue[@]} -gt 0 ]; do
     local item=${queue[0]}
     queue=("${queue[@]:1}")
@@ -61,8 +59,8 @@ collect_runtime_dlls_ldd() {
       [ -z "$dll" ] && continue
       local base
       base=$(basename "$dll")
-      [ -n "${seen[$base]:-}" ] && continue
-      seen[$base]=1
+      [ -n "${RUNTIME_SEEN[$base]:-}" ] && continue
+      RUNTIME_SEEN[$base]=1
       RUNTIME_DLLS+=("$dll")
       queue+=("$dll")
     done < <(ldd "$item" 2>/dev/null || true)
@@ -71,11 +69,13 @@ collect_runtime_dlls_ldd() {
 
 collect_runtime_dlls() {
   RUNTIME_DLLS=()
-  collect_runtime_dlls_objdump "$1"
+  RUNTIME_SEEN=()
+  collect_runtime_dlls_objdump "$@"
   if [ ${#RUNTIME_DLLS[@]} -lt 5 ]; then
     echo "objdump resolved ${#RUNTIME_DLLS[@]} DLLs, falling back to ldd" >&2
     RUNTIME_DLLS=()
-    collect_runtime_dlls_ldd "$1"
+    RUNTIME_SEEN=()
+    collect_runtime_dlls_ldd "$@"
     DLL_METHOD=ldd
   fi
 }
@@ -96,6 +96,14 @@ copy_runtime() {
   if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then
     gdk-pixbuf-query-loaders.exe "$dir/lib/gdk-pixbuf-2.0/2.10.0/loaders/"*.dll > "$dir/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache" 2>/dev/null || true
   fi
+  # query-loaders writes absolute paths of the build machine into the cache
+  # (D:/a/... on CI), which do not exist where the app is installed. gdk-pixbuf
+  # resolves relative module paths against the directory of its own DLL, so
+  # keep the paths relative to the app root and the cache stays relocatable.
+  local cache="$dir/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+  if [ -f "$cache" ]; then
+    sed -i -E 's#"[A-Za-z]:/[^"]*/lib/gdk-pixbuf-2\.0/2\.10\.0/loaders/#"lib/gdk-pixbuf-2.0/2.10.0/loaders/#g; s#"/[^"]*/lib/gdk-pixbuf-2\.0/2\.10\.0/loaders/#"lib/gdk-pixbuf-2.0/2.10.0/loaders/#g' "$cache"
+  fi
 }
 
 copy_locales() {
@@ -107,7 +115,15 @@ copy_locales() {
   fi
 }
 
-collect_runtime_dlls "$APP"
+# The gdk-pixbuf loader modules (the SVG loader is what draws every icon on
+# Windows) are opened dynamically, so their own DLL dependencies are not in
+# the executable's import table. Walk their closure too, otherwise the SVG
+# loader finds no librsvg and icons fall back to placeholders.
+LOADER_DLLS=()
+for loader in "$PREFIX"/lib/gdk-pixbuf-2.0/2.10.0/loaders/*.dll; do
+  [ -e "$loader" ] && LOADER_DLLS+=("$loader")
+done
+collect_runtime_dlls "$APP" "${LOADER_DLLS[@]}"
 say "runtime DLLs: ${#RUNTIME_DLLS[@]} via $DLL_METHOD"
 
 INSTALLED="$OUT/win-installable"

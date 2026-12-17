@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::update_prefs::{CheckResult, UpdateSettings};
+use nonsteam_core::update_prefs::UpdateSettings;
 use nonsteam_core::{live_artwork, paths, sgdb};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -144,7 +144,9 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
 
     let enabled = live_artwork::enabled();
     live_row.set_active(enabled);
-    live_expander.set_expanded(enabled);
+    // The warnings row starts collapsed every time: an enabled live artwork
+    // only shows up in the status row above, never as an opened expander.
+    live_expander.set_expanded(false);
     refresh_status(refs, &status, dialog.clone());
 
     let updating = Rc::new(Cell::new(false));
@@ -384,9 +386,10 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     ui.spinner.set_visible(true);
     ui.update_button.set_sensitive(false);
     ui.install_button.set_sensitive(false);
-    // The spinner lives inside the expander, so a check has to open it.
+    // The spinner lives inside the expander, so a check has to open it. The
+    // expander subtitle keeps its three states and never flickers to a
+    // progress sentence while the check runs.
     ui.expander.set_expanded(true);
-    ui.expander.set_subtitle(&tr("Checking for updates…"));
     ui.update_row.set_subtitle("");
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
     let done = ui.clone();
@@ -522,11 +525,18 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
         .or_else(|| update::available_version(&settings, &current));
     ui.update_button.set_visible(offered.is_none());
     ui.install_button.set_visible(offered.is_some());
-    if let Some(version) = offered {
-        ui.expander.set_subtitle(&tr_args(
-            "Version {version} is available",
-            &[("version", &version)],
-        ));
+    // The subtitle speaks only the three states the row can be in: an
+    // update already downloaded (ready), one offered by the last check
+    // (available), or nothing to install (current version).
+    let subtitle = if pending.is_some() {
+        tr("Update ready")
+    } else if offered.is_some() {
+        tr("Update available")
+    } else {
+        tr("Current version")
+    };
+    ui.expander.set_subtitle(&subtitle);
+    if offered.is_some() {
         // The row is named after what it can do right now, so a ready update
         // never sits behind a row that still offers to check.
         ui.update_row.set_title(&tr("Install update"));
@@ -537,19 +547,6 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
     }
     ui.update_row.set_title(&tr("Check for updates"));
     ui.update_row.set_subtitle("");
-    let state = match settings.last_result {
-        Some(CheckResult::UpToDate) => tr("Current version"),
-        Some(CheckResult::Available) => match settings.offered_version.as_deref() {
-            Some(version) => tr_args("Version {version} is available", &[("version", version)]),
-            None => tr("An update is available"),
-        },
-        Some(CheckResult::Failed) => settings
-            .message
-            .clone()
-            .unwrap_or_else(|| tr("The last check failed")),
-        None => tr("Not checked yet"),
-    };
-    ui.expander.set_subtitle(&state);
 }
 
 fn unsupported_text(reason: update::Unsupported) -> String {

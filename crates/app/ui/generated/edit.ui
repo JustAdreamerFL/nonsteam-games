@@ -37,23 +37,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <object class="AdwPreferencesGroup" id="preview_group"></object>
                 </child>
                 <child>
-                  <object class="AdwPreferencesGroup" id="artwork_group">
-                    <property name="title">Artwork</property>
-                    <child>
-                      <object class="AdwActionRow" id="artwork_row">
-                        <property name="title">Artwork Variants</property>
-                        <property name="subtitle">Pick a different SteamGridDB variant for each type.</property>
-                        <child type="suffix">
-                          <object class="GtkButton" id="artwork_button">
-                            <property name="label">Change</property>
-                            <property name="valign">3</property>
-                          </object>
-                        </child>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
                   <object class="AdwPreferencesGroup" id="details_group">
                     <property name="title">Game details</property>
                     <child>

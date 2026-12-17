@@ -19,30 +19,16 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let edit_title: adw::WindowTitle = builder.object("edit_title").expect("edit title");
     let preview_group: adw::PreferencesGroup =
         builder.object("preview_group").expect("preview group");
-    // The banner preview lives in a fixed-height well: its height never
-    // follows the dialog height or the texture's aspect at the allocated
-    // width, so resizing or refitting the sheet does not rescale the image
-    // by a few pixels. Only the width fills the row, and the picture crops
-    // into the well with cover fit.
-    let preview_well = artwork_ui::SlotWell::new();
-    preview_well.set_size_request(-1, 170);
-    preview_well.set_overflow(gtk::Overflow::Hidden);
-    preview_well.add_css_class("rounded-art");
-    let edit_preview = gtk::Picture::new();
-    edit_preview.set_hexpand(true);
-    edit_preview.set_vexpand(true);
-    edit_preview.set_can_shrink(true);
-    edit_preview.set_content_fit(gtk::ContentFit::Cover);
-    preview_well.set_child(&edit_preview);
-    preview_group.add(&preview_well);
+    // The artwork banner is the shared hover card: no caption and no caption
+    // gradient here, a centred Edit pill on hover, and a click anywhere on
+    // the artwork opens the variant editor. Same component as the library
+    // grid card.
+    let banner = crate::art_card::ArtCard::banner(170, &crate::art_card::edit_label());
+    preview_group.add(&banner.button());
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
     let name_entry: adw::EntryRow = builder.object("name_entry").expect("name entry");
     let save: gtk::Button = builder.object("save_button").expect("save button");
-    let artwork_row: adw::ActionRow = builder.object("artwork_row").expect("artwork row");
-    let artwork_button: gtk::Button = builder.object("artwork_button").expect("artwork button");
-    let artwork_group: adw::PreferencesGroup =
-        builder.object("artwork_group").expect("artwork group");
     let danger_group: adw::PreferencesGroup = builder.object("danger_group").expect("danger group");
     let reset_row: adw::ActionRow = builder.object("reset_row").expect("reset row");
     let reset: gtk::Button = builder.object("reset_button").expect("reset button");
@@ -53,12 +39,11 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let title = tr_args("Edit {name}", &[("name", &game.name)]);
     dialog.set_title(&title);
     edit_title.set_title(&title);
-    refresh_edit_preview(&edit_preview, &preview_group, game);
+    refresh_edit_banner(&banner, game);
     details_group.set_title(&tr("Game details"));
     name_entry.set_title(&tr("Game name"));
     name_entry.set_text(&game.name);
     save.set_label(&tr("Save changes"));
-    artwork_group.set_title(&tr("Artwork"));
     danger_group.set_title(&tr("Danger zone"));
     reset_row.set_title(&tr("Reset to official Steam artwork"));
     reset_row.set_subtitle(&tr(
@@ -73,39 +58,28 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     save.set_visible(false);
 
     // One handler decided at click time: after a key is saved in the stacked
-    // setup dialog the same button opens the variant editor, and the edit
+    // setup dialog the same card opens the variant editor, and the edit
     // sheet underneath keeps any half typed name and app ID throughout.
-    refresh_artwork_row(&artwork_row, &artwork_button);
     let refs_for_artwork = refs.clone();
     let game_for_artwork = game.clone();
     let dialog_for_artwork = dialog.clone();
-    let row_for_refresh = artwork_row.clone();
-    let button_for_refresh = artwork_button.clone();
-    let edit_preview_for_artwork = edit_preview.clone();
-    let preview_group_for_artwork = preview_group.clone();
-    let preview_generation = Rc::new(Cell::new(0u64));
-    let preview_generation_for_button = preview_generation.clone();
+    let banner_for_artwork = banner.clone();
     let edit_toast_for_button = edit_toast.clone();
-    artwork_button.connect_clicked(move |_| {
+    banner.connect_clicked(move || {
         if sgdb::has_key() {
             let _ = open_variant_editor_for_edit(
                 &refs_for_artwork,
                 &game_for_artwork,
-                &edit_preview_for_artwork,
-                &preview_group_for_artwork,
-                &preview_generation_for_button,
+                &banner_for_artwork,
                 &edit_toast_for_button,
             );
         } else {
-            let row = row_for_refresh.clone();
-            let button = button_for_refresh.clone();
             let dialog_for_refresh = dialog_for_artwork.clone();
             let edit_toast_for_saved = edit_toast_for_button.clone();
             crate::setup_dialog::open_setup_dialog(
                 &refs_for_artwork,
                 &dialog_for_artwork,
                 move || {
-                    refresh_artwork_row(&row, &button);
                     ui_common::fit_dialog_to_content_later(&dialog_for_refresh);
                 },
                 move || {
@@ -203,14 +177,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let game = game.clone();
         let edit_toast = edit_toast.clone();
         gtk::glib::timeout_add_seconds_local_once(1, move || {
-            let _ = open_variant_editor_for_edit(
-                &refs,
-                &game,
-                &edit_preview,
-                &preview_group,
-                &preview_generation,
-                &edit_toast,
-            );
+            let _ = open_variant_editor_for_edit(&refs, &game, &banner, &edit_toast);
         });
     }
     #[cfg(debug_assertions)]
@@ -251,43 +218,32 @@ fn edit_preview_path(game: &steam::LibraryGame) -> Option<std::path::PathBuf> {
         .cloned()
 }
 
-/// Reload the edit sheet's preview well from disk, bypassing the
-/// path-keyed texture cache: after the variant editor saves over the same
-/// file path, the cache would otherwise hand back the old texture.
-fn refresh_edit_preview(
-    preview: &gtk::Picture,
-    group: &adw::PreferencesGroup,
-    game: &steam::LibraryGame,
-) {
+/// Reload the edit sheet banner from disk, bypassing the path-keyed texture
+/// cache: after the variant editor saves over the same file path, the cache
+/// would otherwise hand back the old texture. Without any artwork the banner
+/// shows the shared placeholder.
+fn refresh_edit_banner(banner: &crate::art_card::ArtCard, game: &steam::LibraryGame) {
     let texture = edit_preview_path(game)
         .and_then(|path| gtk::gdk::Texture::from_file(&gtk::gio::File::for_path(&path)).ok());
     match texture {
-        Some(texture) => {
-            preview.set_paintable(Some(&texture));
-            group.set_visible(true);
-        }
-        None => {
-            preview.set_paintable(None::<&gtk::gdk::Paintable>);
-            group.set_visible(false);
-        }
+        Some(texture) => banner.show_texture(Some(&texture)),
+        None => banner.show_placeholder(&game.name),
     }
 }
 
-/// Open the variant editor wired to the edit sheet behind it: picking a
-/// hero or wide variant live-updates the preview well, and closing the
-/// editor refreshes that well from disk (new files after a save, original
-/// files after a cancel).
+/// Open the variant editor wired to the edit sheet banner behind it: picking a
+/// hero or wide variant live-updates the banner, and closing the editor
+/// refreshes the banner from disk (new files after a save, original files
+/// after a cancel).
 fn open_variant_editor_for_edit(
     refs: &Rc<UiRefs>,
     game: &steam::LibraryGame,
-    preview: &gtk::Picture,
-    group: &adw::PreferencesGroup,
-    generation: &Rc<Cell<u64>>,
+    banner: &crate::art_card::ArtCard,
     toast_after: &adw::ToastOverlay,
 ) -> adw::Dialog {
+    let generation = Rc::new(Cell::new(0u64));
     let on_picked: ArtworkPickedFn = {
-        let preview = preview.clone();
-        let group = group.clone();
+        let banner = banner.clone();
         let generation = generation.clone();
         Rc::new(move |key: &str, url: &str| {
             if key != "hero" && key != "wide" {
@@ -295,28 +251,25 @@ fn open_variant_editor_for_edit(
             }
             let gen_id = generation.get() + 1;
             generation.set(gen_id);
-            let preview = preview.clone();
-            let group = group.clone();
+            let banner = banner.clone();
             let generation = generation.clone();
             ui_common::load_texture_async(url.to_string(), move |texture| {
                 if generation.get() != gen_id {
                     return;
                 }
                 if let Some(texture) = texture {
-                    preview.set_paintable(Some(&texture));
-                    group.set_visible(true);
+                    banner.show_texture(Some(&texture));
                 }
             });
         })
     };
     let editor = open_variant_editor(refs, game, on_picked, toast_after);
-    let preview = preview.clone();
-    let group = group.clone();
+    let banner = banner.clone();
     let game = game.clone();
     let generation = generation.clone();
     editor.connect_closed(move |_| {
         generation.set(generation.get() + 1);
-        refresh_edit_preview(&preview, &group, &game);
+        refresh_edit_banner(&banner, &game);
     });
     editor
 }
@@ -361,22 +314,6 @@ fn existing_artwork_urls(game: &steam::LibraryGame) -> BTreeMap<String, String> 
         }
     }
     out
-}
-
-/// The artwork row follows the key state: with a key it opens the variant
-/// editor, without one it offers the stacked setup dialog instead.
-fn refresh_artwork_row(row: &adw::ActionRow, button: &gtk::Button) {
-    if sgdb::has_key() {
-        row.set_title(&tr("Artwork Variants"));
-        row.set_subtitle(&tr("Pick a different SteamGridDB variant for each type."));
-        button.set_label(&tr("Change"));
-        button.remove_css_class("suggested-action");
-    } else {
-        row.set_title(&tr("SteamGridDB API key"));
-        row.set_subtitle(&tr("Add a key to change artwork variants."));
-        button.set_label(&tr("Set up"));
-        button.add_css_class("suggested-action");
-    }
 }
 
 fn confirm_reset(

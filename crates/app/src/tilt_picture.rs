@@ -15,6 +15,8 @@ mod imp {
         pub tilt_x: Cell<f32>,
         pub tilt_y: Cell<f32>,
         pub scale: Cell<f32>,
+        pub min_width: Cell<i32>,
+        pub min_height: Cell<i32>,
     }
 
     #[glib::object_subclass]
@@ -28,9 +30,11 @@ mod imp {
 
     impl WidgetImpl for TiltPicture {
         fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+            let min_width = self.min_width.get();
+            let min_height = self.min_height.get();
             match orientation {
-                gtk::Orientation::Horizontal => (220, 220, -1, -1),
-                gtk::Orientation::Vertical => (330, 330, -1, -1),
+                gtk::Orientation::Horizontal => (min_width, min_width, -1, -1),
+                gtk::Orientation::Vertical => (min_height, min_height, -1, -1),
                 _ => (0, 0, -1, -1),
             }
         }
@@ -135,7 +139,20 @@ impl TiltPicture {
     pub fn new() -> Self {
         let widget: Self = glib::Object::builder().build();
         widget.set_tilt_scale(1.0);
+        widget.imp().min_width.set(220);
+        widget.imp().min_height.set(330);
         widget
+    }
+
+    /// Minimum size the widget asks its parent for; the default is the 220x330
+    /// library card, while the Edit sheet banner measures as a wide strip.
+    pub fn set_min_size(&self, width: i32, height: i32) {
+        if self.imp().min_width.get() == width && self.imp().min_height.get() == height {
+            return;
+        }
+        self.imp().min_width.set(width);
+        self.imp().min_height.set(height);
+        self.queue_resize();
     }
 
     pub fn set_texture(&self, texture: Option<&gdk::Texture>) {

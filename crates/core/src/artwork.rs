@@ -561,6 +561,12 @@ pub fn official_art_url(
     }
 }
 
+/// Steam's 2:3 portrait library capsule for a store app, the picture the
+/// Add Game match card previews.
+pub fn steam_portrait_url(store_appid: u64) -> String {
+    format!("{CDN_BASE}/{store_appid}/library_600x900_2x.jpg")
+}
+
 pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     if url.is_empty() {
         bail!("empty image URL");

@@ -162,8 +162,12 @@ pub fn steam_running() -> bool {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq steam.exe", "/NH"])
+        let mut command = std::process::Command::new("tasklist");
+        command.args(["/FI", "IMAGENAME eq steam.exe", "/NH"]);
+        // The app is a GUI process with no console of its own; without this
+        // flag each poll spawns a console window that flashes on screen.
+        crate::process_util::hide_console(&mut command);
+        command
             .output()
             .map(|out| {
                 String::from_utf8_lossy(&out.stdout)

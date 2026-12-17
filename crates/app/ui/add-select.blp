@@ -60,27 +60,6 @@ Adw.NavigationPage select_page {
       Adw.PreferencesGroup match_group {
         title: "Steam match";
         visible: false;
-
-        Adw.ActionRow match_row {
-          title: "Matching game";
-          subtitle: "Search to find a match";
-
-          // The spinner sits in the row that it stands in for, so the row
-          // keeps its height while searching and the sheet does not resize
-          // when the spinner comes and goes.
-          [prefix]
-          Adw.Spinner match_spinner {
-            valign: center;
-            visible: false;
-          }
-
-          [suffix]
-          Gtk.Button change_match {
-            label: "Change…";
-            valign: center;
-            visible: false;
-          }
-        }
       }
     };
 

@@ -10,12 +10,14 @@ use nonsteam_core::paths;
 use nonsteam_core::{live_artwork, sgdb, steam};
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 #[cfg(debug_assertions)]
 use std::time::Duration;
 
 mod add_dialog;
 mod add_search;
+mod art_card;
 mod artwork_ui;
 mod edit_dialog;
 mod flow_keys;
@@ -150,7 +152,7 @@ const HOVER_ANIMATION_MS: u32 = 150;
 
 /// Fade a card layer to `to` from wherever it is now, so leaving mid-fade
 /// continues from the current frame instead of jumping back to full opacity.
-fn animate_card_opacity(widget: &gtk::Widget, to: f64) {
+pub(crate) fn animate_card_opacity(widget: &gtk::Widget, to: f64) {
     HOVER_ANIMATIONS.with(|slot| {
         let mut animations = slot.borrow_mut();
         animations.retain(|(watched, animation)| {
@@ -546,6 +548,32 @@ fn main() -> glib::ExitCode {
     app.run()
 }
 
+type WindowDropHandler = Rc<dyn Fn(PathBuf)>;
+
+thread_local! {
+    /// Runs when a dropped file should open Add Game with it, set while the
+    /// main window exists.
+    static WINDOW_DROP: RefCell<Option<WindowDropHandler>> = const { RefCell::new(None) };
+}
+
+/// Route a native file drop: an open Add Game dialog takes it first (the
+/// drop is applied to its form), otherwise Add Game opens with the dropped
+/// file already chosen.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn window_drop(path: PathBuf) -> bool {
+    if add_dialog::external_drop(path.clone()) {
+        return true;
+    }
+    let handler = WINDOW_DROP.with(|slot| slot.borrow().clone());
+    match handler {
+        Some(handler) => {
+            handler(path);
+            true
+        }
+        None => false,
+    }
+}
+
 fn build_ui(app: &adw::Application) {
     install_css();
     install_icons();
@@ -563,6 +591,16 @@ fn build_ui(app: &adw::Application) {
         .expect("empty state add button");
     let window_title: adw::WindowTitle = builder.object("window_title").expect("window title");
     let cef_banner: adw::Banner = builder.object("cef_banner").expect("cef banner");
+    let main_overlay: gtk::Overlay = builder.object("main_overlay").expect("main overlay");
+    let main_drop_overlay: gtk::Box = builder
+        .object("main_drop_overlay")
+        .expect("main drop overlay");
+    let main_drop_title: gtk::Label = builder.object("main_drop_title").expect("main drop title");
+    let main_drop_subtitle: gtk::Label = builder
+        .object("main_drop_subtitle")
+        .expect("main drop subtitle");
+    main_drop_title.set_label(&tr("Drop the game file here"));
+    main_drop_subtitle.set_label(&tr("Add Game opens with this file ready."));
 
     window.set_title(Some(&tr("nonsteam games")));
     window_title.set_title(&tr("nonsteam games"));
@@ -599,6 +637,33 @@ fn build_ui(app: &adw::Application) {
         empty_button: empty_button.clone(),
         cef_banner,
     });
+
+    // Main-window file drops: dropping a file anywhere on the library opens
+    // Add Game with it ready; the overlay shows while a drag hovers (the GTK
+    // target covers Linux and macOS, the native OLE target Windows).
+    {
+        let refs_for_window_drop = refs.clone();
+        WINDOW_DROP.with(|slot| {
+            *slot.borrow_mut() = Some(Rc::new(move |path: PathBuf| {
+                add_dialog::open_add_dialog_with(&refs_for_window_drop, Some(path));
+            }));
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let refs_for_drop = refs.clone();
+        let drop_action: Rc<dyn Fn(PathBuf)> = Rc::new(move |path| {
+            if add_dialog::external_drop(path.clone()) {
+                return;
+            }
+            add_dialog::open_add_dialog_with(&refs_for_drop, Some(path));
+        });
+        add_dialog::install_drop_targets(&main_overlay, &drop_action, &main_drop_overlay, true);
+    }
+    #[cfg(not(windows))]
+    let _ = &main_overlay;
+    #[cfg(windows)]
+    let _ = &main_overlay;
 
     grid_keys::install(&refs);
     library::install_reflow(&refs);
@@ -709,7 +774,14 @@ fn build_ui(app: &adw::Application) {
 
     window.present();
     #[cfg(windows)]
-    windows_drop::install(window.upcast_ref::<gtk::Window>());
+    windows_drop::install(window.upcast_ref::<gtk::Window>(), {
+        let overlay = main_drop_overlay.clone();
+        Rc::new(move |visible: bool| {
+            if !add_dialog::external_drop_hover(visible) {
+                overlay.set_visible(visible);
+            }
+        })
+    });
     live_status::start_banner_watch(&refs);
 
     #[cfg(debug_assertions)]
@@ -1211,87 +1283,23 @@ pub(crate) fn install_css() {
 }
 
 pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Widget {
-    let builder = ui_builder("card");
-    let card: gtk::Button = builder.object("card").expect("library card");
-    let art_slot: gtk::Box = builder.object("art_slot").expect("card art slot");
-    let caption: gtk::Label = builder.object("caption_label").expect("card caption");
-    card.set_tooltip_text(Some(&game.name));
-    caption.set_label(&game.name);
-
+    let card = art_card::ArtCard::portraited(&game.name, &art_card::edit_label());
+    card.set_tooltip(&game.name);
     let source = game
         .portrait
         .as_ref()
         .or(game.wide.as_ref())
         .filter(|path| path.is_file());
-    if let Some(path) = source {
-        let tilt = crate::tilt_picture::TiltPicture::new();
-        tilt.set_size_request(220, 330);
-        tilt.set_hexpand(true);
-        tilt.set_vexpand(true);
-        if let Some(texture) = ui_common::load_local_texture(path) {
-            tilt.set_texture(Some(&texture));
-        }
-        art_slot.append(&tilt);
-    } else {
-        let placeholder = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        placeholder.set_valign(gtk::Align::Center);
-        placeholder.set_halign(gtk::Align::Center);
-        placeholder.set_hexpand(true);
-        placeholder.set_vexpand(true);
-        let icon = gtk::Image::from_icon_name("image-missing-symbolic");
-        icon.set_pixel_size(48);
-        icon.add_css_class("dim-label");
-        placeholder.append(&icon);
-        let initials = gtk::Label::new(Some(&initials(&game.name)));
-        initials.add_css_class("title-2");
-        initials.add_css_class("dim-label");
-        placeholder.append(&initials);
-        art_slot.append(&placeholder);
+    let shown = source.is_some_and(|path| card.show_local_path(path));
+    if !shown {
+        card.show_placeholder(&game.name);
     }
-
-    // Objects the card builds once and then only fades. The hint is the whole
-    // affordance: the card opens the edit sheet, so the veil says so before the
-    // click instead of dimming the artwork and leaving the meaning to chance.
-    let hover_layer: gtk::Overlay = builder.object("hover_layer").expect("card hover layer");
-    let hint_label: gtk::Label = builder.object("hint_label").expect("card hint");
-    hint_label.set_label(&tr("Edit"));
-    hover_layer.set_opacity(0.0);
-
-    // The veil covers the whole 220x330 card, artwork and frame together, so
-    // the hovered rectangle reacts as one piece. It is clipped by the card, so
-    // nothing can spill into a neighbour.
-    let motion = gtk::EventControllerMotion::new();
-    let layer_for_enter = hover_layer.clone();
-    motion.connect_enter(move |_, _, _| {
-        animate_card_opacity(layer_for_enter.upcast_ref(), 1.0);
-    });
-    let layer_for_leave = hover_layer.clone();
-    motion.connect_leave(move |_| {
-        animate_card_opacity(layer_for_leave.upcast_ref(), 0.0);
-    });
-    card.add_controller(motion);
-
     let game_for_click = game.clone();
     let refs_for_click = refs.clone();
-    card.connect_clicked(move |_| {
+    card.connect_clicked(move || {
         edit_dialog::open_edit_dialog(&refs_for_click, &game_for_click);
     });
-
-    card.upcast()
-}
-
-fn initials(name: &str) -> String {
-    let text = name
-        .split_whitespace()
-        .take(2)
-        .filter_map(|word| word.chars().next())
-        .collect::<String>()
-        .to_uppercase();
-    if text.is_empty() {
-        "?".to_string()
-    } else {
-        text
-    }
+    card.button().upcast()
 }
 
 pub(crate) fn refresh_artwork(
