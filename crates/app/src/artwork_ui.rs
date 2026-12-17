@@ -125,7 +125,7 @@ fn picker_tile_size(key: &str) -> (i32, i32, i32, i32) {
 
 pub fn slot_label(key: &str) -> String {
     match key {
-        "wide" => tr("Library card (wide)"),
+        "wide" => tr("Library card"),
         "portrait" => tr("Portrait capsule"),
         "hero" => tr("Hero banner"),
         "logo" => tr("Logo"),
