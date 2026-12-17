@@ -65,40 +65,33 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
 
     let mut assets: BTreeMap<String, Vec<SgdbAsset>> = BTreeMap::new();
     let mut sgdb_game = None;
-    if sgdb::has_key() {
-        let by_steam = sgdb::game_by_steam(store_id);
-        let mut game = by_steam.filter(|game| sgdb::same_game_name(&game.name, name));
-        if game.is_none()
-            && let Ok(matches) = sgdb::autocomplete(name)
-        {
-            game = sgdb::best_named_match(name, matches);
+    if sgdb::has_key()
+        && let Some(game) = sgdb::game_for(name, Some(store_id))
+    {
+        for (key, kind) in [
+            ("wide", "grids"),
+            ("portrait", "grids"),
+            ("hero", "heroes"),
+            ("icon", "icons"),
+            ("logo", "logos"),
+        ] {
+            let raw = sgdb::assets(kind, game.id).unwrap_or_default();
+            let accepted: Vec<SgdbAsset> = raw
+                .into_iter()
+                .filter(|asset| {
+                    if key == "logo" {
+                        asset.width > 0 && asset.height > 0
+                    } else if let Some(spec) = artwork::spec(key) {
+                        let (width, height) = spec.size.unwrap_or((0, 0));
+                        sgdb::ratio_ok(asset.width, asset.height, width, height)
+                    } else {
+                        false
+                    }
+                })
+                .collect();
+            assets.insert(key.to_string(), accepted);
         }
-        if let Some(game) = game.clone() {
-            for (key, kind) in [
-                ("wide", "grids"),
-                ("portrait", "grids"),
-                ("hero", "heroes"),
-                ("icon", "icons"),
-                ("logo", "logos"),
-            ] {
-                let raw = sgdb::assets(kind, game.id).unwrap_or_default();
-                let accepted: Vec<SgdbAsset> = raw
-                    .into_iter()
-                    .filter(|asset| {
-                        if key == "logo" {
-                            asset.width > 0 && asset.height > 0
-                        } else if let Some(spec) = artwork::spec(key) {
-                            let (width, height) = spec.size.unwrap_or((0, 0));
-                            sgdb::ratio_ok(asset.width, asset.height, width, height)
-                        } else {
-                            false
-                        }
-                    })
-                    .collect();
-                assets.insert(key.to_string(), accepted);
-            }
-            sgdb_game = Some(game);
-        }
+        sgdb_game = Some(game);
     }
 
     Ok(ArtworkCatalog {

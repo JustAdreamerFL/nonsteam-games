@@ -183,10 +183,37 @@ pub fn name_key(value: &str) -> String {
         .collect()
 }
 
+/// Words of a name: split on anything that is not alphanumeric and lowercased,
+/// so "Portal 2: GOTY" gives ["portal", "2", "goty"].
+fn name_tokens(value: &str) -> Vec<String> {
+    value
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.chars().flat_map(char::to_lowercase).collect())
+        .collect()
+}
+
+/// True when two names describe the same game: equal once normalised, or every
+/// word of the shorter name appears as a whole word in the longer one. That
+/// keeps "Portal 2" with "Portal 2: Game of the Year" while "osu" never
+/// matches "McOsu", where the letters only sit inside another word.
 pub fn same_game_name(candidate: &str, requested: &str) -> bool {
     let left = name_key(candidate);
     let right = name_key(requested);
-    !left.is_empty() && !right.is_empty() && (left.contains(&right) || right.contains(&left))
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    if left == right {
+        return true;
+    }
+    let left_tokens = name_tokens(candidate);
+    let right_tokens = name_tokens(requested);
+    let (short, long) = if left_tokens.len() <= right_tokens.len() {
+        (left_tokens, right_tokens)
+    } else {
+        (right_tokens, left_tokens)
+    };
+    !short.is_empty() && short.iter().all(|token| long.contains(token))
 }
 
 pub fn best_named_match(name: &str, matches: Vec<SgdbGame>) -> Option<SgdbGame> {
@@ -199,30 +226,28 @@ pub fn best_named_match(name: &str, matches: Vec<SgdbGame>) -> Option<SgdbGame> 
     }
     matches
         .into_iter()
-        .filter(|game| name_key(&game.name).contains(&wanted))
+        .filter(|game| same_game_name(&game.name, name))
         .max_by_key(|game| name_key(&game.name).len())
 }
 
-/// Resolve the SteamGridDB game for a shortcut. The Steam mapping wins when the
-/// names line up, otherwise the closest autocomplete hit is used so that a
-/// renamed shortcut still finds its art.
+/// Resolve the SteamGridDB game for a shortcut. The shortcut name decides
+/// first: an exact or word-level autocomplete hit beats the Steam mapping, so
+/// a loose Steam suggestion ("McOsu" for "osu") cannot hijack the artwork.
+/// The Steam mapping is the fallback when the name finds nothing, which keeps
+/// renamed shortcuts and deliberately chosen matches working.
 pub fn game_for(name: &str, store_appid: Option<u64>) -> Option<SgdbGame> {
     if !has_key() {
         return None;
     }
-    if let Some(steam_id) = store_appid
-        && let Some(game) = game_by_steam(steam_id)
+    let trimmed = name.trim();
+    if !trimmed.is_empty()
+        && let Ok(matches) = autocomplete(trimmed)
+        && let Some(game) = best_named_match(trimmed, matches)
     {
-        if name.trim().is_empty() || same_game_name(&game.name, name) {
-            return Some(game);
-        }
-        if let Ok(matches) = autocomplete(name) {
-            return best_named_match(name, matches).or(Some(game));
-        }
         return Some(game);
     }
-    let matches = autocomplete(name).ok()?;
-    best_named_match(name, matches)
+    let steam_id = store_appid?;
+    game_by_steam(steam_id)
 }
 
 pub fn assets(kind: &str, game_id: u64) -> Result<Vec<SgdbAsset>> {
@@ -323,4 +348,43 @@ pub fn best_by_style(assets: &[SgdbAsset], orientation: Option<&str>) -> Vec<(St
             .then_with(|| left.0.cmp(&right.0))
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(id: u64, name: &str) -> SgdbGame {
+        SgdbGame {
+            id,
+            name: name.to_string(),
+            verified: false,
+        }
+    }
+
+    #[test]
+    fn same_game_name_matches_words_not_substrings() {
+        assert!(same_game_name("Osu!", "osu"));
+        assert!(same_game_name("Portal 2: Game of the Year", "portal 2"));
+        assert!(!same_game_name("McOsu", "osu"));
+        assert!(!same_game_name("Steel Century Groove", "osu"));
+    }
+
+    #[test]
+    fn best_named_match_prefers_the_exact_name() {
+        let matches = vec![
+            game(
+                5483821,
+                "Fiōne no Yarimakuri Renkinjutsu: Takusan no Osu ni Yararete",
+            ),
+            game(4608, "Osu!"),
+        ];
+        assert_eq!(best_named_match("osu", matches).unwrap().id, 4608);
+    }
+
+    #[test]
+    fn best_named_match_rejects_a_loose_substring() {
+        let matches = vec![game(17353, "McOsu")];
+        assert!(best_named_match("osu", matches).is_none());
+    }
 }

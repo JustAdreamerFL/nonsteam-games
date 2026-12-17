@@ -963,6 +963,10 @@ fn build_review_page(
                 let result =
                     steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", false)
                         .map_err(|error| error.to_string())?;
+                // Keep the Steam match on the shortcut so the editor resolves
+                // the same artwork later instead of guessing again from the
+                // name. None clears an old entry for a reused appid.
+                let _ = steam::set_store_appid(result.appid, catalog_value.store_id);
                 let results = artwork::build_assets(
                     &catalog_value.art,
                     result.appid,
