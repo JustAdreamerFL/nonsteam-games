@@ -258,6 +258,9 @@ pub struct SlotCard {
     spinner_slot: adw::Spinner,
     empty_label: gtk::Label,
     load_generation: Rc<Cell<u64>>,
+    /// The URL the well is showing (or fetching). Picking the variant that is
+    /// already displayed skips the reload and the spinner completely.
+    shown_url: Rc<RefCell<Option<String>>>,
 }
 
 impl SlotCard {
@@ -279,12 +282,14 @@ impl SlotCard {
                 None => {
                     // Nothing to show and nothing loading: say so instead of
                     // leaving a bare grey well that reads as "still loading".
+                    self.shown_url.replace(None);
                     self.spinner_slot.set_visible(false);
                     self.picture.set_visible(false);
                     self.empty_label.set_visible(true);
                 }
             },
             None => {
+                self.shown_url.replace(None);
                 self.picture.set_visible(false);
                 self.empty_label.set_visible(false);
                 self.spinner_slot.set_visible(true);
@@ -298,10 +303,28 @@ impl SlotCard {
     /// and showing the confirmed artwork again (through `show`) is what a
     /// cancelled preview restores it to.
     pub fn show_url(&self, url: &str) {
-        let generation = self.load_generation.get() + 1;
-        self.load_generation.set(generation);
         self.empty_label.set_visible(false);
         self.picture.set_visible(true);
+        if let Some(texture) = ui_common::cached_texture(url) {
+            // Already decoded (often by the preview or the live preview of
+            // this very variant): swap it in with no spinner and no fetch.
+            let generation = self.load_generation.get() + 1;
+            self.load_generation.set(generation);
+            self.shown_url.replace(Some(url.to_string()));
+            self.picture.set_paintable(Some(&texture));
+            self.spinner_slot.set_visible(false);
+            return;
+        }
+        if self.shown_url.borrow().as_deref() == Some(url) && self.picture.paintable().is_some() {
+            // The live preview is already loading this exact URL; keep the
+            // placeholder picture, leave its generation untouched, and let
+            // that fetch callback land.
+            self.spinner_slot.set_visible(false);
+            return;
+        }
+        let generation = self.load_generation.get() + 1;
+        self.load_generation.set(generation);
+        self.shown_url.replace(Some(url.to_string()));
         load_picture(
             &self.picture,
             Some(&self.spinner_slot),
@@ -320,6 +343,7 @@ impl SlotCard {
         self.load_generation.set(generation);
         self.empty_label.set_visible(false);
         self.picture.set_visible(true);
+        self.shown_url.replace(Some(full_url.to_string()));
         if let Some(texture) = ui_common::cached_texture(full_url) {
             self.picture.set_paintable(Some(&texture));
             self.spinner_slot.set_visible(false);
@@ -429,6 +453,7 @@ where
         spinner_slot,
         empty_label,
         load_generation: Rc::new(Cell::new(0)),
+        shown_url: Rc::new(RefCell::new(None)),
     };
     // Start on the loading state; the caller swaps in the artwork once the
     // catalog or a picked variant is available.
@@ -504,6 +529,38 @@ fn scroll_tile_to_index(
     scroll_tile_bounds_into_view(scroller, bounds);
 }
 
+/// Keep retrying the scroll until the picker is visible again and has
+/// its real allocation. Right after the preview closes the picker dialog
+/// may still be un-mapped, so a one-shot scroll measures nothing and gives
+/// up; once the sheet is laid out the tile scrolls into the middle.
+fn scroll_tile_when_ready(
+    tiles: &Rc<RefCell<Vec<gtk::Button>>>,
+    scroller: &gtk::ScrolledWindow,
+    index: usize,
+) {
+    let tiles = tiles.clone();
+    let scroller = scroller.clone();
+    let attempts = Rc::new(Cell::new(0u32));
+    glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+        let Some(tile) = tiles.borrow().get(index).cloned() else {
+            return glib::ControlFlow::Break;
+        };
+        if tile.root().is_none() {
+            return glib::ControlFlow::Break;
+        }
+        if scroller.is_mapped() && scroller.height() > 0 {
+            scroll_tile_to_index(&tiles, &scroller, index);
+            return glib::ControlFlow::Break;
+        }
+        attempts.set(attempts.get() + 1);
+        if attempts.get() >= 40 {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+}
+
 fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::graphene::Rect) {
     let adjustment = scroller.vadjustment();
     let viewport_height = f64::from(scroller.height());
@@ -549,6 +606,12 @@ pub fn open_picker_dialog(
     // The tile the picker currently points at: the confirmed choice at open,
     // then wherever arrow keys or the preview browsing moved focus.
     let focused_index = Rc::new(Cell::new(0usize));
+    // The variant the preview was last showing. Closing the preview gives
+    // focus back to the tile that had it before, which fires the focus
+    // tracker and would otherwise reset the index to the tile the picker
+    // was opened on; keeping the viewed index apart lets the scroll and
+    // focus land on the variant the user actually left on.
+    let viewed_index = Rc::new(Cell::new(0usize));
     if items.is_empty() {
         empty.set_title(&tr("No variants available"));
         empty.set_visible(true);
@@ -579,6 +642,7 @@ pub fn open_picker_dialog(
                 let tiles = tiles.clone();
                 let scroller = scroller.clone();
                 let focused_index = focused_index.clone();
+                let viewed_index = viewed_index.clone();
                 let on_preview_change = on_preview_change.clone();
                 move |_| {
                     // The preview reports every variant it lands on, so the
@@ -600,9 +664,11 @@ pub fn open_picker_dialog(
                         let tiles = tiles.clone();
                         let scroller = scroller.clone();
                         let focused_index = focused_index.clone();
+                        let viewed_index = viewed_index.clone();
                         let on_preview_change = on_preview_change.clone();
                         let items = items_for_click.clone();
                         Rc::new(move |viewed| {
+                            viewed_index.set(viewed);
                             focused_index.set(viewed);
                             scroll_tile_to_index(&tiles, &scroller, viewed);
                             // Live-apply the viewed variant on the background
@@ -625,29 +691,18 @@ pub fn open_picker_dialog(
                     );
                     let tiles = tiles.clone();
                     let scroller = scroller.clone();
-                    let focused_for_closed = focused_index.clone();
+                    let viewed_for_closed = viewed_index.clone();
                     let used_for_closed = used.clone();
                     let on_preview_change_for_closed = on_preview_change.clone();
                     preview.connect_closed(move |_| {
                         if !used_for_closed.get() {
                             on_preview_change_for_closed(None);
                         }
-                        let viewed = focused_for_closed.get();
+                        let viewed = viewed_for_closed.get();
                         if let Some(tile) = tiles.borrow().get(viewed).cloned() {
                             crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
                         }
-                        let tiles_for_scroll = tiles.clone();
-                        let scroller_for_scroll = scroller.clone();
-                        glib::timeout_add_local_once(
-                            std::time::Duration::from_millis(50),
-                            move || {
-                                scroll_tile_to_index(
-                                    &tiles_for_scroll,
-                                    &scroller_for_scroll,
-                                    viewed,
-                                );
-                            },
-                        );
+                        scroll_tile_when_ready(&tiles, &scroller, viewed);
                     });
                 }
             });
@@ -729,6 +784,7 @@ pub fn open_picker_dialog(
             .position(|item| current == Some(item.url.as_str()))
             .unwrap_or(0);
         focused_index.set(focus_index);
+        viewed_index.set(focus_index);
         let focus_tile = tiles.borrow().get(focus_index).cloned();
         if let Some(tile) = focus_tile {
             crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");

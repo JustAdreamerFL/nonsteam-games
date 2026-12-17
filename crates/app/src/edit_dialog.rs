@@ -443,14 +443,12 @@ fn open_variant_editor(
             let choices_for_card = choices.clone();
             let parent_for_card = dialog.clone();
             let apply_for_card = apply.clone();
-            let status_for_card = status.clone();
             let card = artwork_ui::slot_card(spec.key, {
                 let key = key.clone();
                 let catalog = catalog_for_card;
                 let choices = choices_for_card;
                 let parent = parent_for_card;
                 let apply = apply_for_card;
-                let status = status_for_card;
                 let handles = card_handles.clone();
                 let on_artwork_picked = on_artwork_picked.clone();
                 let game_for_preview = game.clone();
@@ -466,7 +464,6 @@ fn open_variant_editor(
                         let on_artwork_picked = on_artwork_picked.clone();
                         let key = key.clone();
                         let apply = apply.clone();
-                        let status = status.clone();
                         Rc::new(move |url| {
                             let picked_url = url.clone();
                             choices.borrow_mut().insert(key.clone(), url);
@@ -478,7 +475,6 @@ fn open_variant_editor(
                             }
                             on_artwork_picked(&key, &picked_url);
                             apply.set_sensitive(true);
-                            status.set_label(&tr("Artwork is ready"));
                         })
                     };
                     // Live-preview browsed variants on this slot's card in

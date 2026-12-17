@@ -257,9 +257,6 @@ msgstr "Pokračovať"
 msgid "Copied to clipboard"
 msgstr "Skopírované do schránky"
 
-msgid "Artwork is ready"
-msgstr "Obrázky sú pripravené"
-
 msgid "Press 1 to reset the zoom and scroll to other images again."
 msgstr "Stlačte 1 na obnovenie priblíženia a znova môžete listovať ďalšími obrázkami."
 

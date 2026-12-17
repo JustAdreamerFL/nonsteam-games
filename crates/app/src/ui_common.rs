@@ -4,6 +4,7 @@ use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -13,9 +14,16 @@ use crate::image_cache::ByteLru;
 
 const TEXTURE_CACHE_BUDGET: usize = 64 * 1024 * 1024;
 
+type TextureCallback = Box<dyn FnOnce(Option<gdk::Texture>)>;
+
 thread_local! {
     static TEXTURE_CACHE: RefCell<ByteLru<gdk::Texture>> =
         RefCell::new(ByteLru::new(TEXTURE_CACHE_BUDGET));
+    // Callbacks waiting on a URL whose bytes are already being fetched. A
+    // second caller (a slot card picking the variant the preview is loading)
+    // joins the same request instead of downloading the picture twice.
+    static TEXTURE_IN_FLIGHT: RefCell<HashMap<String, Vec<TextureCallback>>> =
+        RefCell::new(HashMap::new());
 }
 
 fn texture_bytes(texture: &gdk::Texture) -> usize {
@@ -122,7 +130,23 @@ where
         done(Some(texture));
         return;
     }
+    let mut done = Some(done);
+    let already_running = TEXTURE_IN_FLIGHT.with(|in_flight| {
+        let mut map = in_flight.borrow_mut();
+        let callback = Box::new(done.take().expect("texture callback"));
+        if let Some(waiters) = map.get_mut(&url) {
+            waiters.push(callback);
+            true
+        } else {
+            map.insert(url.clone(), vec![callback]);
+            false
+        }
+    });
+    if already_running {
+        return;
+    }
     let cache_key = url.clone();
+    let requeue = url.clone();
     run_async(
         move || -> Option<gdk::Texture> {
             let bytes = nonsteam_core::artwork::fetch_bytes(&url).ok()?;
@@ -135,7 +159,11 @@ where
                     cache.borrow_mut().insert(cache_key, texture.clone(), bytes);
                 });
             }
-            done(texture);
+            let waiters = TEXTURE_IN_FLIGHT
+                .with(|in_flight| in_flight.borrow_mut().remove(&requeue).unwrap_or_default());
+            for callback in waiters {
+                callback(texture.clone());
+            }
         },
     );
 }
