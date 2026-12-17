@@ -230,14 +230,16 @@ pub fn restart_steam(refs: &Rc<UiRefs>, parent: &impl IsA<gtk::Widget>, done: im
         let done = done.clone();
         ui_common::run_async(live_artwork::restart_steam, move |result| match result {
             Ok(()) => {
-                ui_common::toast(&refs.toast, &tr("Steam is restarting"));
+                crate::toast_in_context(&refs, &tr("Steam is restarting"));
                 let refs = refs.clone();
                 glib::timeout_add_seconds_local_once(5, move || {
                     done();
                     refresh_banner(&refs);
                 });
             }
-            Err(error) => ui_common::toast(&refs.toast, &error.to_string()),
+            Err(error) => {
+                crate::toast_in_context(&refs, &error.to_string());
+            }
         });
     });
     crate::track_dialog(alert.upcast_ref());

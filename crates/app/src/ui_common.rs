@@ -164,7 +164,27 @@ fn decode_texture(bytes: &[u8]) -> Option<gdk::Texture> {
 }
 
 pub fn load_local_texture(path: &Path) -> Option<gdk::Texture> {
-    let key = format!("file:{}", path.to_string_lossy());
+    // Artwork files are overwritten in place when a variant is applied or the
+    // official art is restored, so the path alone would keep serving the old
+    // texture. The file size and modification time make a rewritten file a
+    // new cache entry.
+    let key = match std::fs::metadata(path) {
+        Ok(meta) => {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0);
+            format!(
+                "file:{}:{}:{}",
+                path.to_string_lossy(),
+                meta.len(),
+                modified
+            )
+        }
+        Err(_) => format!("file:{}", path.to_string_lossy()),
+    };
     if let Some(texture) = TEXTURE_CACHE.with(|cache| cache.borrow_mut().get(&key).cloned()) {
         return Some(texture);
     }

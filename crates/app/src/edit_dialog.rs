@@ -85,6 +85,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let preview_group_for_artwork = preview_group.clone();
     let preview_generation = Rc::new(Cell::new(0u64));
     let preview_generation_for_button = preview_generation.clone();
+    let edit_toast_for_button = edit_toast.clone();
     artwork_button.connect_clicked(move |_| {
         if sgdb::has_key() {
             let _ = open_variant_editor_for_edit(
@@ -93,17 +94,23 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 &edit_preview_for_artwork,
                 &preview_group_for_artwork,
                 &preview_generation_for_button,
+                &edit_toast_for_button,
             );
         } else {
             let row = row_for_refresh.clone();
             let button = button_for_refresh.clone();
             let dialog_for_refresh = dialog_for_artwork.clone();
+            let edit_toast_for_saved = edit_toast_for_button.clone();
             crate::setup_dialog::open_setup_dialog(
                 &refs_for_artwork,
                 &dialog_for_artwork,
                 move || {
                     refresh_artwork_row(&row, &button);
                     ui_common::fit_dialog_to_content_later(&dialog_for_refresh);
+                },
+                move || {
+                    edit_toast_for_saved
+                        .add_toast(ui_common::new_toast(&tr("SteamGridDB API key saved")));
                 },
             );
         }
@@ -194,6 +201,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     if std::env::var_os("NONSTEAM_TEST_OPEN_VARIANTS").is_some() {
         let refs = refs.clone();
         let game = game.clone();
+        let edit_toast = edit_toast.clone();
         gtk::glib::timeout_add_seconds_local_once(1, move || {
             let _ = open_variant_editor_for_edit(
                 &refs,
@@ -201,6 +209,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 &edit_preview,
                 &preview_group,
                 &preview_generation,
+                &edit_toast,
             );
         });
     }
@@ -274,6 +283,7 @@ fn open_variant_editor_for_edit(
     preview: &gtk::Picture,
     group: &adw::PreferencesGroup,
     generation: &Rc<Cell<u64>>,
+    toast_after: &adw::ToastOverlay,
 ) -> adw::Dialog {
     let on_picked: ArtworkPickedFn = {
         let preview = preview.clone();
@@ -299,7 +309,7 @@ fn open_variant_editor_for_edit(
             });
         })
     };
-    let editor = open_variant_editor(refs, game, on_picked);
+    let editor = open_variant_editor(refs, game, on_picked, toast_after);
     let preview = preview.clone();
     let group = group.clone();
     let game = game.clone();
@@ -449,6 +459,7 @@ fn open_variant_editor(
     refs: &Rc<UiRefs>,
     game: &steam::LibraryGame,
     on_artwork_picked: ArtworkPickedFn,
+    toast_after: &adw::ToastOverlay,
 ) -> adw::Dialog {
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
@@ -647,6 +658,7 @@ fn open_variant_editor(
     let game_for_click = game.clone();
     let dialog_for_click = dialog.clone();
     let refs_for_click = refs.clone();
+    let toast_after_owned: adw::ToastOverlay = toast_after.clone();
     apply.connect_clicked(move |_| {
         let Some(catalog_value) = catalog_for_click.borrow().clone() else {
             return;
@@ -661,6 +673,7 @@ fn open_variant_editor(
         let catalog_for_work = catalog_value.clone();
         let refs_for_cb = refs_for_click.clone();
         let dialog_for_cb = dialog_for_click.clone();
+        let toast_after_for_cb: adw::ToastOverlay = toast_after_owned.clone();
         apply_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
@@ -704,14 +717,16 @@ fn open_variant_editor(
             },
             move |result| match result {
                 Ok(message) => {
-                    ui_common::toast(&refs_for_cb.toast, &message);
                     dialog_for_cb.close();
+                    ui_common::toast(&toast_after_for_cb, &message);
                     library::refresh(&refs_for_cb);
                 }
-                Err(error) => ui_common::toast(
-                    &refs_for_cb.toast,
-                    &tr_args("Couldn't save the artwork: {error}", &[("error", &error)]),
-                ),
+                Err(error) => {
+                    crate::toast_in_context(
+                        &refs_for_cb,
+                        &tr_args("Couldn't save the artwork: {error}", &[("error", &error)]),
+                    );
+                }
             },
         );
     });

@@ -10,6 +10,29 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+type DropHandler = Rc<dyn Fn(PathBuf)>;
+
+thread_local! {
+    /// Set while the Add Game dialog is open so a native Windows file drop
+    /// (WM_DROPFILES) can feed the same path handler as the GTK drop target.
+    static EXTERNAL_DROP: RefCell<Option<DropHandler>> = const { RefCell::new(None) };
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn external_drop(path: PathBuf) -> bool {
+    let handler = EXTERNAL_DROP.with(|slot| slot.borrow().clone());
+    if let Some(handler) = handler {
+        handler(path);
+        true
+    } else {
+        false
+    }
+}
+
+fn set_external_drop(handler: Option<DropHandler>) {
+    EXTERNAL_DROP.with(|slot| *slot.borrow_mut() = handler);
+}
+
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::{tr, tr_args};
 use crate::ui_common;
@@ -317,6 +340,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         })
     };
 
+    set_external_drop(Some(apply_path.clone()));
+    dialog.connect_closed(|_| set_external_drop(None));
+
     choose_button.connect_clicked({
         let parent_window = refs.window.clone();
         let apply_path = apply_path.clone();
@@ -550,7 +576,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // One drop target on the content overlay covers every page and sees the
     // drop even while the visual drop hint is shown above it; the hint itself
     // has no controller, so it cannot steal or reject the release.
+    #[cfg(not(windows))]
     install_drop_targets(&content_overlay, &apply_path, &drop_overlay, true);
+    #[cfg(windows)]
+    let _ = (&content_overlay, &drop_overlay);
 
     // Debug harness: take the executable path while the dialog is already on
     // screen, which is what choosing a file does interactively.
@@ -963,9 +992,9 @@ fn build_review_page(
             },
             move |result| match result {
                 Ok(message) => {
-                    ui_common::toast(&refs.toast, &message);
                     library::refresh(&refs);
                     if add_another.is_active() {
+                        crate::toast_in_context(&refs, &message);
                         navigation_for_install.pop_to_tag("add-select");
                         reset_form_for_click();
                         install_for_cb.set_label(&tr("Create Shortcut"));
@@ -973,6 +1002,7 @@ fn build_review_page(
                         add_another.set_sensitive(true);
                     } else {
                         dialog.close();
+                        ui_common::toast(&refs.toast, &message);
                     }
                 }
                 Err(error) => {
@@ -1076,6 +1106,7 @@ fn focus_match_rows(rows: Rc<RefCell<Vec<adw::ActionRow>>>, selected_id: Option<
     });
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn install_drop_targets(
     widget: &impl IsA<gtk::Widget>,
     apply_path: &Rc<dyn Fn(PathBuf)>,

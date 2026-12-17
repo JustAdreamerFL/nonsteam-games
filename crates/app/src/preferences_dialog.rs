@@ -162,8 +162,8 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         }
         if !desired {
             let Some(root) = paths::steam_root() else {
-                ui_common::toast(
-                    &refs_for_signal.toast,
+                crate::toast_in_context(
+                    &refs_for_signal,
                     &tr("Steam installation not found"),
                 );
                 set_switch(row, &updating_for_signal, false);
@@ -176,13 +176,13 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                         &status_for_signal,
                         dialog_for_signal.clone(),
                     );
-                    ui_common::toast(
-                        &refs_for_signal.toast,
+                    crate::toast_in_context(
+                        &refs_for_signal,
                         &tr("Live artwork disabled. Restart Steam to finish."),
                     );
                 }
                 Err(error) => {
-                    ui_common::toast(&refs_for_signal.toast, &error.to_string());
+                    crate::toast_in_context(&refs_for_signal, &error.to_string());
                     set_switch(row, &updating_for_signal, true);
                 }
             }
@@ -216,20 +216,20 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                 return;
             }
             let Some(root) = paths::steam_root() else {
-                ui_common::toast(&refs.toast, &tr("Steam installation not found"));
+                crate::toast_in_context(&refs, &tr("Steam installation not found"));
                 set_switch(&row, &updating, false);
                 return;
             };
             match live_artwork::set_enabled(&root, true) {
                 Ok(()) => {
                     refresh_status(&refs, &status, dialog_for_refresh.clone());
-                    ui_common::toast(
-                        &refs.toast,
+                    crate::toast_in_context(
+                        &refs,
                         &tr("Live artwork enabled. Restart Steam to finish."),
                     );
                 }
                 Err(error) => {
-                    ui_common::toast(&refs.toast, &error.to_string());
+                    crate::toast_in_context(&refs, &error.to_string());
                     set_switch(&row, &updating, false);
                 }
             }
@@ -248,15 +248,23 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         move |_| {
             let key_row = key_row.clone();
             let setup = setup.clone();
-            setup_dialog::open_setup_dialog(&refs, &dialog, move || {
-                let has_key = sgdb::has_key();
-                key_row.set_subtitle(&if has_key {
-                    tr("Configured")
-                } else {
-                    tr("Not configured")
-                });
-                setup.set_label(&if has_key { tr("Change") } else { tr("Set up") });
-            });
+            let toast_dialog = dialog.clone();
+            setup_dialog::open_setup_dialog(
+                &refs,
+                &dialog,
+                move || {
+                    let has_key = sgdb::has_key();
+                    key_row.set_subtitle(&if has_key {
+                        tr("Configured")
+                    } else {
+                        tr("Not configured")
+                    });
+                    setup.set_label(&if has_key { tr("Change") } else { tr("Set up") });
+                },
+                move || {
+                    toast_dialog.add_toast(ui_common::new_toast(&tr("SteamGridDB API key saved")));
+                },
+            );
         }
     });
 
@@ -327,7 +335,7 @@ fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
                 let refs = refs.clone();
                 move |row| {
                     if let Err(error) = update::set_auto(row.is_active()) {
-                        ui_common::toast(&refs.toast, &error.to_string());
+                        crate::toast_in_context(&refs, &error.to_string());
                     }
                 }
             });
@@ -399,7 +407,7 @@ fn start_check(ui: &Rc<UpdatesUi>) {
 /// is written first: if it fails there is nothing to do after the quit.
 fn quit_and_restart(root: &std::path::Path, refs: &Rc<UiRefs>) {
     if let Err(error) = update::request_install_and_restart(root) {
-        ui_common::toast(&refs.toast, &error.to_string());
+        crate::toast_in_context(refs, &error.to_string());
         return;
     }
     if let Some(app) = refs.window.application() {
@@ -472,7 +480,7 @@ fn start_download(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>) {
                 poll_ui.update_button.set_sensitive(true);
                 let first_line = message.lines().next().unwrap_or("").to_string();
                 if !first_line.is_empty() {
-                    ui_common::toast(&poll_refs.toast, &first_line);
+                    crate::toast_in_context(&poll_refs, &first_line);
                 }
                 render_updates(&poll_ui);
                 ui_common::fit_dialog_to_content_later(poll_ui.dialog.upcast_ref());

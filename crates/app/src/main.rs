@@ -31,6 +31,8 @@ mod setup_dialog;
 mod tilt_picture;
 mod ui_common;
 mod update;
+#[cfg(windows)]
+mod windows_drop;
 mod zoom_view;
 
 use i18n::{tr, tr_args};
@@ -343,6 +345,67 @@ pub(crate) fn dialog_open(kind: &str) -> bool {
     })
 }
 
+fn find_toast_overlay(widget: &gtk::Widget) -> Option<adw::ToastOverlay> {
+    if let Ok(overlay) = widget.clone().downcast::<adw::ToastOverlay>() {
+        return Some(overlay);
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        if let Some(overlay) = find_toast_overlay(&current) {
+            return Some(overlay);
+        }
+        child = current.next_sibling();
+    }
+    None
+}
+
+/// A dialog without a toast overlay gets one around its content, so toasts
+/// shown while it is open land on the sheet instead of behind it on the
+/// main window.
+fn ensure_dialog_toast_overlay(dialog: &adw::Dialog) {
+    if dialog.clone().downcast::<adw::PreferencesDialog>().is_ok() {
+        return;
+    }
+    let Some(child) = dialog.child() else {
+        return;
+    };
+    if find_toast_overlay(&child).is_some() {
+        return;
+    }
+    dialog.set_child(None::<&gtk::Widget>);
+    let overlay = adw::ToastOverlay::new();
+    overlay.set_child(Some(&child));
+    dialog.set_child(Some(&overlay));
+}
+
+/// Show a toast on the topmost open dialog that has a toast target, or on the
+/// main window when no dialog is open. Returns whether a dialog took it.
+pub(crate) fn toast_in_context(refs: &Rc<UiRefs>, text: &str) -> bool {
+    let delivered = DIALOG_STACK.with(|stack| {
+        let entries = stack.borrow();
+        for entry in entries.iter().rev() {
+            let Some(dialog) = entry.handle.upgrade() else {
+                continue;
+            };
+            if let Ok(preferences) = dialog.clone().downcast::<adw::PreferencesDialog>() {
+                preferences.add_toast(ui_common::new_toast(text));
+                return true;
+            }
+            if let Some(child) = dialog.child()
+                && let Some(overlay) = find_toast_overlay(&child)
+            {
+                overlay.add_toast(ui_common::new_toast(text));
+                return true;
+            }
+        }
+        false
+    });
+    if !delivered {
+        ui_common::toast(&refs.toast, text);
+    }
+    delivered
+}
+
 /// Track a dialog and present it on `parent`, unless one of the same kind is
 /// already open. Returns whether this call presented anything.
 pub(crate) fn present_dialog(
@@ -353,6 +416,7 @@ pub(crate) fn present_dialog(
     if dialog_open(kind) {
         return false;
     }
+    ensure_dialog_toast_overlay(dialog);
     // Pin the fitting height from measures before the stock presentation
     // animation draws its first frame, so the sheet never steps to its
     // fitting height a frame into the slide. About keeps libadwaita's own
@@ -617,6 +681,8 @@ fn build_ui(app: &adw::Application) {
     cef_banner_for_clicks(refs.clone());
 
     window.present();
+    #[cfg(windows)]
+    windows_drop::install(window.upcast_ref::<gtk::Window>());
     live_status::start_banner_watch(&refs);
 
     #[cfg(debug_assertions)]
@@ -673,7 +739,15 @@ fn build_ui(app: &adw::Application) {
     if !sgdb::has_key() && !sgdb::setup_dismissed() {
         let refs = refs.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
-            setup_dialog::open_setup_dialog(&refs, &refs.window, || {});
+            let toast_refs = refs.clone();
+            setup_dialog::open_setup_dialog(
+                &refs,
+                &refs.window,
+                || {},
+                move || {
+                    ui_common::toast(&toast_refs.toast, &tr("SteamGridDB API key saved"));
+                },
+            );
         });
     }
 
@@ -718,7 +792,15 @@ fn build_ui(app: &adw::Application) {
     if std::env::var_os("NONSTEAM_TEST_OPEN_SETUP").is_some() {
         let refs = refs.clone();
         glib::timeout_add_seconds_local_once(1, move || {
-            setup_dialog::open_setup_dialog(&refs, &refs.window, || {});
+            let toast_refs = refs.clone();
+            setup_dialog::open_setup_dialog(
+                &refs,
+                &refs.window,
+                || {},
+                move || {
+                    ui_common::toast(&toast_refs.toast, &tr("SteamGridDB API key saved"));
+                },
+            );
         });
     }
 

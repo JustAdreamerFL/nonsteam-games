@@ -41,50 +41,86 @@ mod imp {
             };
             let width = self.obj().width().max(1) as f32;
             let height = self.obj().height().max(1) as f32;
+            #[cfg(not(windows))]
             let tilt_x = self.tilt_x.get();
+            #[cfg(not(windows))]
             let tilt_y = self.tilt_y.get();
+            #[cfg(not(windows))]
             let scale = self.scale.get().max(0.1);
 
-            // Clip to the widget bounds before applying the 3D tilt, otherwise
-            // the tilted, enlarged texture spills over neighbouring cards and
-            // over the caption.
-            let bounds =
-                gsk::RoundedRect::from_rect(graphene::Rect::new(0.0, 0.0, width, height), 12.0);
-            snapshot.push_rounded_clip(&bounds);
-            snapshot.save();
-            snapshot.translate_3d(&graphene::Point3D::new(width / 2.0, height / 2.0, 0.0));
-            snapshot.perspective(800.0);
-            if tilt_x.abs() > f32::EPSILON {
-                snapshot.rotate_3d(tilt_x, &graphene::Vec3::new(1.0, 0.0, 0.0));
+            // The Windows GSK renderer draws the texture as a flat magenta
+            // block once a 3D transform (perspective/translate_3d) is on the
+            // snapshot. Keep the cover fit but use 2D transforms there; the
+            // hover tilt is a Linux/macOS effect.
+            #[cfg(windows)]
+            {
+                let _ = (self.tilt_x.get(), self.tilt_y.get(), self.scale.get());
+                let bounds =
+                    gsk::RoundedRect::from_rect(graphene::Rect::new(0.0, 0.0, width, height), 12.0);
+                snapshot.push_rounded_clip(&bounds);
+                let texture_width = texture.width() as f32;
+                let texture_height = texture.height() as f32;
+                if texture_width > 0.0 && texture_height > 0.0 {
+                    let cover = (width / texture_width).max(height / texture_height);
+                    let draw_width = texture_width * cover;
+                    let draw_height = texture_height * cover;
+                    let offset_x = (width - draw_width) / 2.0;
+                    let offset_y = (height - draw_height) / 2.0;
+                    snapshot.save();
+                    snapshot.translate(&graphene::Point::new(offset_x, offset_y));
+                    snapshot.scale(cover, cover);
+                    snapshot.append_texture(
+                        &texture,
+                        &graphene::Rect::new(0.0, 0.0, texture_width, texture_height),
+                    );
+                    snapshot.restore();
+                }
+                snapshot.pop();
             }
-            if tilt_y.abs() > f32::EPSILON {
-                snapshot.rotate_3d(tilt_y, &graphene::Vec3::new(0.0, 1.0, 0.0));
-            }
-            snapshot.scale_3d(scale, scale, 1.0);
-            snapshot.translate_3d(&graphene::Point3D::new(-width / 2.0, -height / 2.0, 0.0));
-            let rect = graphene::Rect::new(0.0, 0.0, width, height);
-            let clip = gsk::RoundedRect::from_rect(rect, 12.0);
-            snapshot.push_rounded_clip(&clip);
-            let texture_width = texture.width() as f32;
-            let texture_height = texture.height() as f32;
-            if texture_width > 0.0 && texture_height > 0.0 {
-                let cover = (width / texture_width).max(height / texture_height);
-                let draw_width = texture_width * cover;
-                let draw_height = texture_height * cover;
-                let offset_x = (width - draw_width) / 2.0;
-                let offset_y = (height - draw_height) / 2.0;
+
+            #[cfg(not(windows))]
+            {
+                // Clip to the widget bounds before applying the 3D tilt, otherwise
+                // the tilted, enlarged texture spills over neighbouring cards and
+                // over the caption.
+                let bounds =
+                    gsk::RoundedRect::from_rect(graphene::Rect::new(0.0, 0.0, width, height), 12.0);
+                snapshot.push_rounded_clip(&bounds);
                 snapshot.save();
-                snapshot.translate(&graphene::Point::new(offset_x, offset_y));
-                snapshot.scale(cover, cover);
-                snapshot.append_texture(
-                    &texture,
-                    &graphene::Rect::new(0.0, 0.0, texture_width, texture_height),
-                );
+                snapshot.translate_3d(&graphene::Point3D::new(width / 2.0, height / 2.0, 0.0));
+                snapshot.perspective(800.0);
+                if tilt_x.abs() > f32::EPSILON {
+                    snapshot.rotate_3d(tilt_x, &graphene::Vec3::new(1.0, 0.0, 0.0));
+                }
+                if tilt_y.abs() > f32::EPSILON {
+                    snapshot.rotate_3d(tilt_y, &graphene::Vec3::new(0.0, 1.0, 0.0));
+                }
+                snapshot.scale_3d(scale, scale, 1.0);
+                snapshot.translate_3d(&graphene::Point3D::new(-width / 2.0, -height / 2.0, 0.0));
+                let rect = graphene::Rect::new(0.0, 0.0, width, height);
+                let clip = gsk::RoundedRect::from_rect(rect, 12.0);
+                snapshot.push_rounded_clip(&clip);
+                let texture_width = texture.width() as f32;
+                let texture_height = texture.height() as f32;
+                if texture_width > 0.0 && texture_height > 0.0 {
+                    let cover = (width / texture_width).max(height / texture_height);
+                    let draw_width = texture_width * cover;
+                    let draw_height = texture_height * cover;
+                    let offset_x = (width - draw_width) / 2.0;
+                    let offset_y = (height - draw_height) / 2.0;
+                    snapshot.save();
+                    snapshot.translate(&graphene::Point::new(offset_x, offset_y));
+                    snapshot.scale(cover, cover);
+                    snapshot.append_texture(
+                        &texture,
+                        &graphene::Rect::new(0.0, 0.0, texture_width, texture_height),
+                    );
+                    snapshot.restore();
+                }
+                snapshot.pop();
                 snapshot.restore();
+                snapshot.pop();
             }
-            snapshot.pop();
-            snapshot.restore();
-            snapshot.pop();
         }
     }
 }

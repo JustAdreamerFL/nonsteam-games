@@ -16,6 +16,7 @@ pub fn open_setup_dialog(
     refs: &Rc<UiRefs>,
     parent: &impl IsA<gtk::Widget>,
     on_closed: impl Fn() + 'static,
+    on_saved: impl Fn() + 'static,
 ) {
     let builder = ui_builder("setup");
     let dialog: adw::Dialog = builder.object("setup_dialog").expect("setup dialog");
@@ -59,6 +60,7 @@ pub fn open_setup_dialog(
         let status_row = status_row.clone();
         let save = save.clone();
         let refs = refs.clone();
+        let on_saved = Rc::new(on_saved);
         move |_| {
             let key = key_row.text().trim().to_string();
             if key.is_empty() {
@@ -80,6 +82,7 @@ pub fn open_setup_dialog(
             let status_row = status_row.clone();
             let key_row = key_row.clone();
             let save = save.clone();
+            let on_saved = on_saved.clone();
             ui_common::run_async(
                 move || sgdb::validate_key(&key),
                 move |valid| {
@@ -92,9 +95,9 @@ pub fn open_setup_dialog(
                             return;
                         }
                         status_row.set_title(&tr("Key saved. SteamGridDB artwork is ready."));
-                        ui_common::toast(&refs.toast, &tr("SteamGridDB API key saved"));
-                        rebuild_menu(&refs);
                         dialog.close();
+                        on_saved();
+                        rebuild_menu(&refs);
                     } else {
                         status_row.set_title(&tr(
                             "That key didn't work. Check it and your connection, or skip.",

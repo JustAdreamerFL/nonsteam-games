@@ -17,3 +17,7 @@ serde_json.workspace = true
 gettext-rs = "0.9"
 gtk = { package = "gtk4", version = "0.11", features = ["v4_22"] }
 libadwaita = { version = "0.9", features = ["v1_10"] }
+
+[target.'cfg(windows)'.dependencies]
+gdk4-win32 = "0.11"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Ole", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
