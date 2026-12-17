@@ -1,7 +1,7 @@
 //! How the CEF live-artwork setting is doing, in one place.
 //!
-//! Two surfaces show the same state: the tinted status row at the top of the
-//! Live artwork group in Preferences, and the banner above the library. The
+//! Two surfaces show the same state: the tinted expander row that is the whole
+//! Live artwork item in Preferences, and the banner above the library. The
 //! banner is the loud one: it appears only when the user has to act, so a dead
 //! debug port cannot hide in a corner of a dialog, but it is the stock
 //! `Adw.Banner`, so the message carries the meaning instead of the colour.
@@ -134,16 +134,18 @@ fn retint(widget: &impl IsA<gtk::Widget>, wanted: Option<&str>) {
     }
 }
 
-/// The tinted status row inside the preferences expander.
+/// The tinted status header of the preferences expander, which is itself the
+/// single Live artwork item: its title carries the state and expanding it
+/// shows the warnings and the switch.
 #[derive(Clone)]
 pub struct StatusRow {
-    row: adw::ActionRow,
+    row: adw::ExpanderRow,
     icon: gtk::Image,
     fix: gtk::Button,
 }
 
 impl StatusRow {
-    pub fn new(row: adw::ActionRow, icon: gtk::Image, fix: gtk::Button) -> Self {
+    pub fn new(row: adw::ExpanderRow, icon: gtk::Image, fix: gtk::Button) -> Self {
         Self { row, icon, fix }
     }
 

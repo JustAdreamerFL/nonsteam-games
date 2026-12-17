@@ -103,7 +103,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
             <property name="title">Live artwork</property>
             <property name="description">Optional. Apply artwork without restarting Steam.</property>
             <child>
-              <object class="AdwActionRow" id="live_status">
+              <object class="AdwExpanderRow" id="live_expander">
                 <property name="title">Live artwork is off</property>
                 <property name="subtitle">Artwork is applied the next time Steam starts.</property>
                 <child type="prefix">
@@ -122,12 +122,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <property name="visible">false</property>
                   </object>
                 </child>
-              </object>
-            </child>
-            <child>
-              <object class="AdwExpanderRow" id="live_expander">
-                <property name="title">Use CEF live apply</property>
-                <property name="subtitle">Expand to read the security warnings before enabling.</property>
                 <child>
                   <object class="AdwActionRow" id="warning_local">
                     <property name="title">Local process access</property>

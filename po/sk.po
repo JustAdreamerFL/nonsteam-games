@@ -351,10 +351,6 @@ msgstr "Povoliť živé obrázky"
 msgid "Enter a game name first."
 msgstr "Najprv zadajte názov hry."
 
-#: crates/app/src/preferences_dialog.rs:106
-msgid "Expand to read the security warnings before enabling."
-msgstr "Rozbaľte a prečítajte si bezpečnostné upozornenia pred povolením."
-
 #: crates/app/src/edit_dialog.rs:57
 msgid "Game details"
 msgstr "Podrobnosti hry"
@@ -1025,10 +1021,6 @@ msgid ""
 "Updates are managed by Flatpak. Use your software center or flatpak update."
 msgstr ""
 "Aktualizácie spravuje Flatpak. Použi softvérové centrum alebo flatpak update."
-
-#: crates/app/src/preferences_dialog.rs:105
-msgid "Use CEF live apply"
-msgstr "Používať živé obrázky cez CEF"
 
 #: crates/app/src/library.rs:180 crates/app/src/main.rs:484
 msgid "Use the + button to add a game to your Steam library."

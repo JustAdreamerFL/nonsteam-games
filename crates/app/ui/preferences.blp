@@ -83,7 +83,7 @@ Adw.PreferencesDialog preferences_dialog {
       title: "Live artwork";
       description: "Optional. Apply artwork without restarting Steam.";
 
-      Adw.ActionRow live_status {
+      Adw.ExpanderRow live_expander {
         title: "Live artwork is off";
         subtitle: "Artwork is applied the next time Steam starts.";
 
@@ -100,11 +100,6 @@ Adw.PreferencesDialog preferences_dialog {
           valign: center;
           visible: false;
         }
-      }
-
-      Adw.ExpanderRow live_expander {
-        title: "Use CEF live apply";
-        subtitle: "Expand to read the security warnings before enabling.";
 
         Adw.ActionRow warning_local {
           title: "Local process access";

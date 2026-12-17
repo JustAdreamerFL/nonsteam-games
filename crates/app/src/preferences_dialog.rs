@@ -25,7 +25,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let live_group: adw::PreferencesGroup = builder.object("live_group").expect("live group");
     let live_expander: adw::ExpanderRow = builder.object("live_expander").expect("live expander");
     let live_row: adw::SwitchRow = builder.object("live_row").expect("live row");
-    let live_status: adw::ActionRow = builder.object("live_status").expect("live status");
     let status_icon: gtk::Image = builder.object("cef_status_icon").expect("status icon");
     let fix_button: gtk::Button = builder.object("cef_fix_button").expect("fix button");
     let warning_local: adw::ActionRow = builder.object("warning_local").expect("warning local");
@@ -101,9 +100,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     )));
     live_row.set_title(&tr("Enable live artwork"));
     live_row.set_subtitle(&tr("Steam must be restarted after changing this."));
-
-    live_expander.set_title(&tr("Use CEF live apply"));
-    live_expander.set_subtitle(&tr("Expand to read the security warnings before enabling."));
     // The warnings only take space while the row is open, so let the sheet
     // follow that instead of keeping one height for both states.
     live_expander.connect_expanded_notify({
@@ -127,7 +123,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.",
     ));
 
-    let status = StatusRow::new(live_status, status_icon, fix_button.clone());
+    let status = StatusRow::new(live_expander.clone(), status_icon, fix_button.clone());
     fix_button.connect_clicked({
         let refs = refs.clone();
         let dialog = dialog.clone();
