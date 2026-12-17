@@ -513,6 +513,44 @@ fn folder_is_abbreviation(folder: &str, stem: &str) -> bool {
     initials.starts_with(&key)
 }
 
+/// True when the folder is the executable stem followed only by version or
+/// platform words, like `openttd-15.3-windows-win64` for `openttd.exe`.
+fn folder_is_stem_with_noise(folder: &str, stem: &str) -> bool {
+    let folder_words = split_words(folder);
+    let stem_words = split_words(stem);
+    if stem_words.is_empty() || folder_words.len() <= stem_words.len() {
+        return false;
+    }
+    if folder_words[..stem_words.len()] != stem_words[..] {
+        return false;
+    }
+    folder_words[stem_words.len()..].iter().all(|word| {
+        matches!(
+            word.as_str(),
+            "windows"
+                | "win"
+                | "win32"
+                | "win64"
+                | "linux"
+                | "mac"
+                | "macos"
+                | "osx"
+                | "x64"
+                | "x86"
+                | "64"
+                | "32"
+                | "bit"
+                | "portable"
+                | "build"
+                | "release"
+                | "v"
+        ) || word.chars().all(|ch| ch.is_ascii_digit())
+            || word
+                .strip_prefix('v')
+                .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit()))
+    })
+}
+
 pub fn guess_name(exe_path: &Path) -> String {
     let root = find_game_root(exe_path);
     let base_raw = root
@@ -532,7 +570,9 @@ pub fn guess_name(exe_path: &Path) -> String {
     if base_usable {
         // A short folder like `gow` is worse for Steam search than the
         // full executable name; keep the folder only when it is a title.
-        if stem_usable && folder_is_abbreviation(&base, &stem) {
+        if stem_usable
+            && (folder_is_abbreviation(&base, &stem) || folder_is_stem_with_noise(&base, &stem))
+        {
             return camel_spaced(&stem);
         }
         return clean_name(&base);
@@ -646,6 +686,16 @@ mod tests {
         let exe = root.join("God of War.exe");
         fs::write(&exe, b"").unwrap();
         assert_eq!(detect_name(&exe), "God of War");
+    }
+
+    #[test]
+    fn version_and_platform_suffix_in_folder_yields_to_executable() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let root = temp.path().join("openttd-15.3-windows-win64");
+        fs::create_dir_all(&root).unwrap();
+        let exe = root.join("openttd.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(detect_name(&exe), "openttd");
     }
 
     #[test]
