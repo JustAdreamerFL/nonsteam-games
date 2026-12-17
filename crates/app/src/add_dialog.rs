@@ -744,6 +744,7 @@ fn build_review_page(
         "These images will be used for the game in your Steam library. Click an artwork to change its variant.",
     )));
     install.set_label(&tr("Create Shortcut"));
+    let install_busy = ui_common::BusyButton::new(&install);
     add_another_label.set_label(&tr("Add another"));
     // The switch is a preference, not a per-page flag: the next add starts with
     // whatever the user chose last time, across runs as well. Connect before
@@ -984,7 +985,6 @@ fn build_review_page(
         },
     );
 
-    let install_for_click = install.clone();
     let choices_for_click = choices.clone();
     let catalog_for_click = catalog.clone();
     let add_another_for_click = add_another.clone();
@@ -1006,21 +1006,12 @@ fn build_review_page(
         let dialog = dialog_for_click.clone();
         let add_another = add_another_for_click.clone();
         let exe = exe_for_click.clone();
-        let install_for_cb = install_for_click.clone();
+        let busy_for_click = install_busy.clone();
+        let busy_for_cb = install_busy.clone();
         let add_toast_for_cb = add_toast_for_click.clone();
         let navigation_for_install = navigation_for_install.clone();
         let reset_form_for_click = reset_form_for_click.clone();
-        install_for_click.set_sensitive(false);
-        // Show what is happening: a spinner in the button while the shortcut
-        // and its artwork are written, instead of a silent disabled button.
-        // The label under it stays the button's own, so nothing about the
-        // footer's height changes and no new string is needed.
-        let busy_spinner = ui_common::loading_spinner();
-        let busy_caption = gtk::Label::new(install_for_click.label().as_deref());
-        let busy_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        busy_box.append(&busy_spinner);
-        busy_box.append(&busy_caption);
-        install_for_click.set_child(Some(&busy_box));
+        busy_for_click.set_busy(true);
         add_another_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
@@ -1073,8 +1064,7 @@ fn build_review_page(
                         crate::toast_in_context(&refs, &message);
                         navigation_for_install.pop_to_tag("add-select");
                         reset_form_for_click();
-                        install_for_cb.set_label(&tr("Create Shortcut"));
-                        install_for_cb.set_sensitive(true);
+                        busy_for_cb.set_busy(false);
                         add_another.set_sensitive(true);
                     } else {
                         dialog.close();
@@ -1089,8 +1079,7 @@ fn build_review_page(
                             &[("name", &name_for_error), ("error", &error)],
                         ),
                     );
-                    install_for_cb.set_label(&tr("Create Shortcut"));
-                    install_for_cb.set_sensitive(true);
+                    busy_for_cb.set_busy(false);
                     add_another.set_sensitive(true);
                 }
             },

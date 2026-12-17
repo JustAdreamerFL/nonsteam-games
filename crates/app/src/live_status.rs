@@ -112,16 +112,17 @@ fn icon_name(state: CefState) -> &'static str {
     }
 }
 
-/// The stock Adwaita colour classes. `Off` has no tone, which leaves the row
-/// in the normal text colour.
-const TONES: [&str; 3] = ["success", "warning", "error"];
+/// App colour classes that colour only the expander's header row, never
+/// the nested warning rows or the switch inside it (the generic Adwaita
+/// `.warning` class would cascade into every child row). Off has no tone.
+const TONES: [&str; 3] = ["nsg-tone-success", "nsg-tone-warning", "nsg-tone-error"];
 
 fn tone(state: CefState) -> Option<&'static str> {
     match state {
         CefState::Off => None,
-        CefState::Active => Some("success"),
-        CefState::NeedsRestart | CefState::SteamStopped => Some("warning"),
-        CefState::PortBusy => Some("error"),
+        CefState::Active => Some("nsg-tone-success"),
+        CefState::NeedsRestart | CefState::SteamStopped => Some("nsg-tone-warning"),
+        CefState::PortBusy => Some("nsg-tone-error"),
     }
 }
 

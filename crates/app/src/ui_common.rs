@@ -38,6 +38,43 @@ pub fn loading_spinner() -> adw::Spinner {
     adw::Spinner::new()
 }
 
+/// A button that swaps in a spinner next to its label while a background
+/// action runs. Shared by Create Shortcut and Save changes so every long
+/// wait looks the same. The button carries the spinner from the start
+/// (hidden), so busy and idle have the same width and the footer never
+/// shifts when the work begins.
+#[derive(Clone)]
+pub struct BusyButton {
+    button: gtk::Button,
+    spinner: adw::Spinner,
+}
+
+impl BusyButton {
+    pub fn new(button: &gtk::Button) -> Self {
+        let text = button
+            .label()
+            .map(|label| label.to_string())
+            .unwrap_or_default();
+        let spinner = loading_spinner();
+        spinner.set_visible(false);
+        let caption = gtk::Label::new(Some(&text));
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        content.set_halign(gtk::Align::Center);
+        content.append(&spinner);
+        content.append(&caption);
+        button.set_child(Some(&content));
+        Self {
+            button: button.clone(),
+            spinner,
+        }
+    }
+
+    pub fn set_busy(&self, busy: bool) {
+        self.spinner.set_visible(busy);
+        self.button.set_sensitive(!busy);
+    }
+}
+
 /// Retarget the apply button libadwaita puts inside an `Adw.EntryRow`.
 ///
 /// The template hardcodes `adw-entry-apply-symbolic` (the generic tick) and

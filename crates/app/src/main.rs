@@ -1216,6 +1216,21 @@ pub(crate) fn install_css() {
         .card-caption label.art-caption-bold {
             font-weight: 700;
         }
+        /* The Live artwork expander's state colour belongs to its header row
+           only. Colour would otherwise inherit into the warnings and the
+           switch inside the expanded list. */
+        row.expander.nsg-tone-success > box > list > row.header,
+        row.expander.nsg-tone-success > box > box.header {
+            color: var(--success-color);
+        }
+        row.expander.nsg-tone-warning > box > list > row.header,
+        row.expander.nsg-tone-warning > box > box.header {
+            color: var(--warning-color);
+        }
+        row.expander.nsg-tone-error > box > list > row.header,
+        row.expander.nsg-tone-error > box > box.header {
+            color: var(--error-color);
+        }
         /* Adwaita tints a FlowBox child with 4 % of currentColor on hover, and
            that child carries padding around the tile. The picture already
            fills the tile, so the tint showed up as a bright frame 3 to 5 px

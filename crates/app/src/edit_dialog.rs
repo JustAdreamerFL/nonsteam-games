@@ -419,6 +419,7 @@ fn open_variant_editor(
     status.set_label("");
     apply.set_label(&tr("Save changes"));
     apply.set_sensitive(false);
+    let apply_busy = ui_common::BusyButton::new(&apply);
 
     let choices = Rc::new(RefCell::new(BTreeMap::<String, String>::new()));
     let catalog = Rc::new(RefCell::new(None::<ArtworkCatalog>));
@@ -523,6 +524,21 @@ fn open_variant_editor(
         }
         *card_handles.borrow_mut() = built;
     };
+    // Existing artwork from disk shows immediately; the network catalog
+    // only fills the remaining slots and offers the SGDB variants. Without
+    // this the editor sat on five spinners until the catalog answered even
+    // when the artwork was already on disk.
+    {
+        let initial = existing_artwork_urls(game);
+        let handles = card_handles.borrow();
+        for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
+            if let Some(path) = initial.get(spec.key)
+                && let Some(card) = handles.get(index)
+            {
+                card.show_url(path);
+            }
+        }
+    }
     let load: Rc<dyn Fn()> = Rc::new(move || {
         let game = game_for_load.clone();
         let catalog_slot = catalog_for_load.clone();
@@ -585,7 +601,6 @@ fn open_variant_editor(
     });
     load();
 
-    let apply_for_click = apply.clone();
     let choices_for_click = choices.clone();
     let catalog_for_click = catalog.clone();
     let game_for_click = game.clone();
@@ -607,7 +622,8 @@ fn open_variant_editor(
         let refs_for_cb = refs_for_click.clone();
         let dialog_for_cb = dialog_for_click.clone();
         let toast_after_for_cb: adw::ToastOverlay = toast_after_owned.clone();
-        apply_for_click.set_sensitive(false);
+        let apply_busy_for_cb = apply_busy.clone();
+        apply_busy.set_busy(true);
         ui_common::run_async(
             move || -> Result<String, String> {
                 let root = nonsteam_core::paths::steam_root()
@@ -655,6 +671,7 @@ fn open_variant_editor(
                     library::refresh(&refs_for_cb);
                 }
                 Err(error) => {
+                    apply_busy_for_cb.set_busy(false);
                     crate::toast_in_context(
                         &refs_for_cb,
                         &tr_args("Couldn't save the artwork: {error}", &[("error", &error)]),
