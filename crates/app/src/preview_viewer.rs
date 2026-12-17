@@ -535,7 +535,7 @@ pub(crate) fn open_preview_dialog(
                             step(1);
                             glib::Propagation::Stop
                         }
-                        gtk::gdk::Key::_1 | gtk::gdk::Key::KP_1 => {
+                        gtk::gdk::Key::_1 | gtk::gdk::Key::exclam | gtk::gdk::Key::KP_1 => {
                             if let Some(page) = pages.get(current.get()) {
                                 page.zoom.reset();
                             }
