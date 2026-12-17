@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 use nonsteam_updater::{CappedLog, InstallLayout, RELAUNCH_FLAG};
 use std::env;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -29,46 +29,52 @@ fn main() -> Result<()> {
     });
     let updater = arg(&args, "--updater");
     let layout = InstallLayout::new(root.clone());
-    let version = layout.current_version()?;
-    let version_dir = layout.versions_dir().join(&version);
-    let app = version_dir.join(&app_rel);
-    if !app.is_file() {
-        bail!("app binary missing: {}", app.display());
-    }
     let log = CappedLog::new(layout.state_dir())?;
-    log.write("INFO", &format!("launch {version}"));
-    let mut command = Command::new(&app);
-    command
-        .current_dir(&version_dir)
-        .env("NONSTEAM_GAMES_ROOT", &root);
-    #[cfg(windows)]
-    {
-        let old_path = env::var_os("PATH").unwrap_or_default();
-        let mut paths = vec![version_dir.clone(), root.clone()];
-        paths.extend(env::split_paths(&old_path));
-        if let Ok(joined) = env::join_paths(paths) {
-            command.env("PATH", joined);
+    // After an update the same launcher process starts the new version again.
+    // Spawning a fresh launcher used to be lost on Linux when the old process
+    // exited during the update, leaving the app installed but not running.
+    loop {
+        let version = layout.current_version()?;
+        let version_dir = layout.versions_dir().join(&version);
+        let app = version_dir.join(&app_rel);
+        if !app.is_file() {
+            bail!("app binary missing: {}", app.display());
         }
-        command.env("XDG_DATA_DIRS", version_dir.join("share")).env(
-            "GDK_PIXBUF_MODULE_FILE",
-            version_dir.join("lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
-        );
-    }
-    let status = command
-        .status()
-        .with_context(|| format!("start {}", app.display()))?;
-    log.write("INFO", &format!("exit {status}"));
-    if !status.success() {
-        return Ok(());
-    }
-    let relaunch_flag = layout.state_dir().join(RELAUNCH_FLAG);
-    if layout.pending()?.is_none() {
-        // A request without an update to apply would fire after some later
-        // update, so it is dropped instead of kept around.
-        let _ = std::fs::remove_file(&relaunch_flag);
-        return Ok(());
-    }
-    if let Some(updater) = updater {
+        log.write("INFO", &format!("launch {version}"));
+        let mut command = Command::new(&app);
+        command
+            .current_dir(&version_dir)
+            .env("NONSTEAM_GAMES_ROOT", &root);
+        #[cfg(windows)]
+        {
+            let old_path = env::var_os("PATH").unwrap_or_default();
+            let mut paths = vec![version_dir.clone(), root.clone()];
+            paths.extend(env::split_paths(&old_path));
+            if let Ok(joined) = env::join_paths(paths) {
+                command.env("PATH", joined);
+            }
+            command.env("XDG_DATA_DIRS", version_dir.join("share")).env(
+                "GDK_PIXBUF_MODULE_FILE",
+                version_dir.join("lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
+            );
+        }
+        let status = command
+            .status()
+            .with_context(|| format!("start {}", app.display()))?;
+        log.write("INFO", &format!("exit {status}"));
+        if !status.success() {
+            return Ok(());
+        }
+        let relaunch_flag = layout.state_dir().join(RELAUNCH_FLAG);
+        if layout.pending()?.is_none() {
+            // A request without an update to apply would fire after some
+            // later update, so it is dropped instead of kept around.
+            let _ = std::fs::remove_file(&relaunch_flag);
+            return Ok(());
+        }
+        let Some(updater) = &updater else {
+            return Ok(());
+        };
         log.write("INFO", "app closed, applying pending update");
         // Consume the restart request before touching anything: an apply that
         // fails halfway must not leave a request that surprises the user on
@@ -87,31 +93,8 @@ fn main() -> Result<()> {
         }
         if relaunch {
             log.write("INFO", "update applied, starting the new version");
-            if let Err(error) = spawn_self(&args) {
-                log.write("ERROR", &format!("restart failed: {error:#}"));
-            }
+            continue;
         }
+        return Ok(());
     }
-    Ok(())
-}
-
-/// Start a fresh launcher for the version that was just installed. This process
-/// exits right away, so the child is detached from its stdio and, on Windows,
-/// from the process group it would otherwise share with the console.
-fn spawn_self(args: &[String]) -> Result<()> {
-    let exe = env::current_exe().context("locate launcher")?;
-    let mut command = Command::new(exe);
-    command
-        .args(args.iter().skip(1))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        command.creation_flags(DETACHED_PROCESS);
-    }
-    command.spawn().context("start launcher again")?;
-    Ok(())
 }
