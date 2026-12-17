@@ -598,12 +598,14 @@ pub fn register_dialog_design_width(dialog: &adw::Dialog, width: i32) {
 /// Width the sheet will be allocated at in the host window it currently
 /// lives in, computed from the design width and the host width instead of the
 /// live content allocation.
+#[allow(dead_code)]
 pub fn dialog_sheet_width(dialog: &adw::Dialog) -> i32 {
     staged_sheet_width(design_width(dialog), dialog_host_width(dialog))
 }
 
 /// Same staged width for a known host width, used before the dialog has a
 /// window ancestor of its own.
+#[allow(dead_code)]
 pub fn dialog_sheet_width_for_host(dialog: &adw::Dialog, host_width: i32) -> i32 {
     staged_sheet_width(design_width(dialog), host_width)
 }
@@ -612,6 +614,7 @@ pub fn dialog_sheet_width_for_host(dialog: &adw::Dialog, host_width: i32) -> i32
 /// the resize refit idle, after `update_stage_content_width` and the height
 /// settle, so a drag reflows the slot rows, picker margins and preview header
 /// on the same frame instead of waiting for a separate 120 ms poll.
+#[allow(dead_code)]
 pub fn on_dialog_host_resize(dialog: &adw::Dialog, callback: impl Fn(i32, i32) + 'static) {
     HOST_RESIZE_LISTENERS.with(|slot| {
         let mut entries = slot.borrow_mut();

@@ -10,51 +10,55 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <property name="title">Add Game</property>
     <property name="content-width">660</property>
     <child>
-      <object class="GtkOverlay">
+      <object class="AdwToastOverlay" id="add_toast">
         <child>
-          <object class="AdwNavigationView" id="navigation"></object>
-        </child>
-        <child type="overlay">
-          <object class="GtkBox" id="drop_overlay">
-            <property name="visible">false</property>
-            <property name="halign">0</property>
-            <property name="valign">0</property>
-            <property name="margin-top">8</property>
-            <property name="margin-bottom">8</property>
-            <property name="margin-start">8</property>
-            <property name="margin-end">8</property>
-            <style>
-              <class name="drop-overlay"/>
-            </style>
+          <object class="GtkOverlay">
             <child>
-              <object class="GtkBox">
-                <property name="orientation">1</property>
-                <property name="spacing">8</property>
-                <property name="halign">3</property>
-                <property name="valign">3</property>
+              <object class="AdwNavigationView" id="navigation"></object>
+            </child>
+            <child type="overlay">
+              <object class="GtkBox" id="drop_overlay">
+                <property name="visible">false</property>
+                <property name="halign">0</property>
+                <property name="valign">0</property>
+                <property name="margin-top">8</property>
+                <property name="margin-bottom">8</property>
+                <property name="margin-start">8</property>
+                <property name="margin-end">8</property>
+                <style>
+                  <class name="drop-overlay"/>
+                </style>
                 <child>
-                  <object class="GtkImage">
-                    <property name="icon-name">document-send-symbolic</property>
-                    <property name="pixel-size">48</property>
-                    <style>
-                      <class name="accent"/>
-                    </style>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="drop_title">
-                    <property name="label">Drop the game .exe here</property>
-                    <style>
-                      <class name="title-1"/>
-                    </style>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="drop_subtitle">
-                    <property name="label">It will be used exactly like a file chosen with Choose….</property>
-                    <style>
-                      <class name="dim-label"/>
-                    </style>
+                  <object class="GtkBox">
+                    <property name="orientation">1</property>
+                    <property name="spacing">8</property>
+                    <property name="halign">3</property>
+                    <property name="valign">3</property>
+                    <child>
+                      <object class="GtkImage">
+                        <property name="icon-name">document-send-symbolic</property>
+                        <property name="pixel-size">48</property>
+                        <style>
+                          <class name="accent"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="drop_title">
+                        <property name="label">Drop the game .exe here</property>
+                        <style>
+                          <class name="title-1"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="drop_subtitle">
+                        <property name="label">It will be used exactly like a file chosen with Choose….</property>
+                        <style>
+                          <class name="dim-label"/>
+                        </style>
+                      </object>
+                    </child>
                   </object>
                 </child>
               </object>

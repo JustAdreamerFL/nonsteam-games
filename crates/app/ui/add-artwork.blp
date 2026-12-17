@@ -13,16 +13,30 @@ Adw.NavigationPage artwork_page {
       };
     }
 
-    content: Adw.PreferencesPage {
-      Adw.PreferencesGroup artwork_group {
-        title: "Artwork";
-        description: "These images will be used for the game in your Steam library. Click an artwork to change its variant.";
+    content: Gtk.ScrolledWindow artwork_scroller {
+      vexpand: true;
+      hscrollbar-policy: never;
+      propagate-natural-height: true;
 
-        Gtk.Box slots_grid {
-          orientation: vertical;
-          spacing: 10;
-          halign: center;
+      Gtk.Box artwork_content {
+        orientation: vertical;
+        spacing: 12;
+        margin-top: 12;
+        margin-bottom: 12;
+        margin-start: 18;
+        margin-end: 18;
+
+        Adw.PreferencesGroup artwork_group {
+          title: "Artwork";
+          description: "These images will be used for the game in your Steam library. Click an artwork to change its variant.";
+        }
+
+        Adw.WrapBox slots_grid {
+          align: 0.5;
+          child-spacing: 10;
+          line-spacing: 10;
           margin-top: 6;
+          halign: fill;
         }
       }
     };

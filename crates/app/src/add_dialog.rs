@@ -34,6 +34,7 @@ pub fn open_add_dialog(refs: &Rc<UiRefs>) {
 pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let dialog_builder = ui_builder("add-dialog");
     let dialog: adw::Dialog = dialog_builder.object("add_dialog").expect("add dialog");
+    let add_toast: adw::ToastOverlay = dialog_builder.object("add_toast").expect("add toast");
     let navigation: adw::NavigationView = dialog_builder.object("navigation").expect("navigation");
     let drop_overlay: gtk::Box = dialog_builder.object("drop_overlay").expect("drop overlay");
     let drop_title: gtk::Label = dialog_builder.object("drop_title").expect("drop title");
@@ -387,6 +388,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let name_row = name_row.clone();
         let refs = refs.clone();
         let reset_form = reset_form.clone();
+        let add_toast = add_toast.clone();
         Rc::new(move || {
             #[cfg(debug_assertions)]
             crate::flow_keys::trace(&format!(
@@ -409,6 +411,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 value.selected.clone(),
                 value.path.clone(),
                 reset_form.clone(),
+                &add_toast,
             );
             let from_subpage = matches!(
                 navigation.visible_page_tag().as_deref(),
@@ -607,6 +610,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_review_page(
     refs: &Rc<UiRefs>,
     parent: &adw::Dialog,
@@ -615,12 +619,13 @@ fn build_review_page(
     selected: Option<artwork::SearchResult>,
     exe_path: Option<PathBuf>,
     reset_form: Rc<dyn Fn()>,
+    toast_overlay: &adw::ToastOverlay,
 ) -> adw::NavigationPage {
     let builder = ui_builder("add-artwork");
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
     let artwork_title: adw::WindowTitle = builder.object("artwork_title").expect("artwork title");
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
-    let slots_grid: gtk::Box = builder.object("slots_grid").expect("slots grid");
+    let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
     let install: gtk::Button = builder.object("install_button").expect("install button");
     let add_another: gtk::Switch = builder.object("add_another").expect("add another");
     let add_another_label: gtk::Label = builder
@@ -653,14 +658,11 @@ fn build_review_page(
     // The cards wrap to the width the sheet actually gets: at a full-size
     // dialog that is the designed three columns, in a bottom-sheet breakout
     // in a narrow window it is two or one instead of a clipped third column.
+    // Adw.WrapBox centers every line itself and lays children out at their
+    // natural size (the SlotCard pins 190x210), so no row re-chunking or
+    // width polling is needed and resizing the window cannot move cards out
+    // from under a click.
     let slot_cards: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
-    let slot_columns = Rc::new(Cell::new(artwork_ui::initial_slots_columns(parent)));
-    artwork_ui::wire_slots_reflow(
-        &slots_grid,
-        parent,
-        slot_cards.clone(),
-        slot_columns.clone(),
-    );
     crate::flow_keys::install_grid_arrow_keys(&slots_grid, slot_cards.clone());
     let focus_slot_card = {
         let slot_cards = slot_cards.clone();
@@ -709,7 +711,6 @@ fn build_review_page(
         let parent = parent.clone();
         let slots_grid = slots_grid.clone();
         let slot_cards = slot_cards.clone();
-        let slot_columns = slot_columns.clone();
         let focus_slot_card = focus_slot_card.clone();
         let card_handles = card_handles.clone();
         Rc::new(move || {
@@ -805,7 +806,9 @@ fn build_review_page(
                     let buttons: Vec<gtk::Button> =
                         handles.iter().map(|card| card.button()).collect();
                     *slot_cards.borrow_mut() = buttons.clone();
-                    artwork_ui::attach_slot_cards(&slots_grid, &buttons, slot_columns.get());
+                    for button in &buttons {
+                        slots_grid.append(button);
+                    }
                 } else {
                     for card in handles.iter() {
                         card.show(catalog_value.as_ref(), &choices.borrow());
@@ -826,7 +829,7 @@ fn build_review_page(
     let catalog_for_load = catalog.clone();
     let rebuild_for_load = rebuild.clone();
     let install_for_load = install.clone();
-    let toast_for_load = refs.toast.clone();
+    let toast_for_load = toast_overlay.clone();
     let focus_first_slot_for_load = focus_first_slot.clone();
     #[allow(unused_variables)]
     let parent_for_load = parent.clone();
@@ -884,6 +887,7 @@ fn build_review_page(
     let exe_for_click = exe_path.clone();
     let name_for_click = name.to_string();
     let refs_for_click = refs.clone();
+    let add_toast_for_click = toast_overlay.clone();
     let navigation_for_install = navigation.clone();
     let reset_form_for_click = reset_form.clone();
     install.connect_clicked(move |_| {
@@ -897,6 +901,7 @@ fn build_review_page(
         let add_another = add_another_for_click.clone();
         let exe = exe_for_click.clone();
         let install_for_cb = install_for_click.clone();
+        let add_toast_for_cb = add_toast_for_click.clone();
         let navigation_for_install = navigation_for_install.clone();
         let reset_form_for_click = reset_form_for_click.clone();
         install_for_click.set_sensitive(false);
@@ -963,7 +968,7 @@ fn build_review_page(
                 }
                 Err(error) => {
                     ui_common::toast(
-                        &refs.toast,
+                        &add_toast_for_cb,
                         &tr_args("Install failed: {error}", &[("error", &error)]),
                     );
                     install_for_cb.set_label(&tr("Create Shortcut"));
