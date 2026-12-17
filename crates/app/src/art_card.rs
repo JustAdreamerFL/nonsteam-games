@@ -6,6 +6,7 @@
 
 use gtk::prelude::*;
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::i18n::tr;
 use crate::tilt_picture::TiltPicture;
@@ -19,8 +20,14 @@ pub struct ArtCard {
     hover_layer: gtk::Overlay,
     caption: gtk::Box,
     caption_label: gtk::Label,
-    art_min: RefCell<(i32, i32)>,
-    current_art: RefCell<Option<gtk::Widget>>,
+    caption_label_bold: gtk::Label,
+    caption_stack: gtk::Stack,
+    // Every ArtCard clone is a handle on the same GTK widgets, so this
+    // state has to be shared too: separate RefCells per clone left clones
+    // holding stale widgets and every update appended another picture next
+    // to the old one instead of replacing it.
+    art_min: Rc<RefCell<(i32, i32)>>,
+    current_art: Rc<RefCell<Option<gtk::Widget>>>,
 }
 
 impl ArtCard {
@@ -35,6 +42,11 @@ impl ArtCard {
         let caption_box: gtk::Box = builder.object("caption").expect("card caption");
         let caption_label: gtk::Label =
             builder.object("caption_label").expect("card caption label");
+        let caption_label_bold: gtk::Label = builder
+            .object("caption_label_bold")
+            .expect("card bold caption label");
+        let caption_stack: gtk::Stack = builder.object("caption_stack").expect("caption stack");
+        caption_stack.set_visible_child(&caption_label);
         let hint_label: gtk::Label = builder.object("hint_label").expect("card hint");
         hint_label.set_label(edit_label);
         hover_layer.set_opacity(0.0);
@@ -44,8 +56,10 @@ impl ArtCard {
             hover_layer,
             caption: caption_box,
             caption_label,
-            art_min: RefCell::new((220, 330)),
-            current_art: RefCell::new(None),
+            caption_label_bold,
+            caption_stack,
+            art_min: Rc::new(RefCell::new((220, 330))),
+            current_art: Rc::new(RefCell::new(None)),
         };
         card.set_caption(caption);
         card.install_hover();
@@ -94,6 +108,7 @@ impl ArtCard {
         match text {
             Some(text) => {
                 self.caption_label.set_label(text);
+                self.caption_label_bold.set_label(text);
                 self.caption.set_visible(true);
             }
             None => self.caption.set_visible(false),
@@ -105,8 +120,15 @@ impl ArtCard {
     }
 
     /// Show a texture loaded elsewhere (a URL preview, a live variant pick).
+    /// An already displayed TiltPicture just gets the new texture: repeated
+    /// updates (live preview, refresh after the editor closes) never stack
+    /// several pictures inside the one art slot.
     pub fn show_texture(&self, texture: Option<&gtk::gdk::Texture>) {
         if let Some(texture) = texture {
+            if let Some(tilt) = self.current_tilt() {
+                tilt.set_texture(Some(texture));
+                return;
+            }
             let tilt = TiltPicture::new();
             let (min_width, min_height) = *self.art_min.borrow();
             tilt.set_min_size(min_width, min_height);
@@ -122,6 +144,10 @@ impl ArtCard {
     pub fn show_local_path(&self, path: &std::path::Path) -> bool {
         match ui_common::load_local_texture(path) {
             Some(texture) => {
+                if let Some(tilt) = self.current_tilt() {
+                    tilt.set_texture(Some(&texture));
+                    return true;
+                }
                 let tilt = TiltPicture::new();
                 let (min_width, min_height) = *self.art_min.borrow();
                 tilt.set_min_size(min_width, min_height);
@@ -156,19 +182,37 @@ impl ArtCard {
     fn install_hover(&self) {
         let motion = gtk::EventControllerMotion::new();
         let layer_for_enter = self.hover_layer.clone();
+        let stack_for_enter = self.caption_stack.clone();
+        let bold_for_enter = self.caption_label_bold.clone();
         motion.connect_enter(move |_, _, _| {
             crate::animate_card_opacity(layer_for_enter.upcast_ref(), 1.0);
+            // The caption crossfades from its thinnest weight to a readable
+            // bold one, both labels already carrying the game name.
+            stack_for_enter.set_visible_child(&bold_for_enter);
         });
         let layer_for_leave = self.hover_layer.clone();
+        let stack_for_leave = self.caption_stack.clone();
+        let thin_for_leave = self.caption_label.clone();
         motion.connect_leave(move |_| {
             crate::animate_card_opacity(layer_for_leave.upcast_ref(), 0.0);
+            stack_for_leave.set_visible_child(&thin_for_leave);
         });
         self.button.add_controller(motion);
     }
 
+    fn current_tilt(&self) -> Option<TiltPicture> {
+        self.current_art
+            .borrow()
+            .clone()
+            .and_then(|widget| widget.downcast::<TiltPicture>().ok())
+    }
+
     fn replace_art(&self, widget: gtk::Widget) {
         if let Some(previous) = self.current_art.borrow_mut().replace(widget.clone()) {
-            self.art_slot.remove(&previous);
+            // unparent is the container-agnostic removal in GTK4 and works
+            // everywhere GtkBox.remove did not take the old child off the
+            // box (seen on GTK 4.24: every update added another picture).
+            previous.unparent();
         }
         self.art_slot.append(&widget);
     }

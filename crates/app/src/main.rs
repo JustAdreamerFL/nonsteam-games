@@ -1210,6 +1210,12 @@ pub(crate) fn install_css() {
         .card-hint label {
             font-weight: 600;
         }
+        .card-caption label.art-caption-thin {
+            font-weight: 100;
+        }
+        .card-caption label.art-caption-bold {
+            font-weight: 700;
+        }
         /* Adwaita tints a FlowBox child with 4 % of currentColor on hover, and
            that child carries padding around the tile. The picture already
            fills the tile, so the tint showed up as a bright frame 3 to 5 px

@@ -49,10 +49,26 @@ Gtk.Button card {
       can-target: false;
       styles ["card-caption"]
 
-      Gtk.Label caption_label {
-        xalign: 0;
-        ellipsize: end;
-        single-line-mode: true;
+      Gtk.Stack caption_stack {
+        transition-type: crossfade;
+        transition-duration: 180;
+        interpolate-size: false;
+        hhomogeneous: true;
+        vhomogeneous: true;
+
+        Gtk.Label caption_label {
+          xalign: 0;
+          ellipsize: end;
+          single-line-mode: true;
+          styles ["art-caption-thin"]
+        }
+
+        Gtk.Label caption_label_bold {
+          xalign: 0;
+          ellipsize: end;
+          single-line-mode: true;
+          styles ["art-caption-bold"]
+        }
       }
     }
   }
