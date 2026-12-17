@@ -101,9 +101,11 @@ fn row_subtitle(state: CefState) -> String {
 }
 
 fn icon_name(state: CefState) -> &'static str {
+    // emblem-ok-symbolic is gone from the Adwaita icon theme, so the active
+    // state uses the check mark the app already relies on elsewhere.
     match state {
         CefState::Off => "dialog-information-symbolic",
-        CefState::Active => "emblem-ok-symbolic",
+        CefState::Active => "object-select-symbolic",
         CefState::NeedsRestart => "software-update-available-symbolic",
         CefState::SteamStopped => "media-playback-pause-symbolic",
         CefState::PortBusy => "dialog-warning-symbolic",
