@@ -276,6 +276,8 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         });
     }
 
+    let refs_closed = refs.clone();
+    dialog.connect_closed(move |_| live_status::refresh_banner(&refs_closed));
     crate::present_dialog("preferences", dialog.upcast_ref(), &refs.window);
     // The status row and the expander can change height after the sheet is
     // shown, so keep fitting while the content settles. Without this the sheet

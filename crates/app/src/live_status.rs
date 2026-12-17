@@ -182,7 +182,10 @@ pub fn apply_banner(banner: &adw::Banner, state: CefState) {
     };
     banner.set_title(&title);
     banner.set_button_label(action.as_deref());
-    banner.set_revealed(reveal);
+    // The library banner belongs to the main window; while a dialog is open
+    // its own row/toast carries the state, so do not reveal a banner behind
+    // the sheet.
+    banner.set_revealed(reveal && !crate::dialog_is_open());
 }
 
 /// Re-probe and update the banner. The probe does HTTP, so it runs off the
