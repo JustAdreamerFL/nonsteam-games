@@ -47,7 +47,6 @@ pub enum Availability {
 #[derive(Debug, Clone)]
 pub struct Report {
     pub result: CheckResult,
-    pub current: String,
     pub latest: Option<String>,
     pub message: Option<String>,
 }
@@ -187,7 +186,6 @@ fn run_check(stage_update: bool) -> Report {
     let Availability::Ready { root, feed } = availability() else {
         return Report {
             result: CheckResult::Failed,
-            current: env!("CARGO_PKG_VERSION").to_string(),
             latest: None,
             message: Some("This build does not update itself.".to_string()),
         };
@@ -217,7 +215,6 @@ fn run_check(stage_update: bool) -> Report {
             } else {
                 CheckResult::UpToDate
             },
-            current: status.current,
             latest: Some(status.latest),
             message: None,
         },
@@ -228,7 +225,6 @@ fn run_check(stage_update: bool) -> Report {
                 .map(|log| log.write("WARN", &format!("update check failed: {message}")));
             Report {
                 result: CheckResult::Failed,
-                current: current_version(Some(&root)),
                 latest: None,
                 message: Some(message),
             }

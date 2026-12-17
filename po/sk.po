@@ -1285,3 +1285,6 @@ msgstr "Sem pretiahnite súbor hry"
 
 msgid "Add Game opens with this file ready."
 msgstr "Otvorí sa Pridať hru s pripraveným súborom."
+
+msgid "Installed version {current}, update {next}"
+msgstr "Nainštalovaná verzia {current}, aktualizácia na {next}"

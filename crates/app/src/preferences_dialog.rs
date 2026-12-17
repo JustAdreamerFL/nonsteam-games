@@ -328,9 +328,6 @@ struct UpdatesUi {
 fn bind_updates(ui: &Rc<UpdatesUi>, refs: &Rc<UiRefs>, check_now: bool) {
     match ui.availability.clone() {
         update::Availability::Ready { root, .. } => {
-            let current = update::current_version(Some(&root));
-            ui.expander
-                .set_title(&tr_args("Version {version}", &[("version", &current)]));
             let settings = UpdateSettings::load();
             // The switch is filled before its handler is attached, so writing
             // the stored value back does not look like a user action.
@@ -397,12 +394,7 @@ fn start_check(ui: &Rc<UpdatesUi>) {
         done.spinner.set_visible(false);
         done.update_button.set_sensitive(true);
         done.install_button.set_sensitive(true);
-        // The version the updater read from current.txt, not the one this
-        // binary was built with.
-        done.expander.set_title(&tr_args(
-            "Version {version}",
-            &[("version", &report.current)],
-        ));
+        let _ = &report;
         render_updates(&done);
         ui_common::fit_dialog_to_content_later(done.dialog.upcast_ref());
     });
@@ -525,22 +517,29 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
         .or_else(|| update::available_version(&settings, &current));
     ui.update_button.set_visible(offered.is_none());
     ui.install_button.set_visible(offered.is_some());
-    // The subtitle speaks only the three states the row can be in: an
+    // The expander title speaks only the three states the row can be in: an
     // update already downloaded (ready), one offered by the last check
-    // (available), or nothing to install (current version).
-    let subtitle = if pending.is_some() {
+    // (available), or nothing to install (current version). It carries no
+    // subtitle, the installed and target versions live on the update row
+    // inside the expander only when there is an update.
+    let title = if pending.is_some() {
         tr("Update ready")
     } else if offered.is_some() {
         tr("Update available")
     } else {
         tr("Current version")
     };
-    ui.expander.set_subtitle(&subtitle);
-    if offered.is_some() {
+    ui.expander.set_title(&title);
+    ui.expander.set_subtitle("");
+    if let Some(next) = offered.clone() {
         // The row is named after what it can do right now, so a ready update
         // never sits behind a row that still offers to check.
         ui.update_row.set_title(&tr("Install update"));
-        ui.update_row.set_subtitle("");
+        let subtitle = tr_args(
+            "Installed version {current}, update {next}",
+            &[("current", &current), ("next", &next)],
+        );
+        ui.update_row.set_subtitle(&subtitle);
         // The button is what the user has to reach, so the row opens itself.
         ui.expander.set_expanded(true);
         return;
