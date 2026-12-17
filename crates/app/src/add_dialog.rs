@@ -922,8 +922,12 @@ fn build_review_page(
                 let user = paths::active_user(&root, None);
                 let path = exe.ok_or_else(|| tr("Choose an executable first."))?;
                 let exe = path.to_string_lossy().into_owned();
+                // Steam may stay open: the shortcut is written to
+                // shortcuts.vdf and the artwork to the grid directory just
+                // like rename, delete and icon updates already do, and the
+                // success toast tells the user to restart Steam to see it.
                 let result =
-                    steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", true)
+                    steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", false)
                         .map_err(|error| error.to_string())?;
                 let results = artwork::build_assets(
                     &catalog_value.art,
