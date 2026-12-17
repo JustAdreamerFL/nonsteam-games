@@ -149,10 +149,6 @@ msgstr ""
 "Obrázky sa použijú pri najbližšom spustení Steamu. Zapnite to, ak ich chcete "
 "vidieť okamžite."
 
-#: crates/app/src/edit_dialog.rs:533
-msgid "Artwork is ready"
-msgstr "Obrázky sú pripravené"
-
 #: crates/app/src/edit_dialog.rs:695 crates/app/src/edit_dialog.rs:699
 msgid "Artwork saved. Restart Steam to see it."
 msgstr "Obrázky sú uložené. Reštartujte Steam, aby sa zobrazili."
@@ -260,6 +256,12 @@ msgstr "Pokračovať"
 #: crates/app/src/preview_viewer.rs:379
 msgid "Copied to clipboard"
 msgstr "Skopírované do schránky"
+
+msgid "Artwork is ready"
+msgstr "Obrázky sú pripravené"
+
+msgid "Press 1 to reset the zoom and scroll to other images again."
+msgstr "Stlačte 1 na obnovenie priblíženia a znova môžete listovať ďalšími obrázkami."
 
 #: crates/app/src/main.rs:974 crates/app/src/preview_viewer.rs:97
 msgid "Copy image"
@@ -743,9 +745,9 @@ msgstr "Obnoviť obrázky pre {name}?"
 msgid "Reset to official Steam artwork"
 msgstr "Obnoviť oficiálne obrázky zo Steamu"
 
-#: crates/app/src/preview_viewer.rs:98
-msgid "Reset zoom"
-msgstr "Obnoviť priblíženie"
+#: crates/app/src/preview_viewer.rs:127
+msgid "Reset zoom (1)"
+msgstr "Obnoviť priblíženie (1)"
 
 #: crates/app/src/live_status.rs:218
 msgid "Restart"

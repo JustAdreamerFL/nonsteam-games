@@ -160,7 +160,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <child>
                           <object class="GtkButton" id="reset_zoom_button">
                             <property name="icon-name">zoom-original-symbolic</property>
-                            <property name="tooltip-text">Reset zoom</property>
+                            <property name="tooltip-text">Reset zoom (1)</property>
                             <style>
                               <class name="flat"/>
                             </style>

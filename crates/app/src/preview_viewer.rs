@@ -8,11 +8,13 @@
 //! navigation, zoom and copying the image.
 
 use adw::prelude::*;
+use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::artwork_ui::{PreviewItem, slot_label};
@@ -21,6 +23,27 @@ use crate::ui_common;
 use crate::zoom_view::ZoomView;
 
 type LoadPageFn = Rc<dyn Fn(usize)>;
+
+/// The touchpad zoom hint is shown once per app run, not once per dialog.
+static ZOOM_HINT_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// True when a touchpad is attached: only there does zooming by pinch or
+/// two-finger scroll leave the user stuck panning one image instead of
+/// scrolling to the next variant.
+fn has_touchpad() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_ASSUME_TOUCHPAD").is_some() {
+        return true;
+    }
+    let Some(display) = gdk::Display::default() else {
+        return false;
+    };
+    display.list_seats().into_iter().any(|seat| {
+        seat.devices(gdk::SeatCapabilities::ALL)
+            .iter()
+            .any(|device| device.source() == gdk::InputSource::Touchpad)
+    })
+}
 
 #[derive(Clone)]
 struct ViewerPage {
@@ -95,7 +118,7 @@ pub(crate) fn open_preview_dialog(
     previous_button.set_tooltip_text(Some(&tr("Previous variant")));
     next_button.set_tooltip_text(Some(&tr("Next variant")));
     copy_button.set_tooltip_text(Some(&tr("Copy image")));
-    reset_button.set_tooltip_text(Some(&tr("Reset zoom")));
+    reset_button.set_tooltip_text(Some(&tr("Reset zoom (1)")));
     zoom_out_button.set_tooltip_text(Some(&tr("Zoom out")));
     zoom_in_button.set_tooltip_text(Some(&tr("Zoom in")));
 
@@ -227,6 +250,7 @@ pub(crate) fn open_preview_dialog(
         let current = current.clone();
         let carousel_weak = carousel.downgrade();
         let reset_weak = reset_revealer.downgrade();
+        let toast_weak = toast.downgrade();
         let multi = len > 1;
         Rc::new(move |index: usize, zoomed: bool| {
             if current.get() != index {
@@ -239,6 +263,22 @@ pub(crate) fn open_preview_dialog(
             }
             if let Some(reset) = reset_weak.upgrade() {
                 reset.set_reveal_child(zoomed);
+            }
+            // While zoomed a touchpad two-finger scroll pans the picture, so
+            // the carousel stops switching variants. Tell a touchpad user once
+            // per run how to get scrolling back.
+            if zoomed
+                && multi
+                && !ZOOM_HINT_SHOWN.load(Ordering::Relaxed)
+                && has_touchpad()
+                && let Some(toast_overlay) = toast_weak.upgrade()
+            {
+                ZOOM_HINT_SHOWN.store(true, Ordering::Relaxed);
+                let message = adw::Toast::new(&tr(
+                    "Press 1 to reset the zoom and scroll to other images again.",
+                ));
+                message.set_timeout(6);
+                toast_overlay.add_toast(message);
             }
         })
     };
@@ -493,6 +533,12 @@ pub(crate) fn open_preview_dialog(
                         }
                         gtk::gdk::Key::Right => {
                             step(1);
+                            glib::Propagation::Stop
+                        }
+                        gtk::gdk::Key::_1 | gtk::gdk::Key::KP_1 => {
+                            if let Some(page) = pages.get(current.get()) {
+                                page.zoom.reset();
+                            }
                             glib::Propagation::Stop
                         }
                         _ => glib::Propagation::Proceed,
