@@ -168,17 +168,22 @@ impl ArtCard {
 
     fn install_hover(&self) {
         // The hover veil, Edit pill and bold caption show while the pointer
-        // is over the card or the card has keyboard focus, and fade out as
-        // soon as neither is true.
+        // is over the card, or briefly when the card gains keyboard focus.
+        // A focused card never loses focus while the dialog stays open, so
+        // the focus peek fades out again after a few seconds instead of
+        // sitting over the artwork the whole time.
         let pointer_in = Rc::new(Cell::new(false));
         let focus_in = Rc::new(Cell::new(false));
+        let focus_expired = Rc::new(Cell::new(false));
+        let focus_generation = Rc::new(Cell::new(0u32));
         let update: Rc<dyn Fn()> = {
             let pointer_in = pointer_in.clone();
             let focus_in = focus_in.clone();
+            let focus_expired = focus_expired.clone();
             let layer = self.hover_layer.clone();
             let caption = self.caption.clone();
             Rc::new(move || {
-                let active = pointer_in.get() || focus_in.get();
+                let active = pointer_in.get() || (focus_in.get() && !focus_expired.get());
                 let opacity = if active { 1.0 } else { 0.0 };
                 crate::animate_card_opacity(layer.upcast_ref(), opacity);
                 crate::animate_card_opacity(caption.upcast_ref(), opacity);
@@ -206,17 +211,40 @@ impl ArtCard {
         let focus = gtk::EventControllerFocus::new();
         {
             let focus_in = focus_in.clone();
+            let focus_expired = focus_expired.clone();
+            let focus_generation = focus_generation.clone();
             let update = update.clone();
             focus.connect_enter(move |_| {
                 focus_in.set(true);
+                focus_expired.set(false);
+                let generation = focus_generation.get() + 1;
+                focus_generation.set(generation);
                 update();
+                let focus_in_for_timeout = focus_in.clone();
+                let focus_expired_for_timeout = focus_expired.clone();
+                let focus_generation_for_timeout = focus_generation.clone();
+                let update_for_timeout = update.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(3000),
+                    move || {
+                        if focus_generation_for_timeout.get() != generation
+                            || !focus_in_for_timeout.get()
+                        {
+                            return;
+                        }
+                        focus_expired_for_timeout.set(true);
+                        update_for_timeout();
+                    },
+                );
             });
         }
         {
             let focus_in = focus_in.clone();
+            let focus_generation = focus_generation.clone();
             let update = update.clone();
             focus.connect_leave(move |_| {
                 focus_in.set(false);
+                focus_generation.set(focus_generation.get() + 1);
                 update();
             });
         }
