@@ -1949,6 +1949,14 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     if already_watching {
         return;
     }
+    // Preferences has no navigation pages, so its watch can stop as soon as
+    // the height settles; the 22-check minimum only exists to outlive a
+    // navigation page transition.
+    let min_checks = if dialog.is::<adw::PreferencesDialog>() {
+        4
+    } else {
+        22
+    };
     let watched = dialog.clone();
     let mut settled = 0u32;
     let mut checks = 0u32;
@@ -1972,7 +1980,7 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
         // transition. On a pop the measured height describes the outgoing
         // page until the slide ends, so a watch allowed to stop after two
         // stable ticks would leave the sheet at the outgoing height for good.
-        if (settled >= 2 && checks >= 22) || checks >= 90 {
+        if (settled >= 2 && checks >= min_checks) || checks >= 90 {
             FIT_WATCHES.with(|slot| {
                 slot.borrow_mut().retain(|entry| {
                     entry.upgrade().is_some() && entry.upgrade().as_ref() != Some(&watched)
