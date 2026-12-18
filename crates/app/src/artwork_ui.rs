@@ -605,20 +605,15 @@ pub fn open_picker_dialog(
     let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
     let wrap: adw::WrapBox = builder.object("picker_wrap").expect("picker wrap");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
-    let loading: gtk::Box = builder.object("picker_loading").expect("picker loading");
-    let loading_label: gtk::Label = builder
-        .object("loading_label")
-        .expect("picker loading label");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
 
     dialog.set_title(&slot_label(spec.key));
     picker_title.set_title(&slot_label(spec.key));
-    loading_label.set_label(&tr("Loading variants…"));
-    // The dialog opens right away, in its loading state when the catalog is
-    // still on the way; fill() swaps the spinner for the tiles afterwards.
-    loading.set_visible(catalog.is_none());
+    // The dialog opens right away; when the catalog is still on the way the
+    // grid shows placeholder cards with a spinner in each well, and fill()
+    // swaps them for the real tiles afterwards.
     if catalog.is_none() {
-        scroller.set_visible(false);
+        populate_placeholder_tiles(&wrap, key);
         empty.set_visible(false);
     }
     // The picker closes together with the preview once a variant is used, so
@@ -649,7 +644,6 @@ pub fn open_picker_dialog(
         let key = key.to_string();
         let wrap = wrap.clone();
         let scroller = scroller.clone();
-        let loading = loading.clone();
         let empty = empty.clone();
         let tiles = tiles.clone();
         let focused_index = focused_index.clone();
@@ -663,7 +657,9 @@ pub fn open_picker_dialog(
                 return;
             }
             let items = picker_items(&key, catalog);
-            loading.set_visible(false);
+            while let Some(child) = wrap.first_child() {
+                child.unparent();
+            }
             if items.is_empty() {
                 empty.set_title(&tr("No variants available"));
                 empty.set_visible(true);
@@ -910,6 +906,35 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
         });
     }
     items
+}
+
+/// Empty skeleton tiles shown while the catalog is still loading: the same
+/// card footprint as real tiles with a spinner in each art well.
+fn populate_placeholder_tiles(wrap: &adw::WrapBox, key: &str) {
+    let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
+    let columns = ((660 + 12) / (tile_width + 12)).clamp(1, 4) as usize;
+    for _ in 0..columns * 2 {
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        card.add_css_class("card");
+        card.set_size_request(tile_width, tile_height);
+        card.set_halign(gtk::Align::Start);
+        let well = SlotWell::new();
+        well.set_size_request(well_width, well_height);
+        well.set_halign(gtk::Align::Center);
+        well.set_valign(gtk::Align::Center);
+        well.set_hexpand(true);
+        well.set_vexpand(true);
+        well.set_overflow(gtk::Overflow::Hidden);
+        well.add_css_class("rounded-art");
+        let spinner = adw::Spinner::new();
+        spinner.set_size_request(24, 24);
+        spinner.set_halign(gtk::Align::Center);
+        spinner.set_valign(gtk::Align::Center);
+        well.add_overlay(&spinner);
+        card.append(&well);
+        wrap.append(&card);
+    }
+    wrap.set_focusable(false);
 }
 
 fn open_preview_dialog(

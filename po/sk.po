@@ -254,9 +254,6 @@ msgid "Continue"
 msgstr "Pokračovať"
 
 #: crates/app/src/preview_viewer.rs:379
-msgid "Loading variants…"
-msgstr "Načítavajú sa varianty…"
-
 msgid "Copied to clipboard"
 msgstr "Skopírované do schránky"
 
