@@ -590,7 +590,7 @@ fn render_updates(ui: &Rc<UpdatesUi>) {
     } else if offered.is_some() {
         tr("Update available")
     } else {
-        tr("Current version")
+        tr("You are up to date")
     };
     ui.expander.set_title(&title);
     ui.expander.set_subtitle("");

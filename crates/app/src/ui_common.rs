@@ -75,6 +75,35 @@ impl BusyButton {
     }
 }
 
+thread_local! {
+    /// Running smooth scroll animations; kept alive until they finish.
+    static SCROLL_ANIMATIONS: RefCell<Vec<adw::TimedAnimation>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// Animate the scroller to `target` with the same ease-out curve and timing
+/// as Adwaita's other movement, so the reveal does not snap.
+fn animate_scroller_to(scroller: &gtk::ScrolledWindow, target: f64) {
+    let adjustment = scroller.vadjustment();
+    let from = adjustment.value();
+    if (target - from).abs() < 0.5 {
+        adjustment.set_value(target);
+        return;
+    }
+    let adjustment_for_target = adjustment.clone();
+    let target_obj = adw::CallbackAnimationTarget::new(move |value| {
+        adjustment_for_target.set_value(value);
+    });
+    let animation = adw::TimedAnimation::new(scroller, from, target, 220, target_obj);
+    animation.set_easing(adw::Easing::EaseOutCubic);
+    SCROLL_ANIMATIONS.with(|slot| {
+        let mut animations = slot.borrow_mut();
+        animations.retain(|animation| animation.state() == adw::AnimationState::Playing);
+        animations.push(animation.clone());
+    });
+    animation.play();
+}
+
 /// Scroll the nearest ancestor `Gtk.ScrolledWindow` so `widget` is fully
 /// visible, then focus it. Retries briefly because the expansion and the
 /// dialog height animation change the viewport over a few frames.
@@ -120,9 +149,9 @@ fn reveal_widget_in_scroller_inner(widget: &impl IsA<gtk::Widget>, focus: bool) 
                 let target = (bottom + margin - adjustment.page_size())
                     .min(adjustment.upper() - adjustment.page_size())
                     .max(0.0);
-                adjustment.set_value(target);
+                animate_scroller_to(&scroller, target);
             } else if top - margin < visible_top {
-                adjustment.set_value((top - margin).max(0.0));
+                animate_scroller_to(&scroller, (top - margin).max(0.0));
             }
             if focus {
                 widget.grab_focus();

@@ -287,8 +287,8 @@ msgid "Create Shortcut"
 msgstr "Vytvoriť odkaz"
 
 #: crates/app/src/preferences_dialog.rs:531
-msgid "Current version"
-msgstr "Aktuálna verzia"
+msgid "You are up to date"
+msgstr "Máte najnovšiu verziu"
 
 #: crates/core/src/artwork.rs:style_label
 msgid "Custom"

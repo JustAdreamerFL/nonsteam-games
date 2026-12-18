@@ -1301,6 +1301,10 @@ pub(crate) fn install_css() {
 
 pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Widget {
     let card = art_card::ArtCard::portraited(&game.name, &art_card::edit_label());
+    // A click opens the edit dialog; focusing the card on click would make
+    // the scroller jump to it behind the dialog, which read as a stuttering
+    // non-native scroll. Keyboard focus still reveals the card smoothly.
+    card.button().set_focus_on_click(false);
     let source = game
         .portrait
         .as_ref()
