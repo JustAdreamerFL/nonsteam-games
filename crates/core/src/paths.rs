@@ -211,24 +211,37 @@ fn login_user(root: &Path) -> Option<String> {
         let Ok(text) = std::fs::read_to_string(candidate) else {
             continue;
         };
-        let mut last = None;
+        let mut users: Vec<(String, bool)> = Vec::new();
+        let mut current: Option<usize> = None;
         for line in text.lines() {
             let trimmed = line.trim();
             if !trimmed.starts_with('"') {
                 continue;
             }
-            let token = trimmed
-                .trim_start_matches('"')
-                .split(['"', ' ', '\t'])
-                .next()
-                .unwrap_or_default();
-            if token.len() == 17 && token.chars().all(|ch| ch.is_ascii_digit()) {
-                last = Some(token.to_owned());
+            let quoted: Vec<&str> = trimmed.split('"').collect();
+            let Some(key) = quoted.get(1).copied() else {
+                continue;
+            };
+            if key.len() == 17 && key.chars().all(|ch| ch.is_ascii_digit()) {
+                users.push((key.to_string(), false));
+                current = Some(users.len() - 1);
+            } else if key == "MostRecent"
+                && quoted.get(3).is_some_and(|value| value.trim() == "1")
+                && let Some(index) = current
+            {
+                users[index].1 = true;
             }
         }
-        if let Some(steam_id) = last
-            && let Ok(full) = steam_id.parse::<u64>()
-        {
+        // The active Steam account is the one marked MostRecent; its
+        // userdata folder must exist. Picking the last id in the file was
+        // wrong on machines with more than one saved Steam account.
+        for (steam_id, most_recent) in users {
+            if !most_recent {
+                continue;
+            }
+            let Ok(full) = steam_id.parse::<u64>() else {
+                continue;
+            };
             let account = (full & 0xFFFF_FFFF).to_string();
             if root.join("userdata").join(&account).join("config").is_dir() {
                 return Some(account);
@@ -311,4 +324,32 @@ pub fn steam_running() -> bool {
 
 pub fn ensure_dir(path: &Path) -> Result<()> {
     std::fs::create_dir_all(path).with_context(|| format!("create {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_the_most_recent_login_user_not_the_last_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for account in ["111", "222"] {
+            std::fs::create_dir_all(root.join("userdata").join(account).join("config")).unwrap();
+        }
+        let config = root.join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        // SteamID64 values with the same low 32 bits as the account ids.
+        let base: u64 = 76561197960265728;
+        std::fs::write(
+            config.join("loginusers.vdf"),
+            format!(
+                "\"users\"\n{{\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\"b\"\n\t\t\"MostRecent\"\t\"1\"\n\t}}\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\"a\"\n\t\t\"MostRecent\"\t\"0\"\n\t}}\n}}\n",
+                base + 222,
+                base + 111
+            ),
+        )
+        .unwrap();
+        assert_eq!(active_user(root, None).as_deref(), Some("222"));
+    }
 }

@@ -228,24 +228,74 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let exe_changed = exe_dirty(&chosen_exe, &game_for_save.exe);
         let name_changed = new_name != game_for_save.name;
         if name_changed || exe_changed {
+            let exe_text = new_exe
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned());
+            if nonsteam_core::paths::steam_running() {
+                if !nonsteam_core::live_artwork::enabled() {
+                    edit_toast_for_save.add_toast(ui_common::new_toast(&tr(
+                        "Steam is running. Close it first or enable live artwork in Preferences.",
+                    )));
+                    return;
+                }
+                if !nonsteam_core::live_artwork::probe() {
+                    edit_toast_for_save.add_toast(ui_common::new_toast(&tr(
+                        "Steam is running without live artwork. Restart Steam once or close it first.",
+                    )));
+                    return;
+                }
+                if let Err(error) = nonsteam_core::live_artwork::update_shortcut_live(
+                    game_for_save.appid,
+                    name_changed.then_some(new_name.as_str()),
+                    exe_changed.then_some(exe_text.as_deref().unwrap_or_default()),
+                ) {
+                    edit_toast_for_save
+                        .add_toast(ui_common::new_toast(&format!("{error}")));
+                    return;
+                }
+                if let Some(root) = nonsteam_core::paths::steam_root()
+                    && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
+                {
+                    let shortcuts_path = config.join("shortcuts.vdf");
+                    for _ in 0..30 {
+                        if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
+                            && entries.iter().any(|(id, map)| {
+                                *id == game_for_save.appid
+                                    && map
+                                        .get("AppName")
+                                        .and_then(|value| value.as_str())
+                                        .is_some_and(|value| value == new_name)
+                            })
+                        {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                }
+                let text = if name_changed && !exe_changed {
+                    tr_args("Renamed to {name}.", &[("name", &new_name)])
+                } else if exe_changed && !name_changed {
+                    tr("Executable changed.").to_string()
+                } else {
+                    tr("Changes saved.").to_string()
+                };
+                ui_common::toast(&refs_for_save.toast, &text);
+                dialog_for_save.close();
+                library::refresh(&refs_for_save);
+                return;
+            }
             let result = steam::update_game(
                 &game_for_save,
                 name_changed.then_some(new_name.as_str()),
-                new_exe
-                    .as_ref()
-                    .map(|path| path.to_string_lossy())
-                    .as_deref(),
+                exe_text.as_deref(),
             );
             if result.ok {
                 let text = if name_changed && !exe_changed {
-                    tr_args(
-                        "Renamed to {name}. Restart Steam to see it.",
-                        &[("name", &new_name)],
-                    )
+                    tr_args("Renamed to {name}.", &[("name", &new_name)])
                 } else if exe_changed && !name_changed {
-                    tr("Executable changed. Restart Steam to see it.").to_string()
+                    tr("Executable changed.").to_string()
                 } else {
-                    tr("Changes saved. Restart Steam to see it.").to_string()
+                    tr("Changes saved.").to_string()
                 };
                 ui_common::toast(&refs_for_save.toast, &text);
                 dialog_for_save.close();
@@ -478,15 +528,44 @@ fn confirm_remove(
         if response != "remove" {
             return;
         }
-        let result = nonsteam_core::paths::steam_root()
-            .ok_or_else(|| "Steam installation not found".to_string())
-            .and_then(|root| {
-                steam::delete_game_full(&root, None, game.appid, &game.name)
-                    .map_err(|error| error.to_string())
-            });
+        let result: Result<String, String> = (|| {
+            let root = nonsteam_core::paths::steam_root()
+                .ok_or_else(|| tr("Steam installation not found"))?;
+            if nonsteam_core::paths::steam_running() {
+                if !nonsteam_core::live_artwork::enabled() {
+                    return Err(tr(
+                        "Steam is running. Close it first or enable live artwork in Preferences.",
+                    ));
+                }
+                if !nonsteam_core::live_artwork::probe() {
+                    return Err(tr(
+                        "Steam is running without live artwork. Restart Steam once or close it first.",
+                    ));
+                }
+                nonsteam_core::live_artwork::remove_shortcut_live(game.appid)
+                    .map_err(|error| error.to_string())?;
+                let config = nonsteam_core::paths::config_dir(&root, None)
+                    .ok_or_else(|| tr("No Steam user config found"))?;
+                let shortcuts_path = config.join("shortcuts.vdf");
+                for _ in 0..30 {
+                    if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
+                        && !entries.iter().any(|(id, _)| *id == game.appid)
+                    {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                steam::remove_grid_assets(&nonsteam_core::paths::grid_dir(&config), game.appid)
+                    .map_err(|error| error.to_string())?;
+                return Ok(game.name.clone());
+            }
+            let result = steam::delete_game_full(&root, None, game.appid, &game.name)
+                .map_err(|error| error.to_string())?;
+            Ok(result.name)
+        })();
         match result {
-            Ok(result) => {
-                let text = tr_args("Removed {name} from Steam.", &[("name", &result.name)]);
+            Ok(name) => {
+                let text = tr_args("Removed {name} from Steam.", &[("name", &name)]);
                 ui_common::toast(&refs.toast, &text);
                 dialog.close();
                 library::refresh(&refs);
@@ -773,14 +852,24 @@ fn open_variant_editor(
                 if !failures.is_empty() {
                     return Err(failures.join(", "));
                 }
-                let icon = grid.join(format!("{}_icon.png", game.appid));
-                let _ = steam::update_shortcut_icon(game.appid, &icon);
+                let steam_running = nonsteam_core::paths::steam_running();
+                if !steam_running {
+                    let icon = grid.join(format!("{}_icon.png", game.appid));
+                    let _ = steam::update_shortcut_icon(game.appid, &icon);
+                }
                 if !live_artwork::enabled() {
-                    return Ok(tr("Artwork saved. Restart Steam to see it."));
+                    return Ok(if steam_running {
+                        tr("Artwork saved. Restart Steam to see it.")
+                    } else {
+                        tr("Artwork saved.")
+                    });
+                }
+                if !steam_running {
+                    return Ok(tr("Artwork saved."));
                 }
                 match live_artwork::apply_installed(game.appid, &grid, Some(&only)) {
                     Ok(applied) if applied > 0 => Ok(tr("Artwork applied live.")),
-                    Ok(_) => Ok(tr("Artwork saved. Restart Steam to see it.")),
+                    Ok(_) => Ok(tr("Artwork saved.")),
                     Err(_) => Ok(tr(
                         "Couldn't apply the artwork live. Restart Steam to see it.",
                     )),

@@ -1369,7 +1369,7 @@ pub(crate) fn refresh_artwork(
     ui_common::run_async(
         move || {
             let messages = nonsteam_core::artwork::ensure_artwork(&game, true);
-            let live = if live_artwork::enabled() {
+            let live = if live_artwork::enabled() && paths::steam_running() {
                 match live_artwork::apply_game(&game) {
                     Ok(applied) if applied > 0 => Some(true),
                     Ok(_) => None,

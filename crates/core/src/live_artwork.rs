@@ -268,6 +268,99 @@ pub fn apply_all_installed(appid: u32, grid: &Path) -> Result<usize> {
     apply_installed(appid, grid, None)
 }
 
+fn js_string(value: &str) -> Result<String> {
+    serde_json::to_string(value).context("encode JS string")
+}
+
+/// Add a non-Steam shortcut through the running Steam client instead of
+/// editing shortcuts.vdf. Steam assigns the real app id and immediately
+/// updates its library, and writes the change to disk itself. Editing the
+/// file while Steam runs is unsafe: Steam holds the old list in memory and
+/// rewrites the file from that memory on its own changes and on exit.
+pub fn add_shortcut_live(
+    name: &str,
+    exe: &str,
+    start_dir: &str,
+    launch_options: &str,
+) -> Result<u32> {
+    if !enabled() {
+        bail!("live artwork is disabled");
+    }
+    let mut cdp = Cdp::connect()?;
+    let name = js_string(name)?;
+    let exe = js_string(exe)?;
+    let start_dir = js_string(start_dir)?;
+    let launch_options = js_string(launch_options)?;
+    let expression = format!(
+        r#"(async () => {{
+  const id = await SteamClient.Apps.AddShortcut({name}, {exe}, {start_dir}, {launch_options});
+  if (!id) return "";
+  const deadline = Date.now() + 1200;
+  while (!appStore.GetAppOverviewByAppID(id) && Date.now() < deadline) {{
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }}
+  try {{ await SteamClient.Apps.SetShortcutName(id, {name}); }} catch (e) {{}}
+  try {{ await SteamClient.Apps.SetShortcutExe(id, {exe}); }} catch (e) {{}}
+  try {{ await SteamClient.Apps.SetShortcutStartDir(id, {start_dir}); }} catch (e) {{}}
+  return String(id >>> 0);
+}})()"#
+    );
+    let value = cdp.evaluate(&expression)?;
+    let appid = value
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| anyhow::anyhow!("Steam returned no shortcut app id: {value:?}"))?;
+    if appid == 0 {
+        bail!("Steam refused to add the shortcut");
+    }
+    Ok(appid)
+}
+
+/// Change the name and/or executable of an existing shortcut without
+/// touching shortcuts.vdf. Steam keeps the shortcut's app id, so the grid
+/// artwork continues to belong to the same entry.
+pub fn update_shortcut_live(appid: u32, name: Option<&str>, exe: Option<&str>) -> Result<()> {
+    if !enabled() {
+        bail!("live artwork is disabled");
+    }
+    let mut cdp = Cdp::connect()?;
+    let mut calls = String::new();
+    if let Some(name) = name {
+        let name = js_string(name)?;
+        calls.push_str(&format!(
+            "  await SteamClient.Apps.SetShortcutName({appid}, {name});\n"
+        ));
+    }
+    if let Some(exe) = exe {
+        let exe_json = js_string(exe)?;
+        let start_dir = std::path::Path::new(exe)
+            .parent()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let start_dir = js_string(&start_dir)?;
+        calls.push_str(&format!(
+            "  await SteamClient.Apps.SetShortcutExe({appid}, {exe_json});\n  await SteamClient.Apps.SetShortcutStartDir({appid}, {start_dir});\n"
+        ));
+    }
+    let expression = format!("(async () => {{\n{calls}  return 'ok';\n}})()");
+    cdp.evaluate(&expression)?;
+    Ok(())
+}
+
+/// Remove a shortcut through the running Steam client and let Steam persist
+/// the change. Returns an error when the client has no such shortcut.
+pub fn remove_shortcut_live(appid: u32) -> Result<()> {
+    if !enabled() {
+        bail!("live artwork is disabled");
+    }
+    let mut cdp = Cdp::connect()?;
+    let expression = format!(
+        "(async () => {{ await SteamClient.Apps.RemoveShortcut({appid}); return 'ok'; }})()"
+    );
+    cdp.evaluate(&expression)?;
+    Ok(())
+}
+
 /// Resolve the active Steam grid and apply every installed slot for a game.
 pub fn apply_game(game: &crate::steam::LibraryGame) -> Result<usize> {
     if !enabled() {
