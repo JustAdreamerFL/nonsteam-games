@@ -4,14 +4,24 @@ use libadwaita::prelude::*;
 use nonsteam_core::{artwork, live_artwork, sgdb, steam};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::add_dialog;
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::{tr, tr_args};
 use crate::ui_common;
 use crate::{UiRefs, library, ui_builder};
 
 type ArtworkPickedFn = Rc<dyn Fn(&str, &str)>;
+
+fn exe_dirty(chosen: &Rc<RefCell<Option<PathBuf>>>, original: &str) -> bool {
+    let borrow = chosen.borrow();
+    let Some(path) = borrow.as_ref() else {
+        return false;
+    };
+    path.to_string_lossy() != original.trim_matches('"')
+}
 
 pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let builder = ui_builder("edit");
@@ -28,6 +38,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
     let name_entry: adw::EntryRow = builder.object("name_entry").expect("name entry");
+    let exe_row: adw::ActionRow = builder.object("exe_row").expect("executable row");
+    let exe_button: gtk::Button = builder.object("exe_button").expect("executable button");
     let save: gtk::Button = builder.object("save_button").expect("save button");
     let danger_group: adw::PreferencesGroup = builder.object("danger_group").expect("danger group");
     let reset_row: adw::ActionRow = builder.object("reset_row").expect("reset row");
@@ -43,6 +55,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     details_group.set_title(&tr("Game details"));
     name_entry.set_title(&tr("Game name"));
     name_entry.set_text(&game.name);
+    exe_row.set_title(&tr("Executable"));
+    exe_row.set_subtitle(&game.exe);
+    exe_button.set_label(&tr("Choose…"));
     save.set_label(&tr("Save changes"));
     danger_group.set_title(&tr("Danger zone"));
     reset_row.set_title(&tr("Reset to official Steam artwork"));
@@ -115,14 +130,75 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         );
     });
 
-    let update_save = {
+    let chosen_exe: Rc<RefCell<Option<PathBuf>>> = Rc::new(RefCell::new(None));
+    let apply_exe: Rc<dyn Fn(PathBuf)> = {
+        let chosen_exe = chosen_exe.clone();
+        let exe_row = exe_row.clone();
+        let dialog = dialog.clone();
         let save = save.clone();
         let name_entry = name_entry.clone();
         let original_name = game.name.clone();
+        let original_exe = game.exe.clone();
+        Rc::new(move |path: PathBuf| {
+            exe_row.set_subtitle(&path.to_string_lossy());
+            chosen_exe.replace(Some(path));
+            let dirty = exe_dirty(&chosen_exe, &original_exe) || {
+                let current = name_entry.text().trim().to_string();
+                !current.is_empty() && current != original_name
+            };
+            if save.is_visible() != dirty {
+                save.set_visible(dirty);
+                ui_common::fit_dialog_to_content_later(&dialog);
+            }
+        })
+    };
+    exe_button.connect_clicked({
+        let apply_exe = apply_exe.clone();
+        let parent_window = refs.window.clone();
+        move |_| {
+            let chooser = gtk::FileDialog::builder()
+                .title(tr("Select the game executable"))
+                .build();
+            let apply_exe = apply_exe.clone();
+            chooser.open(
+                Some(&parent_window),
+                None::<&gtk::gio::Cancellable>,
+                move |result| {
+                    if let Ok(file) = result
+                        && let Some(path) = file.path()
+                    {
+                        apply_exe(path);
+                    }
+                },
+            );
+        }
+    });
+    {
+        let apply_exe = apply_exe.clone();
+        let drop_overlay = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        drop_overlay.set_visible(false);
+        add_dialog::set_external_drop(Some(apply_exe.clone()));
+        add_dialog::set_active_drop_overlay(Some(drop_overlay.clone()));
+        let edit_toast_for_drop = edit_toast.clone();
+        add_dialog::install_drop_targets(&edit_toast_for_drop, &apply_exe, &drop_overlay, true);
+        let edit_toast_for_close = edit_toast.clone();
+        dialog.connect_closed(move |_| {
+            add_dialog::set_external_drop(None);
+            add_dialog::set_active_drop_overlay(None);
+            let _ = &edit_toast_for_close;
+        });
+    }
+    let update_save = {
+        let save = save.clone();
+        let name_entry = name_entry.clone();
+        let chosen_exe = chosen_exe.clone();
+        let original_name = game.name.clone();
         let dialog_for_update = dialog.clone();
+        let original_exe = game.exe.clone();
         Rc::new(move || {
             let current_name = name_entry.text().trim().to_string();
-            let dirty = !current_name.is_empty() && current_name != original_name;
+            let dirty = (!current_name.is_empty() && current_name != original_name)
+                || exe_dirty(&chosen_exe, &original_exe);
             if save.is_visible() != dirty {
                 save.set_visible(dirty);
                 ui_common::fit_dialog_to_content_later(&dialog_for_update);
@@ -139,6 +215,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let refs_for_save = refs.clone();
     let game_for_save = game.clone();
     let edit_toast_for_save = edit_toast.clone();
+    let chosen_exe = chosen_exe.clone();
+    let name_entry = name_entry.clone();
     save.connect_clicked(move |_| {
         let new_name = name_entry.text().trim().to_string();
         if new_name.is_empty() {
@@ -146,13 +224,29 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 .add_toast(ui_common::new_toast(&tr("The game name cannot be empty.")));
             return;
         }
-        if new_name != game_for_save.name {
-            let result = steam::rename_game(&game_for_save, &new_name);
+        let new_exe = chosen_exe.borrow().clone();
+        let exe_changed = exe_dirty(&chosen_exe, &game_for_save.exe);
+        let name_changed = new_name != game_for_save.name;
+        if name_changed || exe_changed {
+            let result = steam::update_game(
+                &game_for_save,
+                name_changed.then_some(new_name.as_str()),
+                new_exe
+                    .as_ref()
+                    .map(|path| path.to_string_lossy())
+                    .as_deref(),
+            );
             if result.ok {
-                let text = tr_args(
-                    "Renamed to {name}. Restart Steam to see it.",
-                    &[("name", &new_name)],
-                );
+                let text = if name_changed && !exe_changed {
+                    tr_args(
+                        "Renamed to {name}. Restart Steam to see it.",
+                        &[("name", &new_name)],
+                    )
+                } else if exe_changed && !name_changed {
+                    tr("Executable changed. Restart Steam to see it.").to_string()
+                } else {
+                    tr("Changes saved. Restart Steam to see it.").to_string()
+                };
                 ui_common::toast(&refs_for_save.toast, &text);
                 dialog_for_save.close();
                 library::refresh(&refs_for_save);
@@ -413,6 +507,8 @@ fn open_variant_editor(
     let builder = ui_builder("variant-editor");
     let dialog: adw::Dialog = builder.object("variant_dialog").expect("variant dialog");
     ui_common::register_dialog_host_window(&dialog, &refs.window);
+    let variant_nav: adw::NavigationView =
+        builder.object("variant_nav").expect("variant navigation");
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
     let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
@@ -450,7 +546,8 @@ fn open_variant_editor(
     let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
     // A picker opened while the network catalog is still loading starts in
     // its loading state; the catalog callback fills it when the answer lands.
-    let pending_picker: Rc<RefCell<Option<artwork_ui::PickerHandle>>> = Rc::new(RefCell::new(None));
+    let pending_picker: Rc<RefCell<Option<artwork_ui::PickerPageHandle>>> =
+        Rc::new(RefCell::new(None));
     {
         let mut built = Vec::new();
         for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
@@ -458,12 +555,14 @@ fn open_variant_editor(
             let catalog_for_card = catalog.clone();
             let choices_for_card = choices.clone();
             let parent_for_card = dialog.clone();
+            let navigation_for_card = variant_nav.clone();
             let apply_for_card = apply.clone();
             let card = artwork_ui::slot_card(spec.key, {
                 let key = key.clone();
                 let catalog = catalog_for_card;
                 let choices = choices_for_card;
                 let parent = parent_for_card;
+                let navigation = navigation_for_card.clone();
                 let apply = apply_for_card;
                 let handles = card_handles.clone();
                 let on_artwork_picked = on_artwork_picked.clone();
@@ -519,7 +618,8 @@ fn open_variant_editor(
                             }
                         })
                     };
-                    let picker = artwork_ui::open_picker_dialog(
+                    let picker = artwork_ui::open_picker_page(
+                        &navigation,
                         &parent,
                         &key,
                         catalog_snapshot.as_ref(),

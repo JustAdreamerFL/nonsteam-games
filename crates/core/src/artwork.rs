@@ -420,23 +420,41 @@ pub fn steam_library_art(appid: u64) -> BTreeMap<String, String> {
     {
         return value.clone();
     }
-    let candidates = [
+    let candidates: [(&str, &[&str]); 4] = [
         (
             "portrait",
-            ["library_600x900_2x.jpg", "library_600x900.jpg"].as_slice(),
+            &["library_600x900_2x.jpg", "library_600x900.jpg"],
         ),
-        ("wide", ["header.jpg", "capsule_616x353.jpg"].as_slice()),
-        ("hero", ["library_hero.jpg", "page_bg_raw.jpg"].as_slice()),
-        ("logo", ["logo.png"].as_slice()),
+        ("wide", &["header.jpg", "capsule_616x353.jpg"]),
+        ("hero", &["library_hero.jpg", "page_bg_raw.jpg"]),
+        ("logo", &["logo.png"]),
     ];
+    let found: Vec<(String, Option<String>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = candidates
+            .iter()
+            .map(|(key, names)| {
+                let key = key.to_string();
+                let names = *names;
+                scope.spawn(move || {
+                    for name in names {
+                        let url = format!("{CDN_BASE}/{appid}/{name}");
+                        if head_ok(&url) {
+                            return (key, Some(url));
+                        }
+                    }
+                    (key, None)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|handle| handle.join().ok())
+            .collect()
+    });
     let mut out = BTreeMap::new();
-    for (key, names) in candidates {
-        for name in names {
-            let url = format!("{CDN_BASE}/{appid}/{name}");
-            if head_ok(&url) {
-                out.insert(key.to_string(), url);
-                break;
-            }
+    for (key, url) in found {
+        if let Some(url) = url {
+            out.insert(key, url);
         }
     }
     if let Ok(mut cache) = LIBRARY_ART_CACHE.lock() {

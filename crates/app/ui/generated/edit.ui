@@ -44,6 +44,18 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <property name="title">Game name</property>
                       </object>
                     </child>
+                    <child>
+                      <object class="AdwActionRow" id="exe_row">
+                        <property name="title">Executable</property>
+                        <property name="subtitle">No executable selected.</property>
+                        <child type="suffix">
+                          <object class="GtkButton" id="exe_button">
+                            <property name="label">Choose…</property>
+                            <property name="valign">3</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>

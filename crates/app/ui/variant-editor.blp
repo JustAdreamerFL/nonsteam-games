@@ -5,7 +5,12 @@ Adw.Dialog variant_dialog {
   title: "Artwork";
   content-width: 680;
 
-  Adw.ToolbarView {
+  Adw.NavigationView variant_nav {
+    Adw.NavigationPage variant_page {
+      title: "Artwork";
+      tag: "variant-artwork";
+
+      Adw.ToolbarView {
     [top]
     Adw.HeaderBar {
       title-widget: Adw.WindowTitle variant_title {
@@ -62,6 +67,8 @@ Adw.Dialog variant_dialog {
         label: "Save changes";
         styles ["suggested-action"]
       }
+    }
+  }
     }
   }
 }

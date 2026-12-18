@@ -49,10 +49,10 @@ fn has_touchpad() -> bool {
 struct ViewerPage {
     overlay: gtk::Overlay,
     zoom: ZoomView,
-    spinner: adw::Spinner,
     url: String,
     loaded: Rc<Cell<bool>>,
     loading: Rc<Cell<bool>>,
+    show_spinner: Rc<Cell<bool>>,
     attempts: Rc<Cell<u32>>,
 }
 
@@ -94,6 +94,7 @@ pub(crate) fn open_preview_dialog(
     let toast: adw::ToastOverlay = builder.object("preview_toast").expect("preview toast");
     let back_button: gtk::Button = builder.object("back_button").expect("back button");
     let use_button: gtk::Button = builder.object("use_button").expect("use button");
+    let preview_overlay: gtk::Overlay = builder.object("preview_overlay").expect("preview overlay");
     let carousel: adw::Carousel = builder
         .object("preview_carousel")
         .expect("preview carousel");
@@ -125,36 +126,50 @@ pub(crate) fn open_preview_dialog(
     let items = Rc::new(items);
     let len = items.len();
     let start_index = start_index.min(len.saturating_sub(1));
+    // One shared loading spinner over the carousel instead of a spinner per
+    // page: during slides and fast flipping the per-page spinners could both
+    // be visible for a frame, and showing one overlay keeps the loading state
+    // unambiguous.
+    let loading_spinner = adw::Spinner::new();
+    loading_spinner.set_halign(gtk::Align::Center);
+    loading_spinner.set_valign(gtk::Align::Center);
+    loading_spinner.set_width_request(32);
+    loading_spinner.set_height_request(32);
+    loading_spinner.set_can_target(false);
+    loading_spinner.set_visible(false);
+    preview_overlay.add_overlay(&loading_spinner);
     let mut pages: Vec<ViewerPage> = Vec::with_capacity(len);
     for item in items.iter() {
         let zoom = ZoomView::new();
-        let spinner = adw::Spinner::new();
-        spinner.set_halign(gtk::Align::Center);
-        spinner.set_valign(gtk::Align::Center);
-        spinner.set_width_request(32);
-        spinner.set_height_request(32);
-        // Spinners only run on the visible page (see load_page): a visible
-        // spinner ticks on the frame clock, and a carousel of them behind
-        // the scenes is a constant redraw tax.
-        spinner.set_visible(false);
         let overlay = gtk::Overlay::new();
         overlay.set_hexpand(true);
         overlay.set_vexpand(true);
         overlay.set_child(Some(&zoom));
-        overlay.add_overlay(&spinner);
         carousel.append(&overlay);
         pages.push(ViewerPage {
             overlay,
             zoom,
-            spinner,
             url: item.url.clone(),
             loaded: Rc::new(Cell::new(false)),
             loading: Rc::new(Cell::new(false)),
+            show_spinner: Rc::new(Cell::new(false)),
             attempts: Rc::new(Cell::new(0)),
         });
     }
     let pages = Rc::new(pages);
     let current = Rc::new(Cell::new(start_index));
+    let sync_spinner: Rc<dyn Fn()> = {
+        let pages = pages.clone();
+        let current = current.clone();
+        let loading_spinner = loading_spinner.clone();
+        Rc::new(move || {
+            let visible = pages
+                .get(current.get())
+                .map(|page| !page.loaded.get() && page.show_spinner.get())
+                .unwrap_or(false);
+            loading_spinner.set_visible(visible);
+        })
+    };
     let update_caption: Rc<dyn Fn(usize)> = {
         let items = items.clone();
         let caption_revealer = caption_revealer.clone();
@@ -182,6 +197,7 @@ pub(crate) fn open_preview_dialog(
     let load_page: LoadPageFn = {
         let pages = pages.clone();
         let current = current.clone();
+        let sync_spinner = sync_spinner.clone();
         Rc::new(move |index: usize| {
             let Some(page) = pages.get(index) else {
                 return;
@@ -189,12 +205,14 @@ pub(crate) fn open_preview_dialog(
             let is_current = current.get() == index;
             if page.loaded.get() {
                 if is_current {
-                    page.spinner.set_visible(false);
+                    page.show_spinner.set(false);
+                    sync_spinner();
                 }
                 return;
             }
             if is_current {
-                page.spinner.set_visible(true);
+                page.show_spinner.set(true);
+                sync_spinner();
             }
             if page.loading.replace(true) {
                 return;
@@ -202,28 +220,27 @@ pub(crate) fn open_preview_dialog(
             let attempt = page.attempts.get() + 1;
             page.attempts.set(attempt);
             let zoom_weak = page.zoom.downgrade();
-            let spinner_weak = page.spinner.downgrade();
             let loaded_flag = page.loaded.clone();
             let loading_flag = page.loading.clone();
+            let show_spinner_flag = page.show_spinner.clone();
             let current_for_done = current.clone();
             let holder_weak = load_page_weak.clone();
+            let sync_spinner_for_done = sync_spinner.clone();
             ui_common::load_texture_async(page.url.clone(), move |texture| {
                 loading_flag.set(false);
                 match texture {
                     Some(texture) => {
                         loaded_flag.set(true);
-                        if let Some(spinner) = spinner_weak.upgrade() {
-                            spinner.set_visible(false);
-                        }
+                        show_spinner_flag.set(false);
+                        sync_spinner_for_done();
                         if let Some(zoom) = zoom_weak.upgrade() {
                             zoom.set_texture(Some(&texture));
                         }
                     }
                     None => {
                         let retry = attempt < 3 && current_for_done.get() == index;
-                        if let Some(spinner) = spinner_weak.upgrade() {
-                            spinner.set_visible(retry);
-                        }
+                        show_spinner_flag.set(retry);
+                        sync_spinner_for_done();
                         if retry {
                             glib::timeout_add_local_once(Duration::from_millis(600), move || {
                                 if current_for_done.get() != index {
@@ -362,6 +379,7 @@ pub(crate) fn open_preview_dialog(
         let apply_zoom_ui = apply_zoom_ui.clone();
         let load_page = load_page.clone();
         let on_view_change = on_view_change.clone();
+        let sync_spinner = sync_spinner.clone();
         carousel.connect_position_notify(move |carousel| {
             if len == 0 {
                 return;
@@ -377,7 +395,7 @@ pub(crate) fn open_preview_dialog(
             }
             if let Some(old_page) = pages.get(old) {
                 old_page.zoom.reset_now();
-                old_page.spinner.set_visible(false);
+                old_page.show_spinner.set(false);
             }
             current.set(new_index);
             on_view_change(new_index);
@@ -392,6 +410,7 @@ pub(crate) fn open_preview_dialog(
             if let Some(page) = pages.get(new_index) {
                 apply_zoom_ui(new_index, page.zoom.is_transformed());
             }
+            sync_spinner();
             load_page(new_index);
             if new_index + 1 < len {
                 load_page(new_index + 1);

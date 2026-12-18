@@ -46,11 +46,11 @@ pub fn external_drop_hover(show: bool) -> bool {
     })
 }
 
-fn set_external_drop(handler: Option<DropHandler>) {
+pub(crate) fn set_external_drop(handler: Option<DropHandler>) {
     EXTERNAL_DROP.with(|slot| *slot.borrow_mut() = handler);
 }
 
-fn set_active_drop_overlay(overlay: Option<gtk::Box>) {
+pub(crate) fn set_active_drop_overlay(overlay: Option<gtk::Box>) {
     ACTIVE_DROP_OVERLAY.with(|slot| *slot.borrow_mut() = overlay);
 }
 
@@ -235,6 +235,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_status = match_status.clone();
         let match_card = match_card.clone();
         let match_generation = match_generation.clone();
+        let navigation = navigation.clone();
         Rc::new(move |picked| {
             match_status.set_label("");
             match_status.set_tooltip_text(None);
@@ -247,8 +248,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 match_generation.clone(),
             );
             let card_for_scroll = match_card.button();
+            let navigation = navigation.clone();
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(180), move || {
-                ui_common::reveal_widget_in_scroller(&card_for_scroll)
+                if navigation.visible_page_tag().as_deref() == Some("add-select") {
+                    ui_common::reveal_widget_in_scroller(&card_for_scroll);
+                }
             });
         })
     };
@@ -291,7 +295,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         // the spinner is up. Everything that belongs to the searching state
         // is set synchronously before the fit below, so the group and the
         // spinner appear in the same frame.
-        #[cfg(debug_assertions)]
         let navigation = navigation.clone();
         let dialog = dialog.clone();
         Rc::new(move || {
@@ -321,7 +324,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let show_match_ui = show_match_ui.clone();
             let hide_match_ui = hide_match_ui.clone();
             let match_spinner = match_spinner.clone();
-            #[cfg(debug_assertions)]
             let navigation = navigation.clone();
             let dialog_for_done = dialog.clone();
             ui_common::run_async(
@@ -360,7 +362,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             match_status.set_tooltip_text(Some(&error.to_string()));
                         }
                     }
-                    ui_common::fit_dialog_to_content_later(&dialog_for_done);
+                    if navigation.visible_page_tag().as_deref() == Some("add-select") {
+                        ui_common::fit_dialog_to_content_later(&dialog_for_done);
+                    }
                 },
             );
         })
@@ -1122,22 +1126,8 @@ pub(crate) fn install_drop_targets(
     hide_on_leave: bool,
 ) {
     let actions = gdk::DragAction::COPY | gdk::DragAction::MOVE;
-    let uri_formats = gdk::ContentFormatsBuilder::new()
-        .add_mime_type("text/uri-list")
-        .add_type(glib::Type::STRING)
-        .build();
-    let targets = [
-        gtk::DropTarget::new(gdk::FileList::static_type(), actions),
-        gtk::DropTarget::new(glib::Type::STRING, actions),
-        // File managers on Linux often offer only text/uri-list; accept it
-        // explicitly instead of relying on the FileList GType conversion.
-        gtk::DropTarget::builder()
-            .actions(actions)
-            .formats(&uri_formats)
-            .build(),
-    ];
-    for target in targets {
-        target.connect_accept(|_, _| true);
+    for content_type in [gdk::FileList::static_type(), glib::Type::STRING] {
+        let target = gtk::DropTarget::new(content_type, actions);
         target.connect_enter({
             let overlay = overlay.clone();
             move |_, _, _| {

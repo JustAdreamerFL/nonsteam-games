@@ -31,6 +31,17 @@ Adw.Dialog edit_dialog {
         Adw.EntryRow name_entry {
           title: "Game name";
         }
+
+        Adw.ActionRow exe_row {
+          title: "Executable";
+          subtitle: "No executable selected.";
+
+          [suffix]
+          Gtk.Button exe_button {
+            label: "Choose…";
+            valign: center;
+          }
+        }
       }
 
       Adw.PreferencesGroup danger_group {

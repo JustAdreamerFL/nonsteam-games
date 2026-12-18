@@ -39,8 +39,29 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
     // Steam match is only a fallback for names that do not identify a game.
     let name_store = artwork::find_steam_game(name).map(|item| item.id);
     let store_id = name_store.or(requested_store);
-    let art = store_id.map(artwork::steam_appdetails).unwrap_or_default();
-    let native = store_id.map(artwork::steam_library_art).unwrap_or_default();
+    // Independent network lookups run together: Steam details, Steam CDN
+    // artwork and the SteamGridDB game lookup otherwise each wait for the
+    // previous one, which is what made the catalog take many seconds when a
+    // request was slow.
+    let has_sgdb = sgdb::has_key();
+    let (art, native, sgdb_game) = std::thread::scope(|scope| {
+        let art_handle =
+            scope.spawn(move || store_id.map(artwork::steam_appdetails).unwrap_or_default());
+        let native_handle =
+            scope.spawn(move || store_id.map(artwork::steam_library_art).unwrap_or_default());
+        let sgdb_handle = scope.spawn(move || {
+            if has_sgdb {
+                sgdb::game_for(name, store_id)
+            } else {
+                None
+            }
+        });
+        (
+            art_handle.join().unwrap_or_default(),
+            native_handle.join().unwrap_or_default(),
+            sgdb_handle.join().unwrap_or_default(),
+        )
+    });
     let mut official = BTreeMap::new();
     if let Some(store_id) = store_id {
         for spec in ASSET_SPECS.iter() {
@@ -63,34 +84,48 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
     }
 
     let mut assets: BTreeMap<String, Vec<SgdbAsset>> = BTreeMap::new();
-    let mut sgdb_game = None;
-    if sgdb::has_key()
-        && let Some(game) = sgdb::game_for(name, store_id)
-    {
-        for (key, kind) in [
+    if let Some(game) = sgdb_game.as_ref() {
+        let kinds = [
             ("wide", "grids"),
             ("portrait", "grids"),
             ("hero", "heroes"),
             ("icon", "icons"),
             ("logo", "logos"),
-        ] {
-            let raw = sgdb::assets(kind, game.id).unwrap_or_default();
-            let accepted: Vec<SgdbAsset> = raw
-                .into_iter()
-                .filter(|asset| {
-                    if key == "logo" {
-                        asset.width > 0 && asset.height > 0
-                    } else if let Some(spec) = artwork::spec(key) {
-                        let (width, height) = spec.size.unwrap_or((0, 0));
-                        sgdb::ratio_ok(asset.width, asset.height, width, height)
-                    } else {
-                        false
-                    }
+        ];
+        let accepted_per_kind: Vec<(String, Vec<SgdbAsset>)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = kinds
+                .iter()
+                .map(|(key, kind)| {
+                    let key = key.to_string();
+                    let kind = kind.to_string();
+                    let game_id = game.id;
+                    scope.spawn(move || {
+                        let raw = sgdb::assets(&kind, game_id).unwrap_or_default();
+                        let accepted: Vec<SgdbAsset> = raw
+                            .into_iter()
+                            .filter(|asset| {
+                                if key == "logo" {
+                                    asset.width > 0 && asset.height > 0
+                                } else if let Some(spec) = artwork::spec(&key) {
+                                    let (width, height) = spec.size.unwrap_or((0, 0));
+                                    sgdb::ratio_ok(asset.width, asset.height, width, height)
+                                } else {
+                                    false
+                                }
+                            })
+                            .collect();
+                        (key, accepted)
+                    })
                 })
                 .collect();
-            assets.insert(key.to_string(), accepted);
+            handles
+                .into_iter()
+                .filter_map(|handle| handle.join().ok())
+                .collect()
+        });
+        for (key, accepted) in accepted_per_kind {
+            assets.insert(key, accepted);
         }
-        sgdb_game = Some(game);
     }
 
     Ok(ArtworkCatalog {
@@ -572,18 +607,7 @@ fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::gra
     adjustment.set_value(target.clamp(0.0, max));
 }
 
-#[derive(Clone)]
-pub struct PickerHandle {
-    fill: Rc<dyn Fn(&ArtworkCatalog)>,
-}
-
-impl PickerHandle {
-    /// Fill the picker once the catalog arrives. Only the first call has an
-    /// effect; the loading state stays visible until then.
-    pub fn set_catalog(&self, catalog: &ArtworkCatalog) {
-        (self.fill)(catalog);
-    }
-}
+pub struct PickerHandle;
 
 struct PickerInner {
     fill: Rc<dyn Fn(&ArtworkCatalog)>,
@@ -873,17 +897,24 @@ pub fn open_picker_dialog(
     }
     crate::present_dialog("artwork-picker", &dialog, parent);
     drop(dialog);
-    PickerHandle { fill: inner.fill }
+    PickerHandle
 }
 
 #[derive(Clone)]
 pub struct PickerPageHandle {
     page: adw::NavigationPage,
+    fill: Rc<dyn Fn(&ArtworkCatalog)>,
 }
 
 impl PickerPageHandle {
     pub fn page(&self) -> adw::NavigationPage {
         self.page.clone()
+    }
+
+    /// Fill the picker once the catalog arrives, if it was opened while the
+    /// catalog was still loading.
+    pub fn set_catalog(&self, catalog: &ArtworkCatalog) {
+        (self.fill)(catalog);
     }
 }
 
@@ -908,7 +939,11 @@ pub fn open_picker_page(
     let popped = Rc::new(Cell::new(false));
     {
         let popped = popped.clone();
-        page.connect_hidden(move |_| popped.set(true));
+        let parent = parent.clone();
+        page.connect_hidden(move |_| {
+            popped.set(true);
+            ui_common::fit_dialog_to_content_later(&parent);
+        });
     }
     let close: Rc<dyn Fn()> = {
         let navigation = navigation.clone();
@@ -935,9 +970,12 @@ pub fn open_picker_page(
     if let Some(catalog) = catalog {
         (inner.fill)(catalog);
     }
-    drop(inner);
     navigation.push(&page);
-    PickerPageHandle { page }
+    ui_common::fit_dialog_to_content_later(parent);
+    PickerPageHandle {
+        page,
+        fill: inner.fill,
+    }
 }
 
 #[derive(Clone)]

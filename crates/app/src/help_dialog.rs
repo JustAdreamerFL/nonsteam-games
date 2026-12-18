@@ -4,15 +4,14 @@ use libadwaita::prelude::*;
 use std::rc::Rc;
 
 use crate::i18n::tr;
-use crate::{UiRefs, ui_builder, ui_common};
+use crate::{UiRefs, ui_builder, ui_common, update};
 
 /// The Help sheet. The blueprint declares only the empty groups, and the
-/// entries are built here like the shortcut rows, so the texts stay in one
-/// place next to the dialog that shows them and the extractor finds every
-/// `tr()` literal. Each entry is a title with a short explanation under it,
-/// because most of what needs explaining is why a button exists at all, and
-/// the honest answer for Refresh library is that the app refreshes itself
-/// after its own changes and the button only covers changes made elsewhere.
+/// entries are built here so the texts stay next to the dialog that shows
+/// them and the extractor finds every `tr()` literal. Each entry says what a
+/// user cannot guess from the button alone: what is saved when, what needs a
+/// Steam restart, and what the updater does to the disk. Update details depend
+/// on how this build is installed, so Windows installs never mention Flatpak.
 pub fn open_help_dialog(refs: &Rc<UiRefs>) {
     let builder = ui_builder("help");
     let dialog: adw::PreferencesDialog = builder.object("help_dialog").expect("help dialog");
@@ -33,77 +32,86 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
 
     help_row(
         &library_group,
-        &tr("Refresh library"),
-        &tr(
-            "Reloads the game list and its artwork. Use it after changing shortcuts in Steam itself or with another tool. Changes made here show up automatically.",
-        ),
-    );
-    help_row(
-        &library_group,
         &tr("Adding a game"),
         &tr(
-            "Choose the game's executable, check the name and artwork, then press Create Shortcut. Restart Steam afterwards to see the game in your library.",
+            "Drop the game's .exe on the window or pick it with Choose…. The app suggests a name and a Steam match. Fix them before Continue. Create Shortcut writes the shortcut and artwork. Restart Steam afterwards to see it.",
         ),
     );
     help_row(
         &library_group,
         &tr("Editing a game"),
         &tr(
-            "Click a game card to edit it. You can rename it, change its artwork, reset it to Steam's official artwork or remove it. Renaming and removing are saved with Save changes; artwork is saved as soon as you pick it.",
+            "Click a card to rename the game, choose another executable or change artwork. Name and executable are saved with Save changes. Each artwork pick is saved when you confirm it. Reset replaces artwork with Steam's official images. Remove deletes the shortcut and its artwork.",
+        ),
+    );
+    help_row(
+        &library_group,
+        &tr("Refresh library"),
+        &tr(
+            "Only needed after shortcuts are changed in Steam or by another tool. The app refreshes itself after its own changes.",
         ),
     );
 
     help_row(
         &artwork_group,
-        &tr("Steam match"),
+        &tr("Variants"),
         &tr(
-            "Links the game to a matching Steam store page so official artwork can be downloaded. If the suggestion is wrong, use Search Steam to pick the right game. Without a match, generated artwork is used.",
+            "Click an artwork slot to see every variant. A tile opens a full-size preview. Use this variant applies the previewed picture, Back or Escape leaves the current one. Changes are written straight away. Restarting Steam shows most of them.",
         ),
     );
     help_row(
         &artwork_group,
-        &tr("Artwork slots"),
+        &tr("Steam match"),
         &tr(
-            "Each slot is one picture Steam shows: Portrait, Wide, Hero, Logo and Icon. Click a slot to choose another image. Steam's official image stays the default.",
+            "The match picks the Steam store page used for official artwork. If the suggestion is wrong, use Search Steam. The artwork follows the new match.",
         ),
     );
     help_row(
         &artwork_group,
         &tr("SteamGridDB"),
         &tr(
-            "An optional library of community artwork with many extra choices. It needs a free API key from steamgriddb.com. You can skip it and add the key later in Preferences.",
+            "Optional community artwork source with many more variants. It needs a free API key from steamgriddb.com. The key is added in Preferences and can be skipped.",
         ),
     );
     help_row(
         &artwork_group,
         &tr("Generated artwork"),
-        &tr(
-            "When no real image is available, the app creates a simple cover with your game's initials. Picking a Steam match or another artwork variant replaces it.",
-        ),
+        &tr("Used for slots with no real image: a simple cover with the game's initials."),
     );
 
     help_row(
         &steam_group,
         &tr("Restarting Steam"),
         &tr(
-            "Steam reads shortcuts and artwork when it starts, so restart it to see a new game or new artwork. The app never restarts Steam without asking, and restarting closes any running game.",
+            "Steam reads shortcuts and most artwork only when it starts. A new shortcut, name or icon needs a Steam restart. The app never restarts Steam for you, so a running game is never closed.",
         ),
     );
     help_row(
         &steam_group,
         &tr("Live artwork"),
         &tr(
-            "An optional setting in Preferences, off by default. It updates artwork in a running Steam without restarting, but turning it on or off needs one restart. Only use it on your own computer.",
+            "Optional, off by default. It applies most artwork to a running Steam without a restart. Turning it on or off needs one restart. Only works on your own computer.",
         ),
     );
 
-    help_row(
-        &updates_group,
-        &tr("Updates"),
-        &tr(
-            "The installed version can check for and install updates. A manual check only looks for a new version; pressing Install and restart applies it. Portable, Flatpak and package manager versions are updated with their own tools instead.",
+    let updates_body = match update::availability() {
+        update::Availability::Ready { .. } => tr(
+            "Auto update (on by default) checks once at every app start. When a newer version exists it is downloaded in the background and applied the next time you quit or restart the app. The old version files are deleted after the switch, so updates do not pile up on disk. Check now only looks for a version. Install and restart applies it.",
         ),
-    );
+        update::Availability::Unsupported(update::Unsupported::Flatpak) => tr(
+            "Flatpak builds are updated by your software manager or with flatpak update. The app cannot replace itself there.",
+        ),
+        update::Availability::Unsupported(update::Unsupported::PackageManager) => {
+            tr("Install updates with your package manager. The app cannot replace itself there.")
+        }
+        update::Availability::Unsupported(update::Unsupported::Portable) => tr(
+            "This portable build is updated by replacing its files with the newer release. It does not update itself.",
+        ),
+        update::Availability::Unsupported(update::Unsupported::MissingConfig) => tr(
+            "This installation is missing its update configuration, so it cannot update itself. Reinstall it with the official installer.",
+        ),
+    };
+    help_row(&updates_group, &tr("Updates"), &updates_body);
 
     crate::present_dialog("help", dialog.upcast_ref(), &refs.window);
     ui_common::fit_dialog_to_content_later(dialog.upcast_ref());

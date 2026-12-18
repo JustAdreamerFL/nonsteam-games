@@ -325,82 +325,69 @@ pub fn update_shortcut_icon(shortcut_appid: u32, icon_path: &Path) -> Result<boo
 
 /// Rename a shortcut and move all of its grid art to the new crc32 appid.
 pub fn rename_game(game: &LibraryGame, new_name: &str) -> RenameResult {
-    let new_name = new_name.trim();
-    if new_name.is_empty() {
-        return RenameResult {
-            ok: false,
-            old_appid: game.appid,
-            new_appid: game.appid,
-            name: game.name.clone(),
-            backup: None,
-            message: "Enter a game name.".to_string(),
-        };
+    update_game(game, Some(new_name), None)
+}
+
+/// Change the shortcut's display name and/or executable. Both values feed the
+/// Steam shortcut appid, so any change moves the artwork files and rewrites
+/// the shortcut's appid, icon and start directory in one go.
+pub fn update_game(
+    game: &LibraryGame,
+    new_name: Option<&str>,
+    new_exe: Option<&str>,
+) -> RenameResult {
+    let fail = |message: String, backup: Option<PathBuf>| RenameResult {
+        ok: false,
+        old_appid: game.appid,
+        new_appid: game.appid,
+        name: game.name.clone(),
+        backup,
+        message,
+    };
+    let trimmed_name = new_name.map(str::trim).unwrap_or(&game.name).to_string();
+    if trimmed_name.is_empty() {
+        return fail("Enter a game name.".to_string(), None);
     }
+    let trimmed_exe = match new_exe {
+        Some(value) => {
+            let cleaned = value.trim().trim_matches('"').to_string();
+            if cleaned.is_empty() {
+                return fail("Enter an executable path.".to_string(), None);
+            }
+            Some(cleaned)
+        }
+        None => None,
+    };
     let Some(root) = paths::steam_root() else {
-        return RenameResult {
-            ok: false,
-            old_appid: game.appid,
-            new_appid: game.appid,
-            name: game.name.clone(),
-            backup: None,
-            message: "Steam installation not found".to_string(),
-        };
+        return fail("Steam installation not found".to_string(), None);
     };
     let Some(config) = paths::config_dir(&root, None) else {
-        return RenameResult {
-            ok: false,
-            old_appid: game.appid,
-            new_appid: game.appid,
-            name: game.name.clone(),
-            backup: None,
-            message: "No Steam user config found".to_string(),
-        };
+        return fail("No Steam user config found".to_string(), None);
     };
     let shortcuts_path = config.join("shortcuts.vdf");
     let grid = paths::grid_dir(&config);
     let mut entries = match read_shortcuts(&shortcuts_path) {
         Ok(entries) => entries,
-        Err(error) => {
-            return RenameResult {
-                ok: false,
-                old_appid: game.appid,
-                new_appid: game.appid,
-                name: game.name.clone(),
-                backup: None,
-                message: error.to_string(),
-            };
-        }
+        Err(error) => return fail(error.to_string(), None),
     };
     let Some(index) = entries.iter().position(|(appid, _)| *appid == game.appid) else {
-        return RenameResult {
-            ok: false,
-            old_appid: game.appid,
-            new_appid: game.appid,
-            name: game.name.clone(),
-            backup: None,
-            message: "This shortcut no longer exists in Steam.".to_string(),
-        };
+        return fail("This shortcut no longer exists in Steam.".to_string(), None);
     };
-    let exe = entries[index]
-        .1
-        .get("Exe")
-        .and_then(VdfValue::as_str)
-        .unwrap_or_default()
-        .trim_matches('"')
-        .to_string();
-    let (new_unsigned, new_signed) = shortcut_appid(&exe, new_name);
+    let exe = trimmed_exe.unwrap_or_else(|| {
+        entries[index]
+            .1
+            .get("Exe")
+            .and_then(VdfValue::as_str)
+            .unwrap_or_default()
+            .trim_matches('"')
+            .to_string()
+    });
+    let name_changed = trimmed_name != game.name;
+    let exe_changed = exe.trim_matches('"') != game.exe.trim_matches('"');
+    let (new_unsigned, new_signed) = shortcut_appid(&exe, &trimmed_name);
     let backup = match backup(&shortcuts_path) {
         Ok(backup) => backup,
-        Err(error) => {
-            return RenameResult {
-                ok: false,
-                old_appid: game.appid,
-                new_appid: game.appid,
-                name: game.name.clone(),
-                backup: None,
-                message: error.to_string(),
-            };
-        }
+        Err(error) => return fail(error.to_string(), None),
     };
 
     let mut moves = Vec::new();
@@ -414,37 +401,40 @@ pub fn rename_game(game: &LibraryGame, new_name: &str) -> RenameResult {
             }
             let target = grid.join(format!("{new_stem}.{extension}"));
             if target.exists() && target != source {
-                return RenameResult {
-                    ok: false,
-                    old_appid: game.appid,
-                    new_appid: game.appid,
-                    name: game.name.clone(),
-                    backup,
-                    message: format!(
+                return fail(
+                    format!(
                         "Target already exists: {}",
                         target.file_name().unwrap_or_default().to_string_lossy()
                     ),
-                };
+                    backup,
+                );
             }
             moves.push((source, target));
         }
     }
 
-    entries[index]
-        .1
-        .insert("AppName".into(), VdfValue::String(new_name.to_string()));
+    let entry = &mut entries[index].1;
+    if name_changed {
+        entry.insert("AppName".into(), VdfValue::String(trimmed_name.clone()));
+    }
+    if exe_changed {
+        let clean_exe = exe.trim_matches('"');
+        let parent = Path::new(clean_exe)
+            .parent()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        entry.insert("Exe".into(), VdfValue::String(quote(clean_exe)));
+        entry.insert("StartDir".into(), VdfValue::String(quote(&parent)));
+    }
     if new_unsigned != game.appid {
-        entries[index]
-            .1
-            .insert("appid".into(), VdfValue::Int(new_signed));
-        if let Some(old_icon) = entries[index]
-            .1
+        entry.insert("appid".into(), VdfValue::Int(new_signed));
+        if let Some(old_icon) = entry
             .get("icon")
             .and_then(VdfValue::as_str)
             .map(str::to_string)
             && old_icon.contains(&game.appid.to_string())
         {
-            entries[index].1.insert(
+            entry.insert(
                 "icon".into(),
                 VdfValue::String(
                     old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string()),
@@ -453,14 +443,7 @@ pub fn rename_game(game: &LibraryGame, new_name: &str) -> RenameResult {
         }
     }
     if let Err(error) = write_shortcuts(&shortcuts_path, &entries) {
-        return RenameResult {
-            ok: false,
-            old_appid: game.appid,
-            new_appid: game.appid,
-            name: game.name.clone(),
-            backup,
-            message: error.to_string(),
-        };
+        return fail(error.to_string(), backup);
     }
     for (source, target) in moves {
         if source != target {
@@ -468,19 +451,24 @@ pub fn rename_game(game: &LibraryGame, new_name: &str) -> RenameResult {
         }
     }
     // Drop any stored Steam match for the old and new shortcut appid: the
-    // renamed shortcut resolves its store id from its name again, the same
-    // way SteamGridDB does, so artwork follows the rename.
+    // changed shortcut resolves its store id from its name again, the same
+    // way SteamGridDB does, so artwork follows the change.
     let mut ids = read_game_ids();
     ids.remove(&game.appid.to_string());
     ids.remove(&new_unsigned.to_string());
     let _ = write_game_ids(&ids);
+    let message = match (name_changed, exe_changed) {
+        (true, _) => format!("Renamed to {trimmed_name}. Restart Steam to see it."),
+        (false, true) => "Executable changed. Restart Steam to see it.".to_string(),
+        (false, false) => "No changes.".to_string(),
+    };
     RenameResult {
         ok: true,
         old_appid: game.appid,
         new_appid: new_unsigned,
-        name: new_name.to_string(),
+        name: trimmed_name,
         backup,
-        message: format!("Renamed to {new_name}. Restart Steam to see it."),
+        message,
     }
 }
 

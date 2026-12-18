@@ -4,6 +4,7 @@ use reqwest::blocking::Client;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 pub const BASE: &str = "https://www.steamgriddb.com/api/v2";
 const UA: &str = "nonsteam-games/1.0";
@@ -33,12 +34,16 @@ impl SgdbAsset {
     }
 }
 
-fn client() -> Result<Client> {
+static CLIENT: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
         .timeout(std::time::Duration::from_secs(25))
         .user_agent(UA)
         .build()
-        .context("build SteamGridDB client")
+        .expect("build SteamGridDB client")
+});
+
+fn client() -> Result<Client> {
+    Ok(CLIENT.clone())
 }
 
 pub fn key_path() -> PathBuf {
