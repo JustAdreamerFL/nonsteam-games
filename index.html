@@ -39,7 +39,7 @@
       --disabled-bg: #ededee;
       --disabled-fg: #5e5c64;
       --font: "Adwaita Sans", "Cantarell", "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 340px) * 1.0602)));
+      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 368px) * 1.0602)));
     }
 
     @media (prefers-color-scheme: dark) {
@@ -82,7 +82,7 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: clamp(28px, 4.4svh, 46px) 20px 20px;
+      padding: clamp(24px, 3svh, 32px) 20px 16px;
       background: var(--window-bg);
       color: var(--window-fg);
       font-family: var(--font);
@@ -102,12 +102,30 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: clamp(20px, 2.9svh, 30px);
+      gap: clamp(14px, 1.8svh, 18px);
+    }
+
+    .identity {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title {
+      margin: 0;
+      color: var(--window-fg);
+      font-size: clamp(27px, 3.2vw, 32px);
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      text-align: center;
+      text-wrap: balance;
     }
 
     .app-icon {
       display: block;
-      width: clamp(76px, 8.8svh, 94px);
+      width: clamp(64px, 7svh, 74px);
       height: auto;
       flex: none;
       filter: var(--icon-shadow);
@@ -132,11 +150,22 @@
       -webkit-user-drag: none;
     }
 
+    .tagline {
+      max-width: 32em;
+      margin: 2px 0 0;
+      color: var(--muted-fg);
+      font-size: 15.5px;
+      font-weight: 400;
+      line-height: 1.42;
+      text-align: center;
+      text-wrap: balance;
+    }
+
     .actions {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 9px;
+      gap: 11px;
     }
 
     .split {
@@ -378,7 +407,7 @@
       justify-content: center;
       width: 100%;
       margin-top: auto;
-      padding-top: clamp(16px, 2.2svh, 24px);
+      padding-top: 12px;
     }
 
     .github-link {
@@ -454,10 +483,14 @@
 </head>
 <body data-release="v0.3.72" data-release-source="fallback">
   <main class="stage">
-    <img class="app-icon" src="assets/icon.svg" width="128" height="128" alt="nonsteam games">
+    <header class="identity">
+      <h1 class="title">nonsteam games</h1>
+      <img class="app-icon" src="assets/icon.svg" width="128" height="128" alt="nonsteam games">
+    </header>
     <figure class="shot">
       <img src="assets/screenshot.png" width="881" height="831" alt="nonsteam games library with six game artwork cards" draggable="false">
     </figure>
+    <p class="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
     <div class="actions">
       <div class="split" id="split">
         <a class="btn primary" id="download" role="button" aria-disabled="true">
