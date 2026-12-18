@@ -137,6 +137,10 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     ));
 
     let status = StatusRow::new(live_expander.clone(), status_icon, fix_button.clone());
+    // Pre-fill the full Off text before the sheet is measured: the blueprint
+    // placeholder subtitle is one line shorter, so leaving it made the sheet
+    // grow a text line right after opening.
+    status.set_state(live_status::CefState::Off);
     fix_button.connect_clicked({
         let refs = refs.clone();
         let dialog = dialog.clone();
@@ -289,11 +293,51 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
 
     let refs_closed = refs.clone();
     dialog.connect_closed(move |_| live_status::refresh_banner(&refs_closed));
+    install_escape_close(&dialog, &refs.window);
     crate::present_dialog("preferences", dialog.upcast_ref(), &refs.window);
     // The status row and the expander can change height after the sheet is
     // shown, so keep fitting while the content settles. Without this the sheet
     // opens at its pre-settle height and the last row needs a scroll.
     ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
+}
+
+/// Escape closes Preferences from anywhere while it is open. libadwaita's
+/// own Escape shortcut lives on the dialog's managed scope and stops firing
+/// when an expanded row's child takes focus away from it.
+fn install_escape_close(dialog: &adw::PreferencesDialog, window: &adw::ApplicationWindow) {
+    let Some(root) = dialog.child() else {
+        return;
+    };
+    let dialog_weak = dialog.downgrade();
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, key, _, state| {
+        if key == gtk::gdk::Key::Escape
+            && !state.intersects(
+                gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::ALT_MASK
+                    | gtk::gdk::ModifierType::META_MASK,
+            )
+            && let Some(dialog) = dialog_weak.upgrade()
+        {
+            dialog.close();
+            return gtk::glib::Propagation::Stop;
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    root.add_controller(keys.clone());
+    window.add_controller(keys.clone());
+    let root_weak = root.downgrade();
+    let window_weak = window.downgrade();
+    let keys_cleanup = keys.clone();
+    dialog.connect_closed(move |_| {
+        if let Some(window) = window_weak.upgrade() {
+            window.remove_controller(&keys_cleanup);
+        }
+        if let Some(root) = root_weak.upgrade() {
+            root.remove_controller(&keys_cleanup);
+        }
+    });
 }
 
 fn set_switch(row: &adw::SwitchRow, updating: &Rc<Cell<bool>>, active: bool) {
@@ -397,6 +441,9 @@ fn start_check(ui: &Rc<UpdatesUi>) {
     // progress sentence while the check runs.
     ui.expander.set_expanded(true);
     ui.update_row.set_subtitle("");
+    // Keep focus inside the dialog on a row that stays visible while the
+    // buttons are disabled for the check.
+    ui.expander.grab_focus();
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
     let done = ui.clone();
     ui_common::run_async(update::check_only, move |report| {
@@ -405,6 +452,13 @@ fn start_check(ui: &Rc<UpdatesUi>) {
         done.install_button.set_sensitive(true);
         let _ = &report;
         render_updates(&done);
+        if done.install_button.is_visible() && done.install_button.is_sensitive() {
+            done.install_button.grab_focus();
+        } else if done.update_button.is_visible() && done.update_button.is_sensitive() {
+            done.update_button.grab_focus();
+        } else {
+            done.expander.grab_focus();
+        }
         ui_common::fit_dialog_to_content_later(done.dialog.upcast_ref());
     });
 }
