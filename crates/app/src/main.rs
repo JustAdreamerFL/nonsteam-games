@@ -1324,7 +1324,7 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
     let focus_card_for_widget = focus_card.clone();
     let focus = gtk::EventControllerFocus::new();
     focus.connect_enter(move |_| {
-        crate::ui_common::reveal_widget_in_scroller_and_focus(&focus_card_for_widget);
+        crate::ui_common::reveal_widget_in_scroller(&focus_card_for_widget);
     });
     focus_card.add_controller(focus);
     card.button().upcast()

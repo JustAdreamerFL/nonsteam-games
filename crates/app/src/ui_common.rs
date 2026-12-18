@@ -79,6 +79,15 @@ impl BusyButton {
 /// visible, then focus it. Retries briefly because the expansion and the
 /// dialog height animation change the viewport over a few frames.
 pub fn reveal_widget_in_scroller_and_focus(widget: &impl IsA<gtk::Widget>) {
+    reveal_widget_in_scroller_inner(widget, true);
+}
+
+/// Scroll `widget` fully into view with a margin without touching focus.
+pub fn reveal_widget_in_scroller(widget: &impl IsA<gtk::Widget>) {
+    reveal_widget_in_scroller_inner(widget, false);
+}
+
+fn reveal_widget_in_scroller_inner(widget: &impl IsA<gtk::Widget>, focus: bool) {
     let widget = widget.clone().upcast::<gtk::Widget>();
     let attempts = Rc::new(Cell::new(0u32));
     glib::timeout_add_local(Duration::from_millis(50), move || {
@@ -115,7 +124,9 @@ pub fn reveal_widget_in_scroller_and_focus(widget: &impl IsA<gtk::Widget>) {
             } else if top - margin < visible_top {
                 adjustment.set_value((top - margin).max(0.0));
             }
-            widget.grab_focus();
+            if focus {
+                widget.grab_focus();
+            }
             return glib::ControlFlow::Break;
         }
         attempts.set(attempts.get() + 1);
