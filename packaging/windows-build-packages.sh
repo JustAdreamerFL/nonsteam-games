@@ -173,7 +173,7 @@ say "portable tree ready"
 
 # The installable tree is packed by Inno Setup; only the portable layout is a
 # ZIP here.
-(cd "$OUT/win-portable" && zip -qr "../NonSteamGames-$VERSION-win64-portable.zip" .)
+(cd "$OUT/win-portable" && zip -qr "../NonSteamGames-$VERSION-win64-x86_64-portable.zip" .)
 say "portable zip written"
 if [ "${KEEP_WIN_STAGING:-0}" != "1" ]; then
   rm -rf "$OUT/win-installable" "$OUT/win-portable"

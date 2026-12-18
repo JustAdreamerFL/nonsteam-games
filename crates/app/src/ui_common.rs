@@ -1423,9 +1423,26 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
     let steady = !expander_revealer_animating(dialog)
         && !navigation_transitioning(dialog)
         && !height_animation_playing(dialog);
-    let overhead = match stretched_overhead {
-        Some((_, overhead)) => {
-            if steady {
+    let known_overhead = HEIGHT_OVERHEAD
+        .with(|slot| {
+            slot.borrow()
+                .iter()
+                .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
+                .map(|entry| entry.1)
+        })
+        .or_else(|| {
+            let title = dialog.title().to_string();
+            let content_width = design_width(dialog);
+            HEIGHT_OVERHEAD_TITLES.with(|slot| {
+                slot.borrow()
+                    .iter()
+                    .find(|(t, width, _)| *t == title && *width == content_width)
+                    .map(|entry| entry.2)
+            })
+        });
+    let overhead = if steady {
+        match stretched_overhead {
+            Some((_, overhead)) => {
                 HEIGHT_OVERHEAD.with(|slot| {
                     let mut entries = slot.borrow_mut();
                     entries.retain(|(watched, _)| watched.upgrade().is_some());
@@ -1461,26 +1478,16 @@ fn scroller_needed_height(dialog: &adw::Dialog) -> Option<i32> {
                 if overhead_changed {
                     persist_overheads();
                 }
+                Some(overhead)
             }
-            Some(overhead)
+            None => known_overhead,
         }
-        None => HEIGHT_OVERHEAD
-            .with(|slot| {
-                slot.borrow()
-                    .iter()
-                    .find(|(watched, _)| watched.upgrade().as_ref() == Some(dialog))
-                    .map(|entry| entry.1)
-            })
-            .or_else(|| {
-                let title = dialog.title().to_string();
-                let content_width = design_width(dialog);
-                HEIGHT_OVERHEAD_TITLES.with(|slot| {
-                    slot.borrow()
-                        .iter()
-                        .find(|(t, width, _)| *t == title && *width == content_width)
-                        .map(|entry| entry.2)
-                })
-            }),
+    } else {
+        // A transition or height animation changes allocations frame by
+        // frame; feeding the live chrome readout back into the wanted height
+        // retargets the animation every tick (the dialog visibly grows in
+        // small linear steps). Use only the stored overhead until steady.
+        known_overhead
     };
     match overhead {
         Some(overhead) if max_upper > 0 => Some(overhead + max_upper),
@@ -1962,6 +1969,19 @@ thread_local! {
 /// nothing once the dialog is settled. The first fit also arms the window
 /// size watcher, so the sheet keeps following the window it lives in
 /// afterwards (see `arm_dialog_resize_watcher`).
+/// Stop any pending content-height watch or animation for this dialog and
+/// leave it at its current height. Used when a navigation step inside a
+/// dialog must not change the sheet size (the edit artwork picker keeps the
+/// same dialog height on both pages).
+pub fn pin_dialog_height(dialog: &adw::Dialog) {
+    FIT_WATCHES.with(|slot| {
+        slot.borrow_mut().retain(|watched| {
+            watched.upgrade().is_some() && watched.upgrade().as_ref() != Some(dialog)
+        });
+    });
+    stop_height_animation(dialog);
+}
+
 pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     arm_dialog_resize_watcher(dialog);
     propagate_natural_height(dialog);
@@ -2122,6 +2142,17 @@ fn settle_dialog_height(dialog: &adw::Dialog) {
             entries.retain(|(watched, _)| watched.upgrade().is_some());
             entries.push((dialog.downgrade(), pin));
         });
+        return;
+    }
+    if navigation_transitioning(dialog) {
+        // A page slide is already the motion. Animating the sheet height
+        // underneath it reads as the dialog slowly growing after the slide
+        // starts, so take the incoming page's height in the same frame.
+        stop_height_animation(dialog);
+        if dialog.content_height() != natural {
+            dialog.set_content_height(natural);
+            log_dialog_fit(dialog, natural, false);
+        }
         return;
     }
     if retarget_height_animation(dialog, natural) {

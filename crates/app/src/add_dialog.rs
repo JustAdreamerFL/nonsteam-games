@@ -509,6 +509,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             }
             dialog.set_title(&tr("Artwork"));
             navigation.push(&review);
+            // The artwork page is taller than the form (the match card is
+            // absent when no game was found), so pin its height in this tick,
+            // before the slide draws. Otherwise the sheet height animation
+            // runs while the page slides in and reads as the dialog slowly
+            // growing after the transition starts.
+            ui_common::fit_dialog_now(&dialog);
             #[cfg(debug_assertions)]
             crate::flow_keys::trace(&format!(
                 "after push visible={:?}",
@@ -867,6 +873,7 @@ fn build_review_page(
                                     current.as_deref(),
                                     on_pick,
                                     on_preview_change,
+                                    true,
                                 );
                                 let picker_page = picker.page();
                                 let focus_slot_card = focus_slot_card.clone();

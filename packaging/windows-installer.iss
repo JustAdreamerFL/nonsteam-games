@@ -25,10 +25,10 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#InstallerOutputDir}
-OutputBaseFilename=NonSteamGames-{#MyAppVersion}-win64-installable
+OutputBaseFilename=NonSteamGames-{#MyAppVersion}-win64-x86_64-installable
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dynamic
 SetupLogging=yes
 CloseApplications=yes
 UninstallDisplayIcon={app}\launcher.exe
@@ -50,6 +50,7 @@ Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\nonsteam games"; Filename: "{app}\launcher.exe"; IconFilename: "{app}\nonsteam-games.ico"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"
+Name: "{autoprograms}\Uninstall nonsteam games"; Filename: "{uninstallexe}"; IconFilename: "{app}\nonsteam-games.ico"
 Name: "{autodesktop}\nonsteam games"; Filename: "{app}\launcher.exe"; IconFilename: "{app}\nonsteam-games.ico"; Parameters: "--root ""{app}"" --updater ""{app}\updater.exe"""; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]

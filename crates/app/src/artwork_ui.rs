@@ -921,6 +921,7 @@ impl PickerPageHandle {
 /// The picker as a navigation step inside Add Game instead of a stacked
 /// dialog: the template dialog's toolbar becomes the page body and the
 /// navigation view supplies the back button.
+#[allow(clippy::too_many_arguments)]
 pub fn open_picker_page(
     navigation: &adw::NavigationView,
     parent: &adw::Dialog,
@@ -929,6 +930,7 @@ pub fn open_picker_page(
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
+    refit_dialog: bool,
 ) -> PickerPageHandle {
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker-page");
@@ -942,7 +944,11 @@ pub fn open_picker_page(
         let parent = parent.clone();
         page.connect_hidden(move |_| {
             popped.set(true);
-            ui_common::fit_dialog_to_content_later(&parent);
+            if refit_dialog {
+                ui_common::fit_dialog_to_content_later(&parent);
+            } else {
+                ui_common::pin_dialog_height(&parent);
+            }
         });
     }
     let close: Rc<dyn Fn()> = {
@@ -970,8 +976,15 @@ pub fn open_picker_page(
     if let Some(catalog) = catalog {
         (inner.fill)(catalog);
     }
+    if !refit_dialog {
+        ui_common::pin_dialog_height(parent);
+    }
     navigation.push(&page);
-    ui_common::fit_dialog_to_content_later(parent);
+    if refit_dialog {
+        ui_common::fit_dialog_to_content_later(parent);
+    } else {
+        ui_common::pin_dialog_height(parent);
+    }
     PickerPageHandle {
         page,
         fill: inner.fill,

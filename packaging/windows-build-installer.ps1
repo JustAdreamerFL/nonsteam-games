@@ -39,7 +39,7 @@ $iss = Join-Path $scriptRoot 'windows-installer.iss'
   $iss
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 
-$installer = Join-Path $OutDir "NonSteamGames-$Version-win64-installable.exe"
+$installer = Join-Path $OutDir "NonSteamGames-$Version-win64-x86_64-installable.exe"
 if (-not (Test-Path $installer)) {
   throw "ISCC did not produce $installer"
 }

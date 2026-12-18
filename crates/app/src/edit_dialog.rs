@@ -626,6 +626,7 @@ fn open_variant_editor(
                         current.as_deref(),
                         on_pick,
                         on_preview_change,
+                        false,
                     );
                     if catalog_snapshot.is_none() {
                         pending_picker.borrow_mut().replace(picker);

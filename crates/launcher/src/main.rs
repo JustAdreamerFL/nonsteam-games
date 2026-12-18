@@ -44,7 +44,11 @@ fn main() -> Result<()> {
         let mut command = Command::new(&app);
         command
             .current_dir(&version_dir)
-            .env("NONSTEAM_GAMES_ROOT", &root);
+            .env("NONSTEAM_GAMES_ROOT", &root)
+            // Tells the app this launcher can apply an update and start the
+            // new version itself (the loop below). Old installed launchers do
+            // not set it, so the app falls back to a detached restart helper.
+            .env("NONSTEAM_LAUNCHER_LOOPS", "1");
         #[cfg(windows)]
         {
             let old_path = env::var_os("PATH").unwrap_or_default();

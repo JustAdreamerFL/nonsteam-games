@@ -5,7 +5,7 @@ Usage: make-manifest.py VERSION PUBLIC_KEY ASSET_DIR OUT
 Artifacts are named NonSteamGames-<version>-linux-<arch>-installer.run,
 NonSteamGames-<version>-linux-<arch>-portable.zip,
 NonSteamGames-<version>-win64-installable.exe and
-NonSteamGames-<version>-win64-portable.zip.
+NonSteamGames-<version>-win64-x86_64-portable.zip.
 <arch> is x86_64 or aarch64; a name without it predates arm builds and means
 x86_64.
 """

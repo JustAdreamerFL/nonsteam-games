@@ -470,9 +470,57 @@ fn quit_and_restart(root: &std::path::Path, refs: &Rc<UiRefs>) {
         crate::toast_in_context(refs, &error.to_string());
         return;
     }
+    #[cfg(target_os = "linux")]
+    spawn_linux_restart_helper(root);
     if let Some(app) = refs.window.application() {
         app.quit();
     }
+}
+
+/// Older installed launchers apply the staged update after the app exits but
+/// do not bring it back (the root launcher is installed by the installer and
+/// not replaced by an in-app update). When this process was not started by a
+/// looping launcher, leave a detached shell helper that waits for the app and
+/// the old launcher to exit, applies any still-pending update, then starts the
+/// installed wrapper again. A current launcher sets NONSTEAM_LAUNCHER_LOOPS
+/// and handles the restart itself, so the helper is skipped.
+#[cfg(target_os = "linux")]
+fn spawn_linux_restart_helper(root: &std::path::Path) {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    if std::env::var_os("NONSTEAM_LAUNCHER_LOOPS").is_some() {
+        return;
+    }
+    let pid = std::process::id();
+    let ppid = std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|stat| {
+            let (_, rest) = stat.rsplit_once(')')?;
+            rest.split_whitespace().nth(1).map(str::to_string)
+        })
+        .unwrap_or_else(|| "0".to_string());
+    let root_text = root.to_string_lossy();
+    let quoted_root = format!("'{}'", root_text.replace('\'', "'\\''"));
+    let script = format!(
+        "a={pid}; p={ppid}; r={quoted_root}\n\
+         while kill -0 $a 2>/dev/null; do sleep 0.2; done\n\
+         if [ \"$p\" != 0 ] && [ -r /proc/$p/cmdline ] && grep -qa launcher /proc/$p/cmdline; then\n\
+         \ti=0\n\
+         \twhile kill -0 $p 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done\n\
+         fi\n\
+         \"$r/updater\" apply --root \"$r\" >/dev/null 2>&1 || true\n\
+         rm -f \"$r/state/relaunch-after-update\"\n\
+         exec \"$r/nonsteam-games\" >/dev/null 2>&1\n"
+    );
+    let _ = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
 }
 
 /// Download the offered package in the background behind a slim progress
