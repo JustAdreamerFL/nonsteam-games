@@ -5,7 +5,6 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-#[cfg(debug_assertions)]
 use nonsteam_core::paths;
 use nonsteam_core::{live_artwork, sgdb, steam};
 

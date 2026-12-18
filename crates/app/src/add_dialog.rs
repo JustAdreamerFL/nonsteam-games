@@ -210,6 +210,8 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     navigation.connect_pushed({
         let dialog = dialog.clone();
         move |navigation| {
+            #[cfg(not(debug_assertions))]
+            let _ = navigation;
             #[cfg(debug_assertions)]
             crate::flow_keys::trace(&format!(
                 "pushed page visible={:?}",
