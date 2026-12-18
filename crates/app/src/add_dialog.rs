@@ -776,6 +776,7 @@ fn build_review_page(
         let catalog = catalog.clone();
         let holder = holder.clone();
         let parent = parent.clone();
+        let navigation = navigation.clone();
         let slots_grid = slots_grid.clone();
         let slot_cards = slot_cards.clone();
         let focus_slot_card = focus_slot_card.clone();
@@ -808,6 +809,7 @@ fn build_review_page(
                             let choices = choices_for_card;
                             let holder = holder_for_card;
                             let parent = parent_for_card;
+                            let navigation = navigation.clone();
                             let focus_slot_card = focus_for_card;
                             let handles = handles_for_preview;
                             move || {
@@ -853,7 +855,8 @@ fn build_review_page(
                                         }
                                     })
                                 };
-                                let picker = artwork_ui::open_picker_dialog(
+                                let picker = artwork_ui::open_picker_page(
+                                    &navigation,
                                     &parent,
                                     &key,
                                     Some(&catalog_value),
@@ -861,10 +864,10 @@ fn build_review_page(
                                     on_pick,
                                     on_preview_change,
                                 );
-                                let picker_dialog = picker.dialog();
+                                let picker_page = picker.page();
                                 let focus_slot_card = focus_slot_card.clone();
                                 let key_for_close = key.clone();
-                                picker_dialog.connect_closed(move |_| {
+                                picker_page.connect_hidden(move |_| {
                                     focus_slot_card(&key_for_close, picked.get());
                                 });
                             }

@@ -574,15 +574,10 @@ fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::gra
 
 #[derive(Clone)]
 pub struct PickerHandle {
-    dialog: adw::Dialog,
     fill: Rc<dyn Fn(&ArtworkCatalog)>,
 }
 
 impl PickerHandle {
-    pub fn dialog(&self) -> adw::Dialog {
-        self.dialog.clone()
-    }
-
     /// Fill the picker once the catalog arrives. Only the first call has an
     /// effect; the loading state stays visible until then.
     pub fn set_catalog(&self, catalog: &ArtworkCatalog) {
@@ -590,39 +585,33 @@ impl PickerHandle {
     }
 }
 
-pub fn open_picker_dialog(
+struct PickerInner {
+    fill: Rc<dyn Fn(&ArtworkCatalog)>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_picker_inner(
+    builder: &gtk::Builder,
     parent: &adw::Dialog,
     key: &str,
-    catalog: Option<&ArtworkCatalog>,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
-) -> PickerHandle {
-    let spec = artwork::spec(key).expect("known artwork slot");
-    let builder = crate::ui_builder("picker");
-    let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
-    let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
+    close: Rc<dyn Fn()>,
+    show_placeholders: bool,
+) -> PickerInner {
     let wrap: adw::WrapBox = builder.object("picker_wrap").expect("picker wrap");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
-
-    dialog.set_title(&slot_label(spec.key));
-    picker_title.set_title(&slot_label(spec.key));
-    // The dialog opens right away; when the catalog is still on the way the
-    // grid shows placeholder cards with a spinner in each well, and fill()
-    // swaps them for the real tiles afterwards.
-    if catalog.is_none() {
+    if show_placeholders {
         populate_placeholder_tiles(&wrap, key);
         empty.set_visible(false);
     }
-    // The picker closes together with the preview once a variant is used, so
-    // the flow returns straight to the artwork cards.
     let on_use_with_close: Rc<dyn Fn(String)> = {
-        let dialog = dialog.clone();
         let on_pick = on_pick.clone();
         Rc::new(move |url| {
             on_pick(url);
-            dialog.close();
+            close();
         })
     };
     let tiles: Rc<RefCell<Vec<gtk::Button>>> = Rc::new(RefCell::new(Vec::new()));
@@ -843,14 +832,112 @@ pub fn open_picker_dialog(
             }
         })
     };
+    PickerInner { fill }
+}
+
+pub fn open_picker_dialog(
+    parent: &adw::Dialog,
+    key: &str,
+    catalog: Option<&ArtworkCatalog>,
+    current: Option<&str>,
+    on_pick: Rc<dyn Fn(String)>,
+    on_preview_change: PreviewChangeFn,
+) -> PickerHandle {
+    let spec = artwork::spec(key).expect("known artwork slot");
+    let builder = crate::ui_builder("picker");
+    let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
+    let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
+    dialog.set_title(&slot_label(spec.key));
+    picker_title.set_title(&slot_label(spec.key));
+    let close: Rc<dyn Fn()> = {
+        let dialog = dialog.clone();
+        Rc::new(move || {
+            dialog.close();
+        })
+    };
+    let inner = build_picker_inner(
+        &builder,
+        parent,
+        key,
+        current,
+        on_pick,
+        on_preview_change,
+        close,
+        catalog.is_none(),
+    );
     if let Some(root) = dialog.child() {
         crate::flow_keys::install_enter_activates_button(&root);
     }
     if let Some(catalog) = catalog {
-        fill(catalog);
+        (inner.fill)(catalog);
     }
     crate::present_dialog("artwork-picker", &dialog, parent);
-    PickerHandle { dialog, fill }
+    drop(dialog);
+    PickerHandle { fill: inner.fill }
+}
+
+#[derive(Clone)]
+pub struct PickerPageHandle {
+    page: adw::NavigationPage,
+}
+
+impl PickerPageHandle {
+    pub fn page(&self) -> adw::NavigationPage {
+        self.page.clone()
+    }
+}
+
+/// The picker as a navigation step inside Add Game instead of a stacked
+/// dialog: the template dialog's toolbar becomes the page body and the
+/// navigation view supplies the back button.
+pub fn open_picker_page(
+    navigation: &adw::NavigationView,
+    parent: &adw::Dialog,
+    key: &str,
+    catalog: Option<&ArtworkCatalog>,
+    current: Option<&str>,
+    on_pick: Rc<dyn Fn(String)>,
+    on_preview_change: PreviewChangeFn,
+) -> PickerPageHandle {
+    let spec = artwork::spec(key).expect("known artwork slot");
+    let builder = crate::ui_builder("picker-page");
+    let page: adw::NavigationPage = builder.object("picker_page").expect("picker page");
+    let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
+    page.set_title(&slot_label(spec.key));
+    picker_title.set_title(&slot_label(spec.key));
+    let popped = Rc::new(Cell::new(false));
+    {
+        let popped = popped.clone();
+        page.connect_hidden(move |_| popped.set(true));
+    }
+    let close: Rc<dyn Fn()> = {
+        let navigation = navigation.clone();
+        let popped = popped.clone();
+        Rc::new(move || {
+            if !popped.replace(true) {
+                navigation.pop();
+            }
+        })
+    };
+    let inner = build_picker_inner(
+        &builder,
+        parent,
+        key,
+        current,
+        on_pick,
+        on_preview_change,
+        close,
+        catalog.is_none(),
+    );
+    if let Some(root) = page.child() {
+        crate::flow_keys::install_enter_activates_button(&root);
+    }
+    if let Some(catalog) = catalog {
+        (inner.fill)(catalog);
+    }
+    drop(inner);
+    navigation.push(&page);
+    PickerPageHandle { page }
 }
 
 #[derive(Clone)]

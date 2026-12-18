@@ -1,0 +1,45 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.NavigationPage picker_page {
+  title: "Artwork";
+  tag: "add-picker";
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-back-button: true;
+      title-widget: Adw.WindowTitle picker_title {
+        title: "Artwork";
+      };
+    }
+
+    content: Gtk.Box {
+      orientation: vertical;
+
+      Gtk.ScrolledWindow picker_scroller {
+        vexpand: true;
+        hscrollbar-policy: never;
+        propagate-natural-height: true;
+
+        Adw.WrapBox picker_wrap {
+          align: 0.5;
+          child-spacing: 12;
+          line-spacing: 12;
+          margin-top: 18;
+          margin-bottom: 18;
+          margin-start: 18;
+          margin-end: 18;
+          valign: start;
+        }
+      }
+
+      Adw.StatusPage picker_empty {
+        title: "No variants available";
+        icon-name: "image-missing-symbolic";
+        vexpand: true;
+        visible: false;
+      }
+    };
+  }
+}
