@@ -544,28 +544,28 @@
       const RELEASES_URL = `https://github.com/${REPO}/releases`;
 
       const FALLBACK_RELEASE = {
-        tag_name: "v0.3.72",
-        html_url: `${RELEASES_URL}/tag/v0.3.72`,
+        tag_name: "v0.3.75",
+        html_url: `${RELEASES_URL}/tag/v0.3.75`,
         assets: [
           {
-            name: "NonSteamGames-0.3.72-linux-installer.run",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-linux-installer.run`
+            name: "NonSteamGames-0.3.75-linux-installer.run",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-linux-installer.run`
           },
           {
-            name: "NonSteamGames-0.3.72-linux-x86_64-portable.zip",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-linux-x86_64-portable.zip`
+            name: "NonSteamGames-0.3.75-linux-x86_64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-linux-x86_64-portable.zip`
           },
           {
-            name: "NonSteamGames-0.3.72-linux-aarch64-portable.zip",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-linux-aarch64-portable.zip`
+            name: "NonSteamGames-0.3.75-linux-aarch64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-linux-aarch64-portable.zip`
           },
           {
-            name: "NonSteamGames-0.3.72-win64-installable.exe",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-win64-installable.exe`
+            name: "NonSteamGames-0.3.75-win64-x86_64-installable.exe",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-win64-x86_64-installable.exe`
           },
           {
-            name: "NonSteamGames-0.3.72-win64-portable.zip",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-win64-portable.zip`
+            name: "NonSteamGames-0.3.75-win64-x86_64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-win64-x86_64-portable.zip`
           }
         ]
       };
@@ -688,8 +688,8 @@
         const linuxInstaller = findAsset(/-linux-installer\.run$/);
         const linuxX64Portable = findAsset(/-linux-x86_64-portable\.zip$/);
         const linuxArmPortable = findAsset(/-linux-aarch64-portable\.zip$/);
-        const winInstaller = findAsset(/-win64-installable\.exe$/);
-        const winPortable = findAsset(/-win64-portable\.zip$/);
+        const winInstaller = findAsset(/-win64-(?:x86_64-)?installable\.exe$/);
+        const winPortable = findAsset(/-win64-(?:x86_64-)?portable\.zip$/);
 
         const targets = {
           "linux-x86_64": { installer: linuxInstaller, portable: linuxX64Portable },
