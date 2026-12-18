@@ -13,6 +13,15 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwToolbarView">
         <child type="top">
           <object class="AdwHeaderBar">
+            <child type="start">
+              <object class="GtkButton" id="search_back_button">
+                <property name="icon-name">go-previous-symbolic</property>
+                <property name="tooltip-text">Back</property>
+                <style>
+                  <class name="flat"/>
+                </style>
+              </object>
+            </child>
             <property name="title-widget">
               <object class="AdwWindowTitle" id="search_title">
                 <property name="title">Search Steam</property>

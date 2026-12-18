@@ -8,7 +8,13 @@ Adw.NavigationPage picker_page {
   Adw.ToolbarView {
     [top]
     Adw.HeaderBar {
-      show-back-button: true;
+      [start]
+      Gtk.Button picker_back_button {
+        icon-name: "go-previous-symbolic";
+        tooltip-text: "Back";
+        styles ["flat"]
+      }
+
       title-widget: Adw.WindowTitle picker_title {
         title: "Artwork";
       };

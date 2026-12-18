@@ -488,6 +488,29 @@ fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
     });
 }
 
+/// Mouse back button on Windows: go back one page in the topmost dialog when
+/// it has a navigation stack, otherwise close that dialog. Called from the
+/// window procedure before GTK translates the XBUTTON1 event.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn mouse_back() {
+    let target = DIALOG_STACK.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|entry| entry.handle.upgrade())
+    });
+    let Some(dialog) = target else {
+        return;
+    };
+    if let Some(navigation) = find_navigation_view(&dialog)
+        && navigation.pop()
+    {
+        return;
+    }
+    dialog.close();
+}
+
 /// Close the topmost dialog that is still open. Returns false when no dialog is
 /// open, letting the caller close the window instead. Closed dialogs drop out
 /// of the stack through their own `closed` signal, so the last entry is the one
@@ -1095,7 +1118,6 @@ fn flatpak_runtime() -> Option<String> {
     Some(format!("{name} {version} ({arch})"))
 }
 
-#[cfg(debug_assertions)]
 fn find_navigation_view(dialog: &adw::Dialog) -> Option<adw::NavigationView> {
     let mut stack = vec![dialog.child()?];
     while let Some(widget) = stack.pop() {

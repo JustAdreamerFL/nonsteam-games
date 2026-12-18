@@ -265,9 +265,13 @@ pub fn install(window: &gtk::Window, hover: Rc<dyn Fn(bool)>) {
         let hr = RegisterDragDrop(hwnd, ptr);
         if hr >= 0 {
             OLE_TARGET.with(|slot| *slot.borrow_mut() = Some(target));
-            return;
+        } else {
+            DragAcceptFiles(hwnd, 1);
         }
-        DragAcceptFiles(hwnd, 1);
+        // Also subclass when OLE registration succeeded, so the mouse back
+        // button (WM_XBUTTONDOWN with XBUTTON1) can pop the current
+        // navigation page or close the topmost dialog. OLE's procedure stays
+        // in the chain through CallWindowProcW.
         let old = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, wnd_proc as *const () as isize);
         if old != 0 {
             OLD_WNDPROC.store(old, Ordering::SeqCst);
@@ -281,6 +285,15 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    const WM_XBUTTONDOWN: u32 = 0x020B;
+    const WM_XBUTTONUP: u32 = 0x020C;
+    const XBUTTON1: usize = 1;
+    if (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP) && ((wparam >> 16) & 0xFFFF) == XBUTTON1 {
+        if msg == WM_XBUTTONDOWN {
+            crate::mouse_back();
+        }
+        return 1;
+    }
     if msg == WM_DROPFILES {
         let hdrop = wparam as HDROP;
         if let Some(path) = unsafe { hdrop_path(hdrop) } {
