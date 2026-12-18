@@ -11,15 +11,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
 
-#: crates/app/src/main.rs:1020
+#: crates/app/src/main.rs:1041
 msgid "\n\n"
 msgstr ""
 
-#: crates/app/src/main.rs:1078
+#: crates/app/src/main.rs:1099
 msgid ", "
 msgstr ""
 
-#: crates/app/src/main.rs:1023 crates/app/src/main.rs:1044
+#: crates/app/src/main.rs:1044 crates/app/src/main.rs:1065
 msgid ":\n"
 msgstr ""
 
@@ -27,7 +27,7 @@ msgstr ""
 msgid "API key"
 msgstr ""
 
-#: crates/app/src/main.rs:968
+#: crates/app/src/main.rs:989
 msgid "About nonsteam games"
 msgstr ""
 
@@ -35,23 +35,23 @@ msgstr ""
 msgid "Add Game"
 msgstr ""
 
-#: crates/app/src/main.rs:603
+#: crates/app/src/main.rs:624
 msgid "Add Game opens with this file ready."
 msgstr ""
 
-#: crates/app/src/main.rs:614 crates/app/src/main.rs:1128
+#: crates/app/src/main.rs:635 crates/app/src/main.rs:1148
 msgid "Add Game…"
 msgstr ""
 
-#: crates/app/src/main.rs:608
+#: crates/app/src/main.rs:629
 msgid "Add a non-Steam game"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:728
+#: crates/app/src/add_dialog.rs:733
 msgid "Add another"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1040
+#: crates/app/src/add_dialog.rs:1045
 msgid "Added {name} to your library. Restart Steam to see it."
 msgstr ""
 
@@ -67,15 +67,15 @@ msgstr ""
 msgid "Another program is using Steam's debug port"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:212
-msgid "Any program running as you can control Steam while the debug port is on. Steam must restart after this change.\n\nAre you sure?"
+#: crates/app/src/preferences_dialog.rs:205
+msgid "Any program running as you can control Steam while the debug port is on.\n\nAre you sure?"
 msgstr ""
 
 #: crates/app/src/artwork_ui.rs:778
 msgid "Apply"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:510 crates/app/src/add_dialog.rs:720 crates/app/src/add_dialog.rs:721 crates/app/src/edit_dialog.rs:521 crates/app/src/edit_dialog.rs:522 crates/app/src/help_dialog.rs:29 crates/app/src/main.rs:1125
+#: crates/app/src/add_dialog.rs:510 crates/app/src/add_dialog.rs:725 crates/app/src/add_dialog.rs:726 crates/app/src/edit_dialog.rs:521 crates/app/src/edit_dialog.rs:522 crates/app/src/help_dialog.rs:29 crates/app/src/main.rs:1145
 msgid "Artwork"
 msgstr ""
 
@@ -99,15 +99,15 @@ msgstr ""
 msgid "Black"
 msgstr ""
 
-#: crates/app/src/main.rs:1018
+#: crates/app/src/main.rs:1039
 msgid "Build: "
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:440 crates/app/src/edit_dialog.rs:468 crates/app/src/live_status.rs:225 crates/app/src/preferences_dialog.rs:216
+#: crates/app/src/edit_dialog.rs:440 crates/app/src/edit_dialog.rs:468 crates/app/src/live_status.rs:225 crates/app/src/preferences_dialog.rs:209
 msgid "Cancel"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:50 crates/app/src/preferences_dialog.rs:277
+#: crates/app/src/preferences_dialog.rs:48 crates/app/src/preferences_dialog.rs:270
 msgid "Change"
 msgstr ""
 
@@ -119,15 +119,15 @@ msgstr ""
 msgid "Changes saved. Restart Steam to see it."
 msgstr ""
 
-#: crates/app/src/main.rs:961 crates/app/src/preferences_dialog.rs:69 crates/app/src/preferences_dialog.rs:658
+#: crates/app/src/main.rs:982 crates/app/src/preferences_dialog.rs:67 crates/app/src/preferences_dialog.rs:651
 msgid "Check for updates"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:67
+#: crates/app/src/preferences_dialog.rs:65
 msgid "Check for updates automatically"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:70
+#: crates/app/src/preferences_dialog.rs:68
 msgid "Check now"
 msgstr ""
 
@@ -135,7 +135,7 @@ msgstr ""
 msgid "Checking key…"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1005
+#: crates/app/src/add_dialog.rs:1010
 msgid "Choose an executable first."
 msgstr ""
 
@@ -155,19 +155,19 @@ msgstr ""
 msgid "Click an artwork slot to see every variant. A tile opens a full-size preview. Use this variant applies the previewed picture, Back or Escape leaves the current one. Changes are written straight away. Restarting Steam shows most of them."
 msgstr ""
 
-#: crates/app/src/main.rs:1152 crates/app/src/preview_viewer.rs:117
+#: crates/app/src/main.rs:1172 crates/app/src/preview_viewer.rs:117
 msgid "Close dialog"
 msgstr ""
 
-#: crates/app/src/main.rs:1135
+#: crates/app/src/main.rs:1155
 msgid "Close window"
 msgstr ""
 
-#: crates/app/src/main.rs:1022
+#: crates/app/src/main.rs:1043
 msgid "Compiled against"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:46 crates/app/src/preferences_dialog.rs:273
+#: crates/app/src/preferences_dialog.rs:44 crates/app/src/preferences_dialog.rs:266
 msgid "Configured"
 msgstr ""
 
@@ -179,15 +179,15 @@ msgstr ""
 msgid "Copied to clipboard"
 msgstr ""
 
-#: crates/app/src/main.rs:1151 crates/app/src/preview_viewer.rs:121
+#: crates/app/src/main.rs:1171 crates/app/src/preview_viewer.rs:121
 msgid "Copy image"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:938 crates/app/src/edit_dialog.rs:677
+#: crates/app/src/add_dialog.rs:943 crates/app/src/edit_dialog.rs:677
 msgid "Could not load the artwork: {error}"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1062
+#: crates/app/src/add_dialog.rs:1067
 msgid "Couldn't add {name}: {error}"
 msgstr ""
 
@@ -199,7 +199,7 @@ msgstr ""
 msgid "Couldn't save the artwork: {error}"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:726
+#: crates/app/src/add_dialog.rs:731
 msgid "Create Shortcut"
 msgstr ""
 
@@ -231,7 +231,7 @@ msgstr ""
 msgid "Drop the game .exe here"
 msgstr ""
 
-#: crates/app/src/main.rs:602
+#: crates/app/src/main.rs:623
 msgid "Drop the game file here"
 msgstr ""
 
@@ -251,15 +251,15 @@ msgstr ""
 msgid "Editing a game"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:217
+#: crates/app/src/preferences_dialog.rs:210
 msgid "Enable"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:211
+#: crates/app/src/preferences_dialog.rs:204
 msgid "Enable Steam's debug port?"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:101
+#: crates/app/src/preferences_dialog.rs:99
 msgid "Enable live artwork"
 msgstr ""
 
@@ -291,7 +291,7 @@ msgstr ""
 msgid "Game name"
 msgstr ""
 
-#: crates/app/src/main.rs:1124
+#: crates/app/src/main.rs:1144
 msgid "General"
 msgstr ""
 
@@ -307,7 +307,7 @@ msgstr ""
 msgid "Get API key manually"
 msgstr ""
 
-#: crates/app/src/help_dialog.rs:26 crates/app/src/main.rs:964 crates/app/src/main.rs:1134
+#: crates/app/src/help_dialog.rs:26 crates/app/src/main.rs:985 crates/app/src/main.rs:1154
 msgid "Help"
 msgstr ""
 
@@ -315,11 +315,11 @@ msgstr ""
 msgid "Hero banner"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:71
+#: crates/app/src/preferences_dialog.rs:69
 msgid "Install and restart"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:648
+#: crates/app/src/preferences_dialog.rs:641
 msgid "Install update"
 msgstr ""
 
@@ -327,11 +327,11 @@ msgstr ""
 msgid "Install updates with your package manager. The app cannot replace itself there."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:649
+#: crates/app/src/preferences_dialog.rs:642
 msgid "Installed version {current}, update {next}"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:68
+#: crates/app/src/preferences_dialog.rs:66
 msgid "Installs when the app closes."
 msgstr ""
 
@@ -343,19 +343,19 @@ msgstr ""
 msgid "Key saved. SteamGridDB artwork is ready."
 msgstr ""
 
-#: crates/app/src/main.rs:963 crates/app/src/main.rs:1122
+#: crates/app/src/main.rs:984 crates/app/src/main.rs:1142
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: crates/app/src/main.rs:1130
+#: crates/app/src/main.rs:1150
 msgid "Keyboard Shortcuts…"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:135
+#: crates/app/src/preferences_dialog.rs:128
 msgid "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam."
 msgstr ""
 
-#: crates/app/src/main.rs:1054
+#: crates/app/src/main.rs:1075
 msgid "Libraries"
 msgstr ""
 
@@ -367,20 +367,20 @@ msgstr ""
 msgid "Library card"
 msgstr ""
 
-#: crates/app/src/main.rs:690
+#: crates/app/src/main.rs:711
 msgid "Library refreshed"
 msgstr ""
 
-#: crates/app/src/help_dialog.rs:91 crates/app/src/preferences_dialog.rs:97
+#: crates/app/src/help_dialog.rs:91 crates/app/src/preferences_dialog.rs:95
 msgid "Live artwork"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:196
-msgid "Live artwork disabled. Restart Steam to finish."
+#: crates/app/src/preferences_dialog.rs:189
+msgid "Live artwork disabled."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:243
-msgid "Live artwork enabled. Restart Steam to finish."
+#: crates/app/src/preferences_dialog.rs:236
+msgid "Live artwork enabled."
 msgstr ""
 
 #: crates/app/src/live_status.rs:76
@@ -403,11 +403,11 @@ msgstr ""
 msgid "Live artwork needs a Steam restart"
 msgstr ""
 
-#: crates/app/src/main.rs:1067
+#: crates/app/src/main.rs:1088
 msgid "Local build"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:122
+#: crates/app/src/preferences_dialog.rs:119
 msgid "Local process access"
 msgstr ""
 
@@ -415,11 +415,11 @@ msgstr ""
 msgid "Logo"
 msgstr ""
 
-#: crates/app/src/main.rs:609
+#: crates/app/src/main.rs:630
 msgid "Main menu"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1083 crates/app/src/add_dialog.rs:1088 crates/app/src/add_dialog.rs:1092
+#: crates/app/src/add_dialog.rs:1088 crates/app/src/add_dialog.rs:1093 crates/app/src/add_dialog.rs:1097
 msgid "Matching game"
 msgstr ""
 
@@ -447,7 +447,7 @@ msgstr ""
 msgid "No logo"
 msgstr ""
 
-#: crates/app/src/library.rs:198 crates/app/src/main.rs:610
+#: crates/app/src/library.rs:198 crates/app/src/main.rs:631
 msgid "No non-Steam games"
 msgstr ""
 
@@ -459,11 +459,11 @@ msgstr ""
 msgid "No variants available"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:130
+#: crates/app/src/preferences_dialog.rs:123
 msgid "Not an official API"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:48 crates/app/src/preferences_dialog.rs:275
+#: crates/app/src/preferences_dialog.rs:46 crates/app/src/preferences_dialog.rs:268
 msgid "Not configured"
 msgstr ""
 
@@ -471,27 +471,27 @@ msgstr ""
 msgid "Official"
 msgstr ""
 
-#: crates/app/src/main.rs:1393
+#: crates/app/src/main.rs:1413
 msgid "Official artwork refreshed"
 msgstr ""
 
-#: crates/app/src/main.rs:1389
+#: crates/app/src/main.rs:1409
 msgid "Official artwork refreshed live"
 msgstr ""
 
-#: crates/app/src/main.rs:1384
+#: crates/app/src/main.rs:1404
 msgid "Official artwork refreshed, but some images couldn't be downloaded."
 msgstr ""
 
-#: crates/app/src/main.rs:1377
+#: crates/app/src/main.rs:1397
 msgid "Official artwork refreshed, but some images couldn't be downloaded. Applied live."
 msgstr ""
 
-#: crates/app/src/main.rs:1380
+#: crates/app/src/main.rs:1400
 msgid "Official artwork refreshed, but some images couldn't be downloaded. Restart Steam to apply."
 msgstr ""
 
-#: crates/app/src/main.rs:1391
+#: crates/app/src/main.rs:1411
 msgid "Official artwork refreshed. Live apply failed; restart Steam."
 msgstr ""
 
@@ -508,10 +508,10 @@ msgid "Optional community artwork source with many more variants. It needs a fre
 msgstr ""
 
 #: crates/app/src/help_dialog.rs:92
-msgid "Optional, off by default. It applies most artwork to a running Steam without a restart. Turning it on or off needs one restart. Only works on your own computer."
+msgid "Optional, off by default. It applies most artwork to a running Steam without a restart. If Steam is already open when you change this setting, Steam needs one restart for it to take effect. Only works on your own computer."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:98
+#: crates/app/src/preferences_dialog.rs:96
 msgid "Optional. Apply artwork without restarting Steam."
 msgstr ""
 
@@ -519,11 +519,11 @@ msgstr ""
 msgid "Paste your API key first."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1093 crates/app/src/add_search.rs:50 crates/app/src/add_search.rs:113
+#: crates/app/src/add_dialog.rs:1098 crates/app/src/add_search.rs:50 crates/app/src/add_search.rs:113
 msgid "Pick the game that matches your executable."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:671
+#: crates/app/src/preferences_dialog.rs:664
 msgid "Portable builds stay on the version you unpacked. Download a new ZIP to update."
 msgstr ""
 
@@ -531,7 +531,7 @@ msgstr ""
 msgid "Portrait capsule"
 msgstr ""
 
-#: crates/app/src/main.rs:960 crates/app/src/main.rs:1131 crates/app/src/preferences_dialog.rs:39
+#: crates/app/src/main.rs:981 crates/app/src/main.rs:1151 crates/app/src/preferences_dialog.rs:37
 msgid "Preferences"
 msgstr ""
 
@@ -539,7 +539,7 @@ msgstr ""
 msgid "Press 1 to reset the zoom and scroll to other images again."
 msgstr ""
 
-#: crates/app/src/main.rs:1141
+#: crates/app/src/main.rs:1161
 msgid "Previous / next variant"
 msgstr ""
 
@@ -547,15 +547,15 @@ msgstr ""
 msgid "Previous variant"
 msgstr ""
 
-#: crates/app/src/main.rs:969 crates/app/src/main.rs:1136
+#: crates/app/src/main.rs:990 crates/app/src/main.rs:1156
 msgid "Quit"
 msgstr ""
 
-#: crates/app/src/help_dialog.rs:49 crates/app/src/main.rs:962 crates/app/src/main.rs:1129
+#: crates/app/src/help_dialog.rs:49 crates/app/src/main.rs:983 crates/app/src/main.rs:1149
 msgid "Refresh library"
 msgstr ""
 
-#: crates/app/src/main.rs:1338
+#: crates/app/src/main.rs:1358
 msgid "Refreshing official Steam artwork for {name} …"
 msgstr ""
 
@@ -611,10 +611,6 @@ msgstr ""
 msgid "Restart Steam?"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:126
-msgid "Restart required"
-msgstr ""
-
 #: crates/app/src/help_dialog.rs:84
 msgid "Restarting Steam"
 msgstr ""
@@ -623,7 +619,7 @@ msgstr ""
 msgid "Results"
 msgstr ""
 
-#: crates/app/src/main.rs:1043
+#: crates/app/src/main.rs:1064
 msgid "Runtime"
 msgstr ""
 
@@ -639,7 +635,7 @@ msgstr ""
 msgid "Search"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:159 crates/app/src/add_dialog.rs:544 crates/app/src/add_dialog.rs:658 crates/app/src/add_search.rs:39 crates/app/src/add_search.rs:40 crates/app/src/add_search.rs:41
+#: crates/app/src/add_dialog.rs:159 crates/app/src/add_dialog.rs:544 crates/app/src/add_dialog.rs:663 crates/app/src/add_search.rs:39 crates/app/src/add_search.rs:40 crates/app/src/add_search.rs:41
 msgid "Search Steam"
 msgstr ""
 
@@ -659,11 +655,11 @@ msgstr ""
 msgid "Select the game executable"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:50 crates/app/src/preferences_dialog.rs:277
+#: crates/app/src/preferences_dialog.rs:48 crates/app/src/preferences_dialog.rs:270
 msgid "Set up"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:134
+#: crates/app/src/preferences_dialog.rs:127
 msgid "Shared computers"
 msgstr ""
 
@@ -683,7 +679,7 @@ msgstr ""
 msgid "Steam"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1003 crates/app/src/edit_dialog.rs:752 crates/app/src/library.rs:187 crates/app/src/preferences_dialog.rs:182 crates/app/src/preferences_dialog.rs:234
+#: crates/app/src/add_dialog.rs:1008 crates/app/src/edit_dialog.rs:752 crates/app/src/library.rs:187 crates/app/src/preferences_dialog.rs:175 crates/app/src/preferences_dialog.rs:227
 msgid "Steam installation not found"
 msgstr ""
 
@@ -701,14 +697,6 @@ msgstr ""
 
 #: crates/app/src/add_dialog.rs:162 crates/app/src/help_dialog.rs:64
 msgid "Steam match"
-msgstr ""
-
-#: crates/app/src/preferences_dialog.rs:102
-msgid "Steam must be restarted after changing this."
-msgstr ""
-
-#: crates/app/src/preferences_dialog.rs:127
-msgid "Steam must be restarted after enabling or disabling this option."
 msgstr ""
 
 #: crates/app/src/artwork_ui.rs:77 crates/app/src/artwork_ui.rs:1032
@@ -731,15 +719,15 @@ msgstr ""
 msgid "Steam's official images replace the current artwork, including any you picked by hand. This cannot be undone."
 msgstr ""
 
-#: crates/app/src/help_dialog.rs:71 crates/app/src/preferences_dialog.rs:40
+#: crates/app/src/help_dialog.rs:71 crates/app/src/preferences_dialog.rs:38
 msgid "SteamGridDB"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:44 crates/app/src/setup_dialog.rs:34
+#: crates/app/src/preferences_dialog.rs:42 crates/app/src/setup_dialog.rs:34
 msgid "SteamGridDB API key"
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:101 crates/app/src/main.rs:847 crates/app/src/main.rs:900 crates/app/src/preferences_dialog.rs:280
+#: crates/app/src/edit_dialog.rs:101 crates/app/src/main.rs:868 crates/app/src/main.rs:921 crates/app/src/preferences_dialog.rs:273
 msgid "SteamGridDB API key saved"
 msgstr ""
 
@@ -747,7 +735,7 @@ msgstr ""
 msgid "SteamGridDB artwork"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:41
+#: crates/app/src/preferences_dialog.rs:39
 msgid "SteamGridDB provides better artwork for non-Steam shortcuts."
 msgstr ""
 
@@ -767,19 +755,19 @@ msgstr ""
 msgid "The match picks the Steam store page used for official artwork. If the suggestion is wrong, use Search Steam. The artwork follows the new match."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:674
+#: crates/app/src/preferences_dialog.rs:667
 msgid "The update feed is missing from this installation. Reinstalling restores updates."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:723
+#: crates/app/src/add_dialog.rs:728
 msgid "These images will be used for the game in your Steam library. Click an artwork to change its variant."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:72
+#: crates/app/src/preferences_dialog.rs:70
 msgid "This build does not update itself"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:668
+#: crates/app/src/preferences_dialog.rs:661
 msgid "This copy was installed by your package manager. Update it there."
 msgstr ""
 
@@ -799,23 +787,23 @@ msgstr ""
 msgid "Type a game name and press Enter to search the Steam store."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:639
+#: crates/app/src/preferences_dialog.rs:632
 msgid "Update available"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:637
+#: crates/app/src/preferences_dialog.rs:630
 msgid "Update ready"
 msgstr ""
 
-#: crates/app/src/help_dialog.rs:31 crates/app/src/help_dialog.rs:114 crates/app/src/preferences_dialog.rs:66
+#: crates/app/src/help_dialog.rs:31 crates/app/src/help_dialog.rs:114 crates/app/src/preferences_dialog.rs:64
 msgid "Updates"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:665
+#: crates/app/src/preferences_dialog.rs:658
 msgid "Updates are managed by Flatpak. Use your software center or flatpak update."
 msgstr ""
 
-#: crates/app/src/library.rs:199 crates/app/src/main.rs:611
+#: crates/app/src/library.rs:199 crates/app/src/main.rs:632
 msgid "Use the + button to add a game to your Steam library."
 msgstr ""
 
@@ -827,7 +815,7 @@ msgstr ""
 msgid "Used for slots with no real image: a simple cover with the game's initials."
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:131
+#: crates/app/src/preferences_dialog.rs:124
 msgid "Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart."
 msgstr ""
 
@@ -835,7 +823,7 @@ msgstr ""
 msgid "Variants"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:123
+#: crates/app/src/preferences_dialog.rs:120
 msgid "While enabled, another program running as you can control Steam and read your session."
 msgstr ""
 
@@ -847,7 +835,7 @@ msgstr ""
 msgid "White logo"
 msgstr ""
 
-#: crates/app/src/preferences_dialog.rs:641
+#: crates/app/src/preferences_dialog.rs:634
 msgid "You are up to date"
 msgstr ""
 
@@ -859,7 +847,7 @@ msgstr ""
 msgid "Zoom in"
 msgstr ""
 
-#: crates/app/src/main.rs:1143
+#: crates/app/src/main.rs:1163
 msgid "Zoom in / out / reset"
 msgstr ""
 
@@ -867,6 +855,6 @@ msgstr ""
 msgid "Zoom out"
 msgstr ""
 
-#: crates/app/src/main.rs:605 crates/app/src/main.rs:606
+#: crates/app/src/main.rs:626 crates/app/src/main.rs:627
 msgid "nonsteam games"
 msgstr ""

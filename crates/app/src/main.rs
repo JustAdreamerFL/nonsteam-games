@@ -488,9 +488,10 @@ fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
     });
 }
 
-/// Mouse back button on Windows: go back one page in the topmost dialog when
-/// it has a navigation stack, otherwise close that dialog. Called from the
-/// window procedure before GTK translates the XBUTTON1 event.
+/// Mouse back button on Windows: go back one page in the topmost dialog's
+/// navigation stack, the same as the native button-8 handling on Linux. It
+/// never closes the dialog. Called from the window procedure before GTK
+/// translates the XBUTTON1 event.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn mouse_back() {
     let target = DIALOG_STACK.with(|stack| {
@@ -503,12 +504,9 @@ pub(crate) fn mouse_back() {
     let Some(dialog) = target else {
         return;
     };
-    if let Some(navigation) = find_navigation_view(&dialog)
-        && navigation.pop()
-    {
-        return;
+    if let Some(navigation) = find_navigation_view(&dialog) {
+        let _ = navigation.pop();
     }
-    dialog.close();
 }
 
 /// Close the topmost dialog that is still open. Returns false when no dialog is

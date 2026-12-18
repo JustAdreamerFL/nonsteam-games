@@ -90,7 +90,7 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &steam_group,
         &tr("Live artwork"),
         &tr(
-            "Optional, off by default. It applies most artwork to a running Steam without a restart. Turning it on or off needs one restart. Only works on your own computer.",
+            "Optional, off by default. It applies most artwork to a running Steam without a restart. If Steam is already open when you change this setting, Steam needs one restart for it to take effect. Only works on your own computer.",
         ),
     );
 

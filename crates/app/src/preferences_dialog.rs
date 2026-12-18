@@ -28,8 +28,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     let status_icon: gtk::Image = builder.object("cef_status_icon").expect("status icon");
     let fix_button: gtk::Button = builder.object("cef_fix_button").expect("fix button");
     let warning_local: adw::ActionRow = builder.object("warning_local").expect("warning local");
-    let warning_restart: adw::ActionRow =
-        builder.object("warning_restart").expect("warning restart");
     let warning_unofficial: adw::ActionRow = builder
         .object("warning_unofficial")
         .expect("warning unofficial");
@@ -99,7 +97,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         "Optional. Apply artwork without restarting Steam.",
     )));
     live_row.set_title(&tr("Enable live artwork"));
-    live_row.set_subtitle(&tr("Steam must be restarted after changing this."));
     // The warnings only take space while the row is open, so let the sheet
     // follow that instead of keeping one height for both states.
     live_expander.connect_expanded_notify({
@@ -122,10 +119,6 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     warning_local.set_title(&tr("Local process access"));
     warning_local.set_subtitle(&tr(
         "While enabled, another program running as you can control Steam and read your session.",
-    ));
-    warning_restart.set_title(&tr("Restart required"));
-    warning_restart.set_subtitle(&tr(
-        "Steam must be restarted after enabling or disabling this option.",
     ));
     warning_unofficial.set_title(&tr("Not an official API"));
     warning_unofficial.set_subtitle(&tr(
@@ -193,7 +186,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                     );
                     crate::toast_in_context(
                         &refs_for_signal,
-                        &tr("Live artwork disabled. Restart Steam to finish."),
+                        &tr("Live artwork disabled."),
                     );
                 }
                 Err(error) => {
@@ -210,7 +203,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
         let alert = adw::AlertDialog::builder()
             .heading(tr("Enable Steam's debug port?"))
             .body(tr(
-                "Any program running as you can control Steam while the debug port is on. Steam must restart after this change.\n\nAre you sure?",
+                "Any program running as you can control Steam while the debug port is on.\n\nAre you sure?",
             ))
             .build();
         alert.add_response("cancel", &tr("Cancel"));
@@ -240,7 +233,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                     refresh_status(&refs, &status, dialog_for_refresh.clone());
                     crate::toast_in_context(
                         &refs,
-                        &tr("Live artwork enabled. Restart Steam to finish."),
+                        &tr("Live artwork enabled."),
                     );
                 }
                 Err(error) => {

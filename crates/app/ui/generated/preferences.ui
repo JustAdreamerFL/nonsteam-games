@@ -129,12 +129,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   </object>
                 </child>
                 <child>
-                  <object class="AdwActionRow" id="warning_restart">
-                    <property name="title">Restart required</property>
-                    <property name="subtitle">Steam must be restarted after enabling or disabling this option.</property>
-                  </object>
-                </child>
-                <child>
                   <object class="AdwActionRow" id="warning_unofficial">
                     <property name="title">Not an official API</property>
                     <property name="subtitle">Valve can change this internal interface. If live apply fails, artwork will appear after the next Steam restart.</property>
@@ -149,7 +143,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <child>
                   <object class="AdwSwitchRow" id="live_row">
                     <property name="title">Enable live artwork</property>
-                    <property name="subtitle">Steam must be restarted after changing this.</property>
                   </object>
                 </child>
               </object>
