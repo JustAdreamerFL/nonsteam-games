@@ -26,6 +26,21 @@ Gtk.Button card {
         styles ["card-scrim"]
       }
 
+      [overlay]
+      Gtk.Box hint {
+        halign: center;
+        valign: center;
+        spacing: 8;
+        styles ["card-hint"]
+
+        Gtk.Image hint_icon {
+          icon-name: "document-edit-symbolic";
+        }
+
+        Gtk.Label hint_label {
+          label: "Edit";
+        }
+      }
     }
 
     [overlay]

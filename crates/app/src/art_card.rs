@@ -7,6 +7,7 @@ use gtk::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::i18n::tr;
 use crate::tilt_picture::TiltPicture;
 use crate::ui_builder;
 use crate::ui_common;
@@ -30,7 +31,7 @@ impl ArtCard {
     /// Build the shared card shell from `card.blp`. The caller sizes it with
     /// `set_portrait_size` (library card shape) or `set_banner_shape` (wide
     /// banner in the Edit sheet).
-    pub fn new(caption: Option<&str>) -> Self {
+    pub fn new(caption: Option<&str>, edit_label: &str) -> Self {
         let builder = ui_builder("card");
         let button: gtk::Button = builder.object("card").expect("art card");
         let art_slot: gtk::Box = builder.object("art_slot").expect("card art slot");
@@ -38,6 +39,8 @@ impl ArtCard {
         let caption_box: gtk::Box = builder.object("caption").expect("card caption");
         let caption_label: gtk::Label =
             builder.object("caption_label").expect("card caption label");
+        let hint_label: gtk::Label = builder.object("hint_label").expect("card hint");
+        hint_label.set_label(edit_label);
         hover_layer.set_opacity(0.0);
         caption_box.set_opacity(0.0);
         let card = Self {
@@ -55,26 +58,22 @@ impl ArtCard {
     }
 
     /// The 2:3 library card.
-    pub fn portraited(caption: &str) -> Self {
-        let card = Self::new(Some(caption));
+    pub fn portraited(caption: &str, edit_label: &str) -> Self {
+        let card = Self::new(Some(caption), edit_label);
         card.set_portrait_size(220, 330);
         card
     }
 
     /// The wide banner in the Edit sheet: fills the row width, keeps a fixed
     /// height, and carries no caption text (so no caption gradient either).
-    pub fn banner(height: i32) -> Self {
-        let card = Self::new(None);
+    pub fn banner(height: i32, edit_label: &str) -> Self {
+        let card = Self::new(None, edit_label);
         card.set_banner_shape(height);
         card
     }
 
     pub fn button(&self) -> gtk::Button {
         self.button.clone()
-    }
-
-    pub fn set_tooltip(&self, text: &str) {
-        self.button.set_tooltip_text(Some(text));
     }
 
     pub fn set_portrait_size(&self, width: i32, height: i32) {
@@ -225,4 +224,9 @@ pub(crate) fn initials(name: &str) -> String {
     } else {
         text
     }
+}
+
+/// The shared "Edit" label for every card that opens the artwork editor.
+pub(crate) fn edit_label() -> String {
+    tr("Edit")
 }

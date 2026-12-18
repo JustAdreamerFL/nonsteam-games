@@ -37,6 +37,26 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 </style>
               </object>
             </child>
+            <child type="overlay">
+              <object class="GtkBox" id="hint">
+                <property name="halign">3</property>
+                <property name="valign">3</property>
+                <property name="spacing">8</property>
+                <style>
+                  <class name="card-hint"/>
+                </style>
+                <child>
+                  <object class="GtkImage" id="hint_icon">
+                    <property name="icon-name">document-edit-symbolic</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="hint_label">
+                    <property name="label">Edit</property>
+                  </object>
+                </child>
+              </object>
+            </child>
           </object>
         </child>
         <child type="overlay">

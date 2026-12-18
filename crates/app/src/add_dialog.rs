@@ -115,7 +115,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let match_status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     match_status_row.append(&match_spinner);
     match_status_row.append(&match_status);
-    let match_card = crate::art_card::ArtCard::new(Some(""));
+    let match_card = crate::art_card::ArtCard::new(Some(""), &crate::art_card::edit_label());
     match_card.set_portrait_size(120, 180);
     match_card.button().set_visible(false);
     let match_card_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);

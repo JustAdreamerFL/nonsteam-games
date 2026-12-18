@@ -1300,8 +1300,7 @@ pub(crate) fn install_css() {
 }
 
 pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Widget {
-    let card = art_card::ArtCard::portraited(&game.name);
-    card.set_tooltip(&game.name);
+    let card = art_card::ArtCard::portraited(&game.name, &art_card::edit_label());
     let source = game
         .portrait
         .as_ref()
