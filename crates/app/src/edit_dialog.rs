@@ -436,6 +436,10 @@ fn open_variant_editor(
     // never rebuilt; their buttons stay the same widgets for the dialog's
     // lifetime, so focus and the sheet's Escape shortcut are never disturbed.
     let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
+    // A slot clicked while the network catalog is still loading (possible
+    // now that disk artwork shows at once) remembers the slot and opens its
+    // picker as soon as the catalog lands, instead of swallowing the click.
+    let pending_slot: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     {
         let mut built = Vec::new();
         for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
@@ -453,8 +457,10 @@ fn open_variant_editor(
                 let handles = card_handles.clone();
                 let on_artwork_picked = on_artwork_picked.clone();
                 let game_for_preview = game.clone();
+                let pending_slot = pending_slot.clone();
                 move || {
                     let Some(catalog_value) = catalog.borrow().clone() else {
+                        pending_slot.borrow_mut().replace(key.clone());
                         return;
                     };
                     let current = choices.borrow().get(&key).cloned();
@@ -548,6 +554,7 @@ fn open_variant_editor(
         let status = status_for_load.clone();
         let handles = card_handles.clone();
         let game_for_done = game.clone();
+        let pending_slot = pending_slot.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
@@ -580,6 +587,15 @@ fn open_variant_editor(
                     status.set_label("");
                 }
                 apply.set_sensitive(false);
+                if !failed
+                    && let Some(pending_key) = pending_slot.borrow_mut().take()
+                    && let Some(index) = artwork_ui::slot_specs()
+                        .iter()
+                        .position(|spec| spec.key == pending_key)
+                    && let Some(card) = handles.borrow().get(index).cloned()
+                {
+                    card.button().emit_clicked();
+                }
                 #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
                     let parent = parent.clone();
