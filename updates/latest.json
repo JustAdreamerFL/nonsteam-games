@@ -2,35 +2,35 @@
   "schema": 1,
   "app": "nonsteam-games",
   "channel": "stable",
-  "version": "0.3.57",
-  "released_at": "2026-12-18T00:07:12+00:00",
-  "expires": "2027-04-17T00:07:12+00:00",
+  "version": "0.3.58",
+  "released_at": "2026-12-18T01:38:47+00:00",
+  "expires": "2027-04-17T01:38:47+00:00",
   "artifacts": [
     {
       "os": "linux",
       "arch": "aarch64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.57/NonSteamGames-0.3.57-linux-aarch64-portable.zip",
-      "size": 3057566,
-      "sha256": "94f7bf4ec0b2ed2dbf9dab90771df61fb5b5c2787e5294001fea938693741319",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.58/NonSteamGames-0.3.58-linux-aarch64-portable.zip",
+      "size": 3058061,
+      "sha256": "865bf42479ce5ab5710c2f61d1f0fce001bb6586400d98b72a30c81f889b0853",
       "format": "zip"
     },
     {
       "os": "linux",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.57/NonSteamGames-0.3.57-linux-x86_64-portable.zip",
-      "size": 3288923,
-      "sha256": "a981bf6ae6abef47572da4323de368e625eb44791dac65d84f5169f9c8e12643",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.58/NonSteamGames-0.3.58-linux-x86_64-portable.zip",
+      "size": 3289744,
+      "sha256": "7a95bd4f2c24d9e65b1470a57ad2d346860c741cac66c5eb054e85885e372045",
       "format": "zip"
     },
     {
       "os": "windows",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.57/NonSteamGames-0.3.57-win64-portable.zip",
-      "size": 32631371,
-      "sha256": "bc27768f631b16b2f690aced20cf247adf4ff83e0d6faf989fcb517d24c3cb74",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.58/NonSteamGames-0.3.58-win64-portable.zip",
+      "size": 32631782,
+      "sha256": "4fc0476867ec13278b41a323b2095566ae03a9fbad4be901eaaf08b8efcbf754",
       "format": "zip"
     }
   ]
