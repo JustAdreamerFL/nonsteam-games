@@ -908,31 +908,13 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
     items
 }
 
-/// Empty skeleton tiles shown while the catalog is still loading: the same
-/// card footprint as real tiles with a spinner in each art well.
+/// Empty placeholder tiles shown while the catalog is still loading: the
+/// normal picker card shell with its art well swapped for a spinner.
 fn populate_placeholder_tiles(wrap: &adw::WrapBox, key: &str) {
-    let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
+    let (tile_width, _tile_height, _well_width, _well_height) = picker_tile_size(key);
     let columns = ((660 + 12) / (tile_width + 12)).clamp(1, 4) as usize;
     for _ in 0..columns * 2 {
-        let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        card.add_css_class("card");
-        card.set_size_request(tile_width, tile_height);
-        card.set_halign(gtk::Align::Start);
-        let well = SlotWell::new();
-        well.set_size_request(well_width, well_height);
-        well.set_halign(gtk::Align::Center);
-        well.set_valign(gtk::Align::Center);
-        well.set_hexpand(true);
-        well.set_vexpand(true);
-        well.set_overflow(gtk::Overflow::Hidden);
-        well.add_css_class("rounded-art");
-        let spinner = adw::Spinner::new();
-        spinner.set_size_request(24, 24);
-        spinner.set_halign(gtk::Align::Center);
-        spinner.set_valign(gtk::Align::Center);
-        well.add_overlay(&spinner);
-        card.append(&well);
-        wrap.append(&card);
+        wrap.append(&picker_placeholder_tile(key));
     }
     wrap.set_focusable(false);
 }
@@ -955,7 +937,16 @@ fn open_preview_dialog(
     )
 }
 
-fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {
+struct PickerTileShell {
+    button: gtk::ToggleButton,
+    content: gtk::Box,
+    picture: gtk::Picture,
+    spinner: adw::Spinner,
+}
+
+/// The card and art well every picker tile shares, so the catalog-loading
+/// placeholders and the real tiles have exactly the same layout.
+fn picker_tile_shell(key: &str) -> PickerTileShell {
     // Built in code with the fixed-measure SlotWell, like slot cards: a
     // plain box well measures at the picture's texture size, which made
     // tile and row sizes (and with them the picker sheet height) depend on
@@ -966,28 +957,6 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     // The WrapBox lays every child out at its natural size, so the tile pins
     // its exact width and height with a size request.
     button.set_size_request(tile_width, tile_height);
-    // A toggle in its checked state is how Adwaita marks the current choice,
-    // so the tile needs no style class of its own. The checked mark belongs
-    // only to that confirmed choice: a click or Enter on a tile opens the
-    // preview, which is a browse, and Escape confirms nothing. GtkToggleButton
-    // flips its own state on activation, so any flip that is not the initial
-    // confirmed value is reverted; otherwise a cancelled browse would leave a
-    // checked tile behind and every further click would stack another one.
-    button.set_active(selected);
-    {
-        let reverting = Rc::new(Cell::new(false));
-        let reverting_for_toggled = reverting.clone();
-        button.connect_toggled(move |button| {
-            if reverting_for_toggled.get() {
-                return;
-            }
-            if button.is_active() != selected {
-                reverting_for_toggled.set(true);
-                button.set_active(selected);
-                reverting_for_toggled.set(false);
-            }
-        });
-    }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     content.set_margin_top(8);
@@ -1019,6 +988,65 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     spinner.set_visible(true);
     well.add_overlay(&spinner);
     content.append(&well);
+    button.set_child(Some(&content));
+    PickerTileShell {
+        button,
+        content,
+        picture,
+        spinner,
+    }
+}
+
+fn picker_placeholder_tile(key: &str) -> gtk::Widget {
+    let shell = picker_tile_shell(key);
+    shell.button.set_can_target(false);
+    // Invisible labels keep the footer height of a normal tile without
+    // showing any text while the catalog is on the way.
+    let title = gtk::Label::new(Some("Placeholder"));
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_single_line_mode(true);
+    title.set_max_width_chars(1);
+    title.add_css_class("caption");
+    title.set_opacity(0.0);
+    shell.content.append(&title);
+    let dims = gtk::Label::new(Some("0×0"));
+    dims.set_xalign(0.0);
+    dims.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    dims.set_single_line_mode(true);
+    dims.set_max_width_chars(1);
+    dims.add_css_class("caption");
+    dims.add_css_class("dim-label");
+    dims.set_opacity(0.0);
+    shell.content.append(&dims);
+    shell.button.upcast()
+}
+
+fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {
+    let shell = picker_tile_shell(key);
+    let button = shell.button;
+    // A toggle in its checked state is how Adwaita marks the current choice,
+    // so the tile needs no style class of its own. The checked mark belongs
+    // only to that confirmed choice: a click or Enter on a tile opens the
+    // preview, which is a browse, and Escape confirms nothing. GtkToggleButton
+    // flips its own state on activation, so any flip that is not the initial
+    // confirmed value is reverted; otherwise a cancelled browse would leave a
+    // checked tile behind and every further click would stack another one.
+    button.set_active(selected);
+    {
+        let reverting = Rc::new(Cell::new(false));
+        let reverting_for_toggled = reverting.clone();
+        button.connect_toggled(move |button| {
+            if reverting_for_toggled.get() {
+                return;
+            }
+            if button.is_active() != selected {
+                reverting_for_toggled.set(true);
+                button.set_active(selected);
+                reverting_for_toggled.set(false);
+            }
+        });
+    }
 
     let title = gtk::Label::new(None);
     title.set_xalign(0.0);
@@ -1030,7 +1058,7 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     title.set_max_width_chars(1);
     title.add_css_class("caption");
     title.set_label(&item.title);
-    content.append(&title);
+    shell.content.append(&title);
 
     let dims = gtk::Label::new(None);
     dims.set_xalign(0.0);
@@ -1041,9 +1069,14 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     dims.add_css_class("dim-label");
     dims.set_visible(!item.dimensions.is_empty());
     dims.set_label(&item.dimensions);
-    content.append(&dims);
+    shell.content.append(&dims);
 
-    button.set_child(Some(&content));
-    load_picture(&picture, Some(&spinner), None, &item.thumb, None);
+    load_picture(
+        &shell.picture,
+        Some(&shell.spinner),
+        None,
+        &item.thumb,
+        None,
+    );
     button
 }
