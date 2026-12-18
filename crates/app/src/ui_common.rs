@@ -82,20 +82,27 @@ thread_local! {
 }
 
 /// Animate the scroller to `target` with the same ease-out curve and timing
-/// as Adwaita's other movement, so the reveal does not snap.
-fn animate_scroller_to(scroller: &gtk::ScrolledWindow, target: f64) {
+/// as Adwaita's other movement, so the reveal does not snap. `done` runs once
+/// the movement finishes (or immediately when already there).
+fn animate_scroller_to(scroller: &gtk::ScrolledWindow, target: f64, done: Option<Rc<dyn Fn()>>) {
     let adjustment = scroller.vadjustment();
     let from = adjustment.value();
     if (target - from).abs() < 0.5 {
         adjustment.set_value(target);
+        if let Some(done) = done {
+            done();
+        }
         return;
     }
     let adjustment_for_target = adjustment.clone();
     let target_obj = adw::CallbackAnimationTarget::new(move |value| {
         adjustment_for_target.set_value(value);
     });
-    let animation = adw::TimedAnimation::new(scroller, from, target, 220, target_obj);
+    let animation = adw::TimedAnimation::new(scroller, from, target, 160, target_obj);
     animation.set_easing(adw::Easing::EaseOutCubic);
+    if let Some(done) = done {
+        animation.connect_done(move |_| done());
+    }
     SCROLL_ANIMATIONS.with(|slot| {
         let mut animations = slot.borrow_mut();
         animations.retain(|animation| animation.state() == adw::AnimationState::Playing);
@@ -145,16 +152,21 @@ fn reveal_widget_in_scroller_inner(widget: &impl IsA<gtk::Widget>, focus: bool) 
             let visible_top = adjustment.value();
             let visible_bottom = visible_top + adjustment.page_size();
             let margin = 12.0;
+            let focus_widget = widget.clone();
+            let done: Option<Rc<dyn Fn()>> = focus.then(|| {
+                Rc::new(move || {
+                    focus_widget.grab_focus();
+                }) as Rc<dyn Fn()>
+            });
             if bottom + margin > visible_bottom {
                 let target = (bottom + margin - adjustment.page_size())
                     .min(adjustment.upper() - adjustment.page_size())
                     .max(0.0);
-                animate_scroller_to(&scroller, target);
+                animate_scroller_to(&scroller, target, done);
             } else if top - margin < visible_top {
-                animate_scroller_to(&scroller, (top - margin).max(0.0));
-            }
-            if focus {
-                widget.grab_focus();
+                animate_scroller_to(&scroller, (top - margin).max(0.0), done);
+            } else if let Some(done) = done {
+                done();
             }
             return glib::ControlFlow::Break;
         }

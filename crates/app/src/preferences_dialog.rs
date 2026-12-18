@@ -113,7 +113,7 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
                 // expansion and sheet animation have settled.
                 let live_row = live_row.clone();
                 gtk::glib::timeout_add_local_once(
-                    std::time::Duration::from_millis(260),
+                    std::time::Duration::from_millis(110),
                     move || ui_common::reveal_widget_in_scroller_and_focus(&live_row),
                 );
             }
