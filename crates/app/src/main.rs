@@ -1316,6 +1316,17 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
     card.connect_clicked(move || {
         edit_dialog::open_edit_dialog(&refs_for_click, &game_for_click);
     });
+    // GTK's own scroll-to-focus aligns the focused card flush with the
+    // viewport edge and leaves it a few pixels clipped. Once the card gains
+    // focus (click or keyboard, including the return from the edit dialog),
+    // scroll it fully into view with a small margin instead.
+    let focus_card = card.button();
+    let focus_card_for_widget = focus_card.clone();
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_enter(move |_| {
+        crate::ui_common::reveal_widget_in_scroller_and_focus(&focus_card_for_widget);
+    });
+    focus_card.add_controller(focus);
     card.button().upcast()
 }
 

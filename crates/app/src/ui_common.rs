@@ -75,6 +75,58 @@ impl BusyButton {
     }
 }
 
+/// Scroll the nearest ancestor `Gtk.ScrolledWindow` so `widget` is fully
+/// visible, then focus it. Retries briefly because the expansion and the
+/// dialog height animation change the viewport over a few frames.
+pub fn reveal_widget_in_scroller_and_focus(widget: &impl IsA<gtk::Widget>) {
+    let widget = widget.clone().upcast::<gtk::Widget>();
+    let attempts = Rc::new(Cell::new(0u32));
+    glib::timeout_add_local(Duration::from_millis(50), move || {
+        if widget.root().is_none() {
+            return glib::ControlFlow::Break;
+        }
+        let mut scroller = None;
+        let mut parent = widget.parent();
+        while let Some(current) = parent {
+            if let Ok(found) = current.clone().downcast::<gtk::ScrolledWindow>() {
+                scroller = Some(found);
+                break;
+            }
+            parent = current.parent();
+        }
+        let Some(scroller) = scroller else {
+            return glib::ControlFlow::Break;
+        };
+        if scroller.is_mapped()
+            && scroller.height() > 0
+            && let Some(bounds) = widget.compute_bounds(&scroller)
+        {
+            let adjustment = scroller.vadjustment();
+            let top = adjustment.value() + f64::from(bounds.y());
+            let bottom = top + f64::from(bounds.height());
+            let visible_top = adjustment.value();
+            let visible_bottom = visible_top + adjustment.page_size();
+            let margin = 12.0;
+            if bottom + margin > visible_bottom {
+                let target = (bottom + margin - adjustment.page_size())
+                    .min(adjustment.upper() - adjustment.page_size())
+                    .max(0.0);
+                adjustment.set_value(target);
+            } else if top - margin < visible_top {
+                adjustment.set_value((top - margin).max(0.0));
+            }
+            widget.grab_focus();
+            return glib::ControlFlow::Break;
+        }
+        attempts.set(attempts.get() + 1);
+        if attempts.get() >= 40 {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+}
+
 /// Retarget the apply button libadwaita puts inside an `Adw.EntryRow`.
 ///
 /// The template hardcodes `adw-entry-apply-symbolic` (the generic tick) and

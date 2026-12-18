@@ -92,6 +92,25 @@ impl WidgetImpl for LibraryGridImp {
         // scroller owns the scrolling, so the offset is just the margin.
         let mut y = PAGE_MARGIN + ((height - natural_height) / 2).max(0);
         for row in &rows {
+            if let Ok(row_box) = row.clone().downcast::<gtk::Box>() {
+                let mut count = 0;
+                let mut child = row.first_child();
+                while let Some(card) = child {
+                    count += 1;
+                    child = card.next_sibling();
+                }
+                if count > 1 {
+                    // CSS `space-around` style distribution: extra width is
+                    // split equally around the cards (half gaps at the edges,
+                    // full gaps between) instead of only growing the side
+                    // margins. The row still measures itself, so the centred
+                    // allocation below places the edge halves.
+                    let spacing = ((width - count * CARD_WIDTH) / count).max(GAP);
+                    if row_box.spacing() != spacing {
+                        row_box.set_spacing(spacing);
+                    }
+                }
+            }
             let row_width = row.measure(gtk::Orientation::Horizontal, -1).1;
             let row_height = row.measure(gtk::Orientation::Vertical, -1).1;
             let x = ((width - row_width) / 2).max(0);

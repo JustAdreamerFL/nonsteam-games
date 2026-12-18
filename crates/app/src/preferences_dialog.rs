@@ -104,7 +104,20 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     // follow that instead of keeping one height for both states.
     live_expander.connect_expanded_notify({
         let dialog = dialog.clone();
-        move |_| ui_common::fit_dialog_to_content_later(dialog.upcast_ref())
+        let live_row = live_row.clone();
+        move |expander| {
+            ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
+            if expander.is_expanded() {
+                // The warnings push the Enable switch below the fold on
+                // shorter windows: bring it into view and focus it once the
+                // expansion and sheet animation have settled.
+                let live_row = live_row.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(260),
+                    move || ui_common::reveal_widget_in_scroller_and_focus(&live_row),
+                );
+            }
+        }
     });
     warning_local.set_title(&tr("Local process access"));
     warning_local.set_subtitle(&tr(
