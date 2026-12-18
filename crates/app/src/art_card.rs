@@ -4,7 +4,7 @@
 //! and the bold caption fade in to advertise that the artwork can be changed.
 
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::i18n::tr;
@@ -167,22 +167,60 @@ impl ArtCard {
     }
 
     fn install_hover(&self) {
+        // The hover veil, Edit pill and bold caption show while the pointer
+        // is over the card or the card has keyboard focus, and fade out as
+        // soon as neither is true.
+        let pointer_in = Rc::new(Cell::new(false));
+        let focus_in = Rc::new(Cell::new(false));
+        let update: Rc<dyn Fn()> = {
+            let pointer_in = pointer_in.clone();
+            let focus_in = focus_in.clone();
+            let layer = self.hover_layer.clone();
+            let caption = self.caption.clone();
+            Rc::new(move || {
+                let active = pointer_in.get() || focus_in.get();
+                let opacity = if active { 1.0 } else { 0.0 };
+                crate::animate_card_opacity(layer.upcast_ref(), opacity);
+                crate::animate_card_opacity(caption.upcast_ref(), opacity);
+            })
+        };
         let motion = gtk::EventControllerMotion::new();
-        let layer_for_enter = self.hover_layer.clone();
-        let caption_for_enter = self.caption.clone();
-        motion.connect_enter(move |_, _, _| {
-            crate::animate_card_opacity(layer_for_enter.upcast_ref(), 1.0);
-            // No caption at rest; on hover the bold text fades in on the
-            // same ease-out curve the hover veil uses.
-            crate::animate_card_opacity(caption_for_enter.upcast_ref(), 1.0);
-        });
-        let layer_for_leave = self.hover_layer.clone();
-        let caption_for_leave = self.caption.clone();
-        motion.connect_leave(move |_| {
-            crate::animate_card_opacity(layer_for_leave.upcast_ref(), 0.0);
-            crate::animate_card_opacity(caption_for_leave.upcast_ref(), 0.0);
-        });
+        {
+            let pointer_in = pointer_in.clone();
+            let update = update.clone();
+            motion.connect_enter(move |_, _, _| {
+                pointer_in.set(true);
+                update();
+            });
+        }
+        {
+            let pointer_in = pointer_in.clone();
+            let update = update.clone();
+            motion.connect_leave(move |_| {
+                pointer_in.set(false);
+                update();
+            });
+        }
         self.button.add_controller(motion);
+
+        let focus = gtk::EventControllerFocus::new();
+        {
+            let focus_in = focus_in.clone();
+            let update = update.clone();
+            focus.connect_enter(move |_| {
+                focus_in.set(true);
+                update();
+            });
+        }
+        {
+            let focus_in = focus_in.clone();
+            let update = update.clone();
+            focus.connect_leave(move |_| {
+                focus_in.set(false);
+                update();
+            });
+        }
+        self.button.add_controller(focus);
     }
 
     fn current_tilt(&self) -> Option<TiltPicture> {
