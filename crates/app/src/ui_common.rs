@@ -145,6 +145,7 @@ fn reveal_widget_in_scroller_inner(widget: &impl IsA<gtk::Widget>, focus: bool) 
         if scroller.is_mapped()
             && scroller.height() > 0
             && let Some(bounds) = widget.compute_bounds(&scroller)
+            && bounds.height() > 1.0
         {
             let adjustment = scroller.vadjustment();
             let top = adjustment.value() + f64::from(bounds.y());
@@ -1744,6 +1745,17 @@ fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
     let target = dialog.downgrade();
     let handler = surface.connect_layout(move |_, width, height| {
         if let Some(dialog) = target.upgrade() {
+            #[cfg(windows)]
+            {
+                // The Windows modal resize loop can starve GLib idle
+                // callbacks, so apply the height in this same layout report
+                // instead of waiting for idle; the RESIZE_LAST_SIZE guard
+                // keeps this from looping on our own pins.
+                if !dialog_presenting(&dialog) {
+                    update_stage_content_width(&dialog);
+                    settle_dialog_height_instant(&dialog);
+                }
+            }
             schedule_dialog_resize_refit(&dialog);
             // Queue the layout listeners for the next frame tick instead of
             // running them inside this layout report: re-chunking rows or
@@ -1761,6 +1773,31 @@ fn connect_dialog_resize_handlers(dialog: &adw::Dialog, window: &gtk::Window) {
             surface.disconnect(handler);
         }
     });
+    #[cfg(windows)]
+    if let Some(content) = dialog.child() {
+        // Follow the window size on every frame as well: the Windows resize
+        // loop drains frames continuously even when the 120 ms poll and idle
+        // refit run late, so the sheet keeps pace with the window edge.
+        let target = dialog.downgrade();
+        let last_size = Rc::new(Cell::new((window.width(), window.height())));
+        content.add_tick_callback(move |_, _| {
+            if let Some(dialog) = target.upgrade()
+                && let Some(window) = dialog_window(&dialog)
+            {
+                let size = (window.width(), window.height());
+                if size.0 > 0 && size != last_size.get() {
+                    last_size.set(size);
+                    if !dialog_presenting(&dialog) {
+                        update_stage_content_width(&dialog);
+                        settle_dialog_height_instant(&dialog);
+                    }
+                    schedule_dialog_resize_refit(&dialog);
+                    queue_dialog_host_resize(&dialog, size.0, size.1);
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    }
 }
 
 /// Height the dialog is heading for: the end value of a running animation,

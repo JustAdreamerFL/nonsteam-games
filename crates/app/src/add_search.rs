@@ -166,12 +166,6 @@ fn result_row(
 ) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(&item.name)
-        .subtitle(format!(
-            "{} {} · {}",
-            tr("Steam app ID"),
-            item.id,
-            item.kind
-        ))
         .activatable(true)
         .build();
     row.set_title_lines(2);

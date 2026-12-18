@@ -35,21 +35,21 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &library_group,
         &tr("Refresh library"),
         &tr(
-            "Re-reads the shortcuts file (shortcuts.vdf) and the artwork files on disk, then rebuilds the grid and scrolls back to the top. You need it only after a change made outside this app, for example a shortcut added or edited in Steam itself, by another tool, or by hand. Adding, editing, renaming, removing and artwork changes made here already refresh the grid on their own, so pressing it then changes nothing except the scroll position.",
+            "Reloads the game list and its artwork. Use it after changing shortcuts in Steam itself or with another tool. Changes made here show up automatically.",
         ),
     );
     help_row(
         &library_group,
         &tr("Adding a game"),
         &tr(
-            "Pick the executable, confirm the name, choose the Steam match and then the artwork. The app writes the shortcut for the active Steam user and downloads the artwork next to it. Restart Steam to see the new game in your library and in Big Picture too. Without a Steam match no official artwork is downloaded and a generated placeholder is used instead.",
+            "Choose the game's executable, check the name and artwork, then press Create Shortcut. Restart Steam afterwards to see the game in your library.",
         ),
     );
     help_row(
         &library_group,
-        &tr("Editing a card"),
+        &tr("Editing a game"),
         &tr(
-            "Click a card to open its edit sheet. Name changes are saved with the Save changes button in the header. Artwork picked in the variant editor is written straight away and has no Save button. Reset to official Steam artwork asks first because it replaces every slot, including artwork picked by hand. Remove from Steam deletes the shortcut and its artwork files.",
+            "Click a game card to edit it. You can rename it, change its artwork, reset it to Steam's official artwork or remove it. Renaming and removing are saved with Save changes; artwork is saved as soon as you pick it.",
         ),
     );
 
@@ -57,28 +57,28 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &artwork_group,
         &tr("Steam match"),
         &tr(
-            "The match links your shortcut to a Steam store page, and the official artwork comes from that page: the portrait cover, the wide capsule, the hero banner, the logo and an icon cropped from the portrait. A wrong match means wrong artwork, so pick the right match with Change or Search Steam when the automatic suggestion misses. With no match the app falls back to generated artwork.",
+            "Links the game to a matching Steam store page so official artwork can be downloaded. If the suggestion is wrong, use Search Steam to pick the right game. Without a match, generated artwork is used.",
         ),
     );
     help_row(
         &artwork_group,
         &tr("Artwork slots"),
         &tr(
-            "Portrait is the tall cover shown for the game, Wide is the horizontal capsule, Hero is the wide banner behind the game page, Logo is transparent artwork Steam can draw over the cover or the hero, and Icon is the small shortcut icon. Every slot can be replaced with a SteamGridDB variant, the official Steam image stays the default.",
+            "Each slot is one picture Steam shows: Portrait, Wide, Hero, Logo and Icon. Click a slot to choose another image. Steam's official image stays the default.",
         ),
     );
     help_row(
         &artwork_group,
         &tr("SteamGridDB"),
         &tr(
-            "An optional artwork library that needs a free API key from steamgriddb.com/profile/preferences/api. It supplies alternative variants for every slot and a fallback when Steam has no image for a slot or only a small one. Official artwork needs no key. You can skip the key at first launch and add it later in Preferences.",
+            "An optional library of community artwork with many extra choices. It needs a free API key from steamgriddb.com. You can skip it and add the key later in Preferences.",
         ),
     );
     help_row(
         &artwork_group,
         &tr("Generated artwork"),
         &tr(
-            "When no real image is available for a slot, the app draws a flat cover with the initials of the game name. The placeholder is marked on disk, so a later refresh, a Steam match or a reset replaces it with a real download. A cover that stays a flat colour usually means no Steam match is linked to the game.",
+            "When no real image is available, the app creates a simple cover with your game's initials. Picking a Steam match or another artwork variant replaces it.",
         ),
     );
 
@@ -86,14 +86,14 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &steam_group,
         &tr("Restarting Steam"),
         &tr(
-            "Steam reads the shortcuts file and the artwork files when it starts. A new game therefore appears only after a Steam restart, and artwork changes made here show at the next Steam start as well. The app does not restart Steam by itself, except through the Restart Steam button in Preferences and in the live artwork banner, and those warn first that running games will close. Live artwork below is the exception for artwork changes on games that already exist.",
+            "Steam reads shortcuts and artwork when it starts, so restart it to see a new game or new artwork. The app never restarts Steam without asking, and restarting closes any running game.",
         ),
     );
     help_row(
         &steam_group,
         &tr("Live artwork"),
         &tr(
-            "An optional setting in Preferences, off by default. When it is on, the app pushes artwork changes into the running Steam through its internal debug port, so no restart is needed to see them. Turning it on or off still needs a Steam restart, and adding a brand new game needs one too, because the shortcut itself is written to the file. The debug port has no password, so any program running as you can control Steam while it is open. Keep it off on a shared computer, and if live apply fails the artwork files are still written and appear after a restart.",
+            "An optional setting in Preferences, off by default. It updates artwork in a running Steam without restarting, but turning it on or off needs one restart. Only use it on your own computer.",
         ),
     );
 
@@ -101,7 +101,7 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
         &updates_group,
         &tr("Updates"),
         &tr(
-            "Only the installed copy updates itself. A check downloads only the small signed manifest, and the automatic check at startup also downloads a newer package in the background, which is applied the next time the app closes. A manual check in Preferences downloads nothing, the package downloads only after you press Install and restart, which quits the app, applies the update and starts the new version. Portable builds, Flatpak and package manager installs never update themselves, and Preferences says where the new version comes from instead.",
+            "The installed version can check for and install updates. A manual check only looks for a new version; pressing Install and restart applies it. Portable, Flatpak and package manager versions are updated with their own tools instead.",
         ),
     );
 

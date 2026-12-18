@@ -116,14 +116,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     match_status_row.append(&match_spinner);
     match_status_row.append(&match_status);
     let match_card = crate::art_card::ArtCard::new(Some(""), &crate::art_card::edit_label());
-    match_card.set_portrait_size(120, 180);
+    match_card.set_portrait_size(220, 330);
     match_card.button().set_visible(false);
     let match_card_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
     match_card_slot.set_halign(gtk::Align::Center);
     match_card_slot.append(&match_card.button());
-    let change_match = gtk::Button::with_label(&tr("Change…"));
-    change_match.set_halign(gtk::Align::Center);
-    change_match.set_visible(false);
     let match_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
     match_box.set_margin_top(8);
     match_box.set_margin_bottom(8);
@@ -131,7 +128,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     match_box.set_margin_end(12);
     match_box.append(&match_status_row);
     match_box.append(&match_card_slot);
-    match_box.append(&change_match);
     match_group.add(&match_box);
     let search_button: gtk::Button = builder.object("search_button").expect("search button");
     let continue_button: gtk::Button = builder.object("continue_button").expect("continue button");
@@ -168,7 +164,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // part of the sheet height, so swapping or clearing it when the search
     // starts and when the result lands would resize the dialog each time.
     match_group.set_description(Some(&tr(
-        "Generated artwork is used when there is no match. Use Change or Search Steam to pick a match.",
+        "Generated artwork is used when there is no match. Use Search Steam to pick a match.",
     )));
     match_group.set_visible(false);
     // Enter on the focused rows runs their action, so the keyboard never
@@ -240,7 +236,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_card = match_card.clone();
         let match_generation = match_generation.clone();
         Rc::new(move |picked| {
-            match_status.set_label(&format!("{} {}", tr("Steam app ID"), picked.id));
+            match_status.set_label("");
             match_status.set_tooltip_text(None);
             match_card.set_caption(Some(&picked.name));
             match_card.button().set_visible(true);
@@ -250,6 +246,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 &picked.name,
                 match_generation.clone(),
             );
+            let card_for_scroll = match_card.button();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(180), move || {
+                ui_common::reveal_widget_in_scroller(&card_for_scroll)
+            });
         })
     };
     let hide_match_ui: Rc<dyn Fn()> = {
@@ -266,10 +266,8 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let display_match: DisplayMatch = {
         let state = state.clone();
         let show_match_ui = show_match_ui.clone();
-        let change_match = change_match.clone();
         Rc::new(move |picked| {
             show_match_ui(&picked);
-            change_match.set_visible(false);
             let mut value = state.borrow_mut();
             value.results.clear();
             value.selected = Some(picked);
@@ -283,7 +281,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_group = match_group.clone();
         let match_status = match_status.clone();
         let match_spinner = match_spinner.clone();
-        let change_match = change_match.clone();
         let show_match_ui = show_match_ui.clone();
         let hide_match_ui = hide_match_ui.clone();
         let name_row = name_row.clone();
@@ -300,7 +297,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         Rc::new(move || {
             let term = name_row.text().trim().to_string();
             match_group.set_visible(true);
-            change_match.set_visible(false);
             match_status.set_tooltip_text(None);
             if term.is_empty() {
                 match_spinner.set_visible(false);
@@ -324,7 +320,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let match_status = match_status.clone();
             let show_match_ui = show_match_ui.clone();
             let hide_match_ui = hide_match_ui.clone();
-            let change_match = change_match.clone();
             let match_spinner = match_spinner.clone();
             #[cfg(debug_assertions)]
             let navigation = navigation.clone();
@@ -339,12 +334,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             state.borrow_mut().selected = None;
                             hide_match_ui();
                             match_status.set_label(&tr("No Steam match"));
-                            change_match.set_visible(false);
                         }
                         Ok(results) => {
                             let first = results[0].clone();
                             show_match_ui(&first);
-                            change_match.set_visible(results.len() > 1);
                             let mut value = state.borrow_mut();
                             value.selected = Some(first);
                             value.results = results;
@@ -365,7 +358,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             hide_match_ui();
                             match_status.set_label(&format!("{}: {error}", tr("Search failed")));
                             match_status.set_tooltip_text(Some(&error.to_string()));
-                            change_match.set_visible(false);
                         }
                     }
                     ui_common::fit_dialog_to_content_later(&dialog_for_done);
@@ -439,7 +431,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_status = match_status.clone();
         let hide_match_ui = hide_match_ui.clone();
         let match_spinner = match_spinner.clone();
-        let change_match = change_match.clone();
         let choose_button = choose_button.clone();
         let dialog = dialog.clone();
         Rc::new(move || {
@@ -453,7 +444,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             match_spinner.set_visible(false);
             hide_match_ui();
             match_status.set_label(&tr("Search to find a match"));
-            change_match.set_visible(false);
             match_status.set_tooltip_text(None);
             let mut value = state.borrow_mut();
             value.path = None;
@@ -554,35 +544,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     search_button.connect_clicked({
         let open_search_page = open_search_page.clone();
         move |_| open_search_page()
-    });
-
-    change_match.connect_clicked({
-        let navigation = navigation.clone();
-        let state = state.clone();
-        let show_match_ui = show_match_ui.clone();
-        let go_to_artwork = go_to_artwork.clone();
-        move |_| {
-            let value = state.borrow();
-            if value.results.len() < 2 {
-                return;
-            }
-            let on_pick: Rc<dyn Fn(artwork::SearchResult)> = {
-                let state = state.clone();
-                let show_match_ui = show_match_ui.clone();
-                let go_to_artwork = go_to_artwork.clone();
-                Rc::new(move |picked| {
-                    show_match_ui(&picked);
-                    let mut value = state.borrow_mut();
-                    value.selected = Some(picked);
-                    drop(value);
-                    go_to_artwork();
-                })
-            };
-            let (page, rows) = build_match_page(&value.results, value.selected.as_ref(), on_pick);
-            let selected_id = value.selected.as_ref().map(|item| item.id);
-            navigation.push(&page);
-            focus_match_rows(rows, selected_id);
-        }
     });
 
     name_row.connect_changed({
@@ -1112,7 +1073,6 @@ fn build_match_page(
     for item in results {
         let row = adw::ActionRow::builder()
             .title(&item.name)
-            .subtitle(format!("{} {}", tr("Steam app ID"), item.id))
             .activatable(true)
             .build();
         row.set_title_lines(2);
@@ -1151,27 +1111,6 @@ fn build_match_page(
     (page, rows)
 }
 
-/// Focus the picked row (or the first one) once the match page is on screen,
-/// so Enter picks a match and arrows move through the list.
-fn focus_match_rows(rows: Rc<RefCell<Vec<adw::ActionRow>>>, selected_id: Option<u64>) {
-    glib::timeout_add_local_once(std::time::Duration::from_millis(220), move || {
-        let rows = rows.borrow();
-        let target = selected_id
-            .and_then(|id| {
-                rows.iter()
-                    .find(|row| {
-                        row.subtitle()
-                            .is_some_and(|text| text.ends_with(&format!(" {id}")))
-                    })
-                    .cloned()
-            })
-            .or_else(|| rows.first().cloned());
-        if let Some(target) = target {
-            crate::flow_keys::focus_when_ready(target.upcast(), "match row");
-        }
-    });
-}
-
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn install_drop_targets(
     widget: &impl IsA<gtk::Widget>,
@@ -1180,8 +1119,21 @@ pub(crate) fn install_drop_targets(
     hide_on_leave: bool,
 ) {
     let actions = gdk::DragAction::COPY | gdk::DragAction::MOVE;
-    for content_type in [gdk::FileList::static_type(), glib::Type::STRING] {
-        let target = gtk::DropTarget::new(content_type, actions);
+    let uri_formats = gdk::ContentFormatsBuilder::new()
+        .add_mime_type("text/uri-list")
+        .add_type(glib::Type::STRING)
+        .build();
+    let targets = [
+        gtk::DropTarget::new(gdk::FileList::static_type(), actions),
+        gtk::DropTarget::new(glib::Type::STRING, actions),
+        // File managers on Linux often offer only text/uri-list; accept it
+        // explicitly instead of relying on the FileList GType conversion.
+        gtk::DropTarget::builder()
+            .actions(actions)
+            .formats(&uri_formats)
+            .build(),
+    ];
+    for target in targets {
         target.connect_accept(|_, _| true);
         target.connect_enter({
             let overlay = overlay.clone();
