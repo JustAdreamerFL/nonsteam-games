@@ -493,25 +493,10 @@ pub fn delete_game_full(
     let backup = backup(&shortcuts_path)?;
     write_shortcuts(&shortcuts_path, &entries)?;
     let grid = paths::grid_dir(&config);
-    let removed_assets = remove_grid_assets(&grid, appid)?;
-    Ok(DeleteResult {
-        ok: true,
-        appid,
-        name: name.clone(),
-        backup,
-        removed_assets: removed_assets.clone(),
-        message: format!("Removed {name} from Steam."),
-    })
-}
-
-/// Delete the grid artwork files belonging to a shortcut appid, without
-/// touching shortcuts.vdf. Used by live removal, where Steam itself persists
-/// the shortcut list.
-pub fn remove_grid_assets(grid: &Path, appid: u32) -> Result<Vec<String>> {
     let mut removed_assets = Vec::new();
     if grid.is_dir() {
         let prefixes = artwork::asset_delete_prefixes(appid);
-        for entry in fs::read_dir(grid)? {
+        for entry in fs::read_dir(&grid)? {
             let path = entry?.path();
             let Some(file_name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;
@@ -533,7 +518,14 @@ pub fn remove_grid_assets(grid: &Path, appid: u32) -> Result<Vec<String>> {
             }
         }
     }
-    Ok(removed_assets)
+    Ok(DeleteResult {
+        ok: true,
+        appid,
+        name: name.clone(),
+        backup,
+        removed_assets: removed_assets.clone(),
+        message: format!("Removed {name} from Steam."),
+    })
 }
 
 pub fn list_games(root: &Path, prefer_user: Option<&str>) -> Result<Vec<LibraryGame>> {

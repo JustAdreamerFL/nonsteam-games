@@ -5,6 +5,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
+#[cfg(debug_assertions)]
 use nonsteam_core::paths;
 use nonsteam_core::{live_artwork, sgdb, steam};
 
@@ -1368,7 +1369,7 @@ pub(crate) fn refresh_artwork(
     ui_common::run_async(
         move || {
             let messages = nonsteam_core::artwork::ensure_artwork(&game, true);
-            let live = if live_artwork::enabled() && paths::steam_running() {
+            let live = if live_artwork::enabled() {
                 match live_artwork::apply_game(&game) {
                     Ok(applied) if applied > 0 => Some(true),
                     Ok(_) => None,
