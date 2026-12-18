@@ -436,10 +436,9 @@ fn open_variant_editor(
     // never rebuilt; their buttons stay the same widgets for the dialog's
     // lifetime, so focus and the sheet's Escape shortcut are never disturbed.
     let card_handles: Rc<RefCell<Vec<artwork_ui::SlotCard>>> = Rc::new(RefCell::new(Vec::new()));
-    // A slot clicked while the network catalog is still loading (possible
-    // now that disk artwork shows at once) remembers the slot and opens its
-    // picker as soon as the catalog lands, instead of swallowing the click.
-    let pending_slot: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    // A picker opened while the network catalog is still loading starts in
+    // its loading state; the catalog callback fills it when the answer lands.
+    let pending_picker: Rc<RefCell<Option<artwork_ui::PickerHandle>>> = Rc::new(RefCell::new(None));
     {
         let mut built = Vec::new();
         for (index, spec) in artwork_ui::slot_specs().iter().enumerate() {
@@ -457,13 +456,10 @@ fn open_variant_editor(
                 let handles = card_handles.clone();
                 let on_artwork_picked = on_artwork_picked.clone();
                 let game_for_preview = game.clone();
-                let pending_slot = pending_slot.clone();
+                let pending_picker = pending_picker.clone();
                 move || {
-                    let Some(catalog_value) = catalog.borrow().clone() else {
-                        pending_slot.borrow_mut().replace(key.clone());
-                        return;
-                    };
                     let current = choices.borrow().get(&key).cloned();
+                    let catalog_snapshot = catalog.borrow().clone();
                     let on_pick: Rc<dyn Fn(String)> = {
                         let choices = choices.clone();
                         let catalog = catalog.clone();
@@ -511,14 +507,17 @@ fn open_variant_editor(
                             }
                         })
                     };
-                    let _ = artwork_ui::open_picker_dialog(
+                    let picker = artwork_ui::open_picker_dialog(
                         &parent,
                         &key,
-                        &catalog_value,
+                        catalog_snapshot.as_ref(),
                         current.as_deref(),
                         on_pick,
                         on_preview_change,
                     );
+                    if catalog_snapshot.is_none() {
+                        pending_picker.borrow_mut().replace(picker);
+                    }
                 }
             });
             built.push(card);
@@ -554,7 +553,7 @@ fn open_variant_editor(
         let status = status_for_load.clone();
         let handles = card_handles.clone();
         let game_for_done = game.clone();
-        let pending_slot = pending_slot.clone();
+        let pending_picker = pending_picker.clone();
         ui_common::run_async(
             move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
             move |result| {
@@ -587,14 +586,8 @@ fn open_variant_editor(
                     status.set_label("");
                 }
                 apply.set_sensitive(false);
-                if !failed
-                    && let Some(pending_key) = pending_slot.borrow_mut().take()
-                    && let Some(index) = artwork_ui::slot_specs()
-                        .iter()
-                        .position(|spec| spec.key == pending_key)
-                    && let Some(card) = handles.borrow().get(index).cloned()
-                {
-                    card.button().emit_clicked();
+                if let Some(picker) = pending_picker.borrow_mut().take() {
+                    picker.set_catalog(&catalog_value);
                 }
                 #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
@@ -605,7 +598,7 @@ fn open_variant_editor(
                         let _ = artwork_ui::open_picker_dialog(
                             &parent,
                             "portrait",
-                            &catalog_value,
+                            Some(&catalog_value),
                             None,
                             on_pick,
                             Rc::new(|_| {}),

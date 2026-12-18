@@ -895,14 +895,15 @@ fn build_review_page(
                                 let picker = artwork_ui::open_picker_dialog(
                                     &parent,
                                     &key,
-                                    &catalog_value,
+                                    Some(&catalog_value),
                                     current.as_deref(),
                                     on_pick,
                                     on_preview_change,
                                 );
+                                let picker_dialog = picker.dialog();
                                 let focus_slot_card = focus_slot_card.clone();
                                 let key_for_close = key.clone();
-                                picker.connect_closed(move |_| {
+                                picker_dialog.connect_closed(move |_| {
                                     focus_slot_card(&key_for_close, picked.get());
                                 });
                             }
@@ -975,7 +976,7 @@ fn build_review_page(
                     let _ = artwork_ui::open_picker_dialog(
                         &parent,
                         "portrait",
-                        &catalog_value,
+                        Some(&catalog_value),
                         None,
                         on_pick,
                         Rc::new(|_| {}),

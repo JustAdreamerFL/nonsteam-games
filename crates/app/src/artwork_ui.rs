@@ -573,25 +573,54 @@ fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::gra
     adjustment.set_value(target.clamp(0.0, max));
 }
 
+#[derive(Clone)]
+pub struct PickerHandle {
+    dialog: adw::Dialog,
+    fill: Rc<dyn Fn(&ArtworkCatalog)>,
+}
+
+impl PickerHandle {
+    pub fn dialog(&self) -> adw::Dialog {
+        self.dialog.clone()
+    }
+
+    /// Fill the picker once the catalog arrives. Only the first call has an
+    /// effect; the loading state stays visible until then.
+    pub fn set_catalog(&self, catalog: &ArtworkCatalog) {
+        (self.fill)(catalog);
+    }
+}
+
 pub fn open_picker_dialog(
     parent: &adw::Dialog,
     key: &str,
-    catalog: &ArtworkCatalog,
+    catalog: Option<&ArtworkCatalog>,
     current: Option<&str>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
-) -> adw::Dialog {
+) -> PickerHandle {
     let spec = artwork::spec(key).expect("known artwork slot");
     let builder = crate::ui_builder("picker");
     let dialog: adw::Dialog = builder.object("picker_dialog").expect("picker dialog");
     let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
     let wrap: adw::WrapBox = builder.object("picker_wrap").expect("picker wrap");
     let scroller: gtk::ScrolledWindow = builder.object("picker_scroller").expect("picker scroller");
+    let loading: gtk::Box = builder.object("picker_loading").expect("picker loading");
+    let loading_label: gtk::Label = builder
+        .object("loading_label")
+        .expect("picker loading label");
     let empty: adw::StatusPage = builder.object("picker_empty").expect("picker empty");
 
     dialog.set_title(&slot_label(spec.key));
     picker_title.set_title(&slot_label(spec.key));
-    let items = picker_items(key, catalog);
+    loading_label.set_label(&tr("Loading variants…"));
+    // The dialog opens right away, in its loading state when the catalog is
+    // still on the way; fill() swaps the spinner for the tiles afterwards.
+    loading.set_visible(catalog.is_none());
+    if catalog.is_none() {
+        scroller.set_visible(false);
+        empty.set_visible(false);
+    }
     // The picker closes together with the preview once a variant is used, so
     // the flow returns straight to the artwork cards.
     let on_use_with_close: Rc<dyn Fn(String)> = {
@@ -612,45 +641,166 @@ pub fn open_picker_dialog(
     // was opened on; keeping the viewed index apart lets the scroll and
     // focus land on the variant the user actually left on.
     let viewed_index = Rc::new(Cell::new(0usize));
-    if items.is_empty() {
-        empty.set_title(&tr("No variants available"));
-        empty.set_visible(true);
-        scroller.set_visible(false);
-    } else {
-        #[cfg(debug_assertions)]
-        crate::flow_keys::trace(&format!(
-            "picker open key={key} items={} current={}",
-            items.len(),
-            current.is_some()
-        ));
-        for (index, item) in items.iter().enumerate() {
-            let button = picker_tile(item, current == Some(item.url.as_str()), key);
-            tiles
-                .borrow_mut()
-                .push(button.clone().upcast::<gtk::Button>());
-            let items_for_click = items.clone();
-            let on_pick = on_use_with_close.clone();
-            let parent = parent.clone();
-            let key = key.to_string();
-            let focus_controller = gtk::EventControllerFocus::new();
-            {
-                let focused_index = focused_index.clone();
-                focus_controller.connect_enter(move |_| focused_index.set(index));
+    let current = current.map(|value| value.to_string());
+    let populated = Rc::new(Cell::new(false));
+    let fill: Rc<dyn Fn(&ArtworkCatalog)> = {
+        let dialog_for_fill = dialog.clone();
+        let parent = parent.clone();
+        let key = key.to_string();
+        let wrap = wrap.clone();
+        let scroller = scroller.clone();
+        let loading = loading.clone();
+        let empty = empty.clone();
+        let tiles = tiles.clone();
+        let focused_index = focused_index.clone();
+        let viewed_index = viewed_index.clone();
+        let on_use_with_close = on_use_with_close.clone();
+        let on_preview_change = on_preview_change.clone();
+        let current = current.clone();
+        let populated = populated.clone();
+        Rc::new(move |catalog: &ArtworkCatalog| {
+            if populated.replace(true) {
+                return;
             }
-            button.add_controller(focus_controller);
-            button.connect_clicked({
-                let tiles = tiles.clone();
-                let scroller = scroller.clone();
-                let focused_index = focused_index.clone();
-                let viewed_index = viewed_index.clone();
+            let items = picker_items(&key, catalog);
+            loading.set_visible(false);
+            if items.is_empty() {
+                empty.set_title(&tr("No variants available"));
+                empty.set_visible(true);
+                scroller.set_visible(false);
+                return;
+            }
+            scroller.set_visible(true);
+            empty.set_visible(false);
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace(&format!(
+                "picker open key={} items={} current={}",
+                key,
+                items.len(),
+                current.is_some()
+            ));
+            for (index, item) in items.iter().enumerate() {
+                let button = picker_tile(item, current.as_deref() == Some(item.url.as_str()), &key);
+                tiles
+                    .borrow_mut()
+                    .push(button.clone().upcast::<gtk::Button>());
+                let items_for_click = items.clone();
+                let on_pick = on_use_with_close.clone();
+                let parent = parent.clone();
+                let key_for_click = key.clone();
+                let focus_controller = gtk::EventControllerFocus::new();
+                {
+                    let focused_index = focused_index.clone();
+                    focus_controller.connect_enter(move |_| focused_index.set(index));
+                }
+                button.add_controller(focus_controller);
+                button.connect_clicked({
+                    let tiles = tiles.clone();
+                    let scroller = scroller.clone();
+                    let focused_index = focused_index.clone();
+                    let viewed_index = viewed_index.clone();
+                    let on_preview_change = on_preview_change.clone();
+                    move |_| {
+                        // The preview reports every variant it lands on, so
+                        // the picker behind it follows along with focus and
+                        // scroll. Browsing only moves that focus: the
+                        // confirmed choice keeps its active mark until the
+                        // user actually presses Enter or the Use button in
+                        // the preview. Escape and Back therefore leave the
+                        // slot's artwork unchanged.
+                        let used = Rc::new(Cell::new(false));
+                        let on_use_tracked: Rc<dyn Fn(String)> = {
+                            let used = used.clone();
+                            let on_pick = on_pick.clone();
+                            Rc::new(move |url| {
+                                used.set(true);
+                                on_pick(url);
+                            })
+                        };
+                        let on_view_change: Rc<dyn Fn(usize)> = {
+                            let tiles = tiles.clone();
+                            let scroller = scroller.clone();
+                            let focused_index = focused_index.clone();
+                            let viewed_index = viewed_index.clone();
+                            let on_preview_change = on_preview_change.clone();
+                            let items = items_for_click.clone();
+                            Rc::new(move |viewed| {
+                                viewed_index.set(viewed);
+                                focused_index.set(viewed);
+                                scroll_tile_to_index(&tiles, &scroller, viewed);
+                                // Live-apply the viewed variant on the
+                                // background slot card, without confirming
+                                // it: closing the preview unused restores
+                                // the confirmed artwork.
+                                on_preview_change(
+                                    items
+                                        .get(viewed)
+                                        .map(|item| (item.thumb.clone(), item.url.clone())),
+                                );
+                            })
+                        };
+                        let preview = open_preview_dialog(
+                            &parent,
+                            &key_for_click,
+                            items_for_click.clone(),
+                            index,
+                            on_use_tracked,
+                            on_view_change,
+                        );
+                        let tiles = tiles.clone();
+                        let scroller = scroller.clone();
+                        let viewed_for_closed = viewed_index.clone();
+                        let used_for_closed = used.clone();
+                        let on_preview_change_for_closed = on_preview_change.clone();
+                        preview.connect_closed(move |_| {
+                            if !used_for_closed.get() {
+                                on_preview_change_for_closed(None);
+                            }
+                            let viewed = viewed_for_closed.get();
+                            if let Some(tile) = tiles.borrow().get(viewed).cloned() {
+                                crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
+                            }
+                            scroll_tile_when_ready(&tiles, &scroller, viewed);
+                        });
+                    }
+                });
+                // Each card carries its own Apply button in its bottom-right
+                // corner, overlaying the tile button so a click there
+                // confirms this variant directly instead of opening the
+                // preview.
+                let apply_button = gtk::Button::with_label(&tr("Apply"));
+                apply_button.add_css_class("suggested-action");
+                apply_button.set_halign(gtk::Align::End);
+                apply_button.set_valign(gtk::Align::End);
+                apply_button.set_margin_bottom(6);
+                apply_button.set_margin_end(6);
+                {
+                    let on_use_for_apply = on_use_with_close.clone();
+                    let on_preview_change = on_preview_change.clone();
+                    let thumb_url = item.thumb.clone();
+                    let url = item.url.clone();
+                    apply_button.connect_clicked(move |_| {
+                        // Show this card's already-loaded thumbnail on the
+                        // background slot at once, then confirm the choice.
+                        on_preview_change(Some((thumb_url.clone(), url.clone())));
+                        on_use_for_apply(url.clone());
+                    });
+                }
+                let card_overlay = gtk::Overlay::new();
+                card_overlay.set_child(Some(&button));
+                card_overlay.add_overlay(&apply_button);
+                wrap.append(&card_overlay);
+            }
+            wrap.set_focusable(false);
+            crate::flow_keys::install_grid_arrow_keys(&wrap, tiles.clone());
+            #[cfg(debug_assertions)]
+            if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
+                let parent = parent.clone();
+                let key = key.clone();
+                let items = items.clone();
+                let on_pick = on_use_with_close.clone();
                 let on_preview_change = on_preview_change.clone();
-                move |_| {
-                    // The preview reports every variant it lands on, so the
-                    // picker behind it follows along with focus and scroll.
-                    // Browsing only moves that focus: the confirmed choice
-                    // keeps its active mark until the user actually presses
-                    // Enter or the Use button in the preview. Escape and
-                    // Back therefore leave the slot's artwork unchanged.
+                gtk::glib::timeout_add_seconds_local_once(1, move || {
                     let used = Rc::new(Cell::new(false));
                     let on_use_tracked: Rc<dyn Fn(String)> = {
                         let used = used.clone();
@@ -661,19 +811,9 @@ pub fn open_picker_dialog(
                         })
                     };
                     let on_view_change: Rc<dyn Fn(usize)> = {
-                        let tiles = tiles.clone();
-                        let scroller = scroller.clone();
-                        let focused_index = focused_index.clone();
-                        let viewed_index = viewed_index.clone();
+                        let items = items.clone();
                         let on_preview_change = on_preview_change.clone();
-                        let items = items_for_click.clone();
                         Rc::new(move |viewed| {
-                            viewed_index.set(viewed);
-                            focused_index.set(viewed);
-                            scroll_tile_to_index(&tiles, &scroller, viewed);
-                            // Live-apply the viewed variant on the background
-                            // slot card, without confirming it: closing the
-                            // preview unused restores the confirmed artwork.
                             on_preview_change(
                                 items
                                     .get(viewed)
@@ -684,113 +824,44 @@ pub fn open_picker_dialog(
                     let preview = open_preview_dialog(
                         &parent,
                         &key,
-                        items_for_click.clone(),
-                        index,
+                        items,
+                        0,
                         on_use_tracked,
                         on_view_change,
                     );
-                    let tiles = tiles.clone();
-                    let scroller = scroller.clone();
-                    let viewed_for_closed = viewed_index.clone();
-                    let used_for_closed = used.clone();
-                    let on_preview_change_for_closed = on_preview_change.clone();
                     preview.connect_closed(move |_| {
-                        if !used_for_closed.get() {
-                            on_preview_change_for_closed(None);
+                        if !used.get() {
+                            on_preview_change(None);
                         }
-                        let viewed = viewed_for_closed.get();
-                        if let Some(tile) = tiles.borrow().get(viewed).cloned() {
-                            crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
-                        }
-                        scroll_tile_when_ready(&tiles, &scroller, viewed);
                     });
-                }
-            });
-            // Each card carries its own Apply button in its bottom-right
-            // corner, overlaying the tile button so a click there confirms
-            // this variant directly instead of opening the preview.
-            let apply_button = gtk::Button::with_label(&tr("Apply"));
-            apply_button.add_css_class("suggested-action");
-            apply_button.set_halign(gtk::Align::End);
-            apply_button.set_valign(gtk::Align::End);
-            apply_button.set_margin_bottom(6);
-            apply_button.set_margin_end(6);
-            {
-                let on_use_for_apply = on_use_with_close.clone();
-                let on_preview_change = on_preview_change.clone();
-                let thumb_url = item.thumb.clone();
-                let url = item.url.clone();
-                apply_button.connect_clicked(move |_| {
-                    // Show this card's already-loaded thumbnail on the
-                    // background slot at once, then confirm the choice.
-                    on_preview_change(Some((thumb_url.clone(), url.clone())));
-                    on_use_for_apply(url.clone());
                 });
             }
-            let card_overlay = gtk::Overlay::new();
-            card_overlay.set_child(Some(&button));
-            card_overlay.add_overlay(&apply_button);
-            wrap.append(&card_overlay);
-        }
-        wrap.set_focusable(false);
-        crate::flow_keys::install_grid_arrow_keys(&wrap, tiles.clone());
-        #[cfg(debug_assertions)]
-        if std::env::var_os("NONSTEAM_TEST_OPEN_PREVIEW").is_some() {
-            let parent = parent.clone();
-            let key = key.to_string();
-            let items = items.clone();
-            let on_pick = on_use_with_close.clone();
-            let on_preview_change = on_preview_change.clone();
-            gtk::glib::timeout_add_seconds_local_once(1, move || {
-                let used = Rc::new(Cell::new(false));
-                let on_use_tracked: Rc<dyn Fn(String)> = {
-                    let used = used.clone();
-                    let on_pick = on_pick.clone();
-                    Rc::new(move |url| {
-                        used.set(true);
-                        on_pick(url);
-                    })
-                };
-                let on_view_change: Rc<dyn Fn(usize)> = {
-                    let items = items.clone();
-                    let on_preview_change = on_preview_change.clone();
-                    Rc::new(move |viewed| {
-                        on_preview_change(
-                            items
-                                .get(viewed)
-                                .map(|item| (item.thumb.clone(), item.url.clone())),
-                        );
-                    })
-                };
-                let preview =
-                    open_preview_dialog(&parent, &key, items, 0, on_use_tracked, on_view_change);
-                preview.connect_closed(move |_| {
-                    if !used.get() {
-                        on_preview_change(None);
-                    }
-                });
-            });
-        }
-    }
+            // Start on the current choice (or the first tile) so arrows and
+            // Enter work as soon as the tiles appear.
+            let focus_index = items
+                .iter()
+                .position(|item| current.as_deref() == Some(item.url.as_str()))
+                .unwrap_or(0);
+            focused_index.set(focus_index);
+            viewed_index.set(focus_index);
+            if let Some(tile) = tiles.borrow().get(focus_index).cloned() {
+                crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
+            }
+            // A deferred fill lands after the dialog was presented in its
+            // smaller loading height: let the sheet follow the new content.
+            if dialog_for_fill.is_mapped() {
+                ui_common::fit_dialog_to_content_later(&dialog_for_fill);
+            }
+        })
+    };
     if let Some(root) = dialog.child() {
         crate::flow_keys::install_enter_activates_button(&root);
     }
-    crate::present_dialog("artwork-picker", &dialog, parent);
-    // Start on the current choice (or the first tile) so arrows and Enter
-    // work as soon as the picker opens.
-    if !items.is_empty() {
-        let focus_index = items
-            .iter()
-            .position(|item| current == Some(item.url.as_str()))
-            .unwrap_or(0);
-        focused_index.set(focus_index);
-        viewed_index.set(focus_index);
-        let focus_tile = tiles.borrow().get(focus_index).cloned();
-        if let Some(tile) = focus_tile {
-            crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
-        }
+    if let Some(catalog) = catalog {
+        fill(catalog);
     }
-    dialog
+    crate::present_dialog("artwork-picker", &dialog, parent);
+    PickerHandle { dialog, fill }
 }
 
 #[derive(Clone)]

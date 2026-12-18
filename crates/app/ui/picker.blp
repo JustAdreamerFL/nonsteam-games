@@ -33,6 +33,25 @@ Adw.Dialog picker_dialog {
         }
       }
 
+      Gtk.Box picker_loading {
+        orientation: vertical;
+        spacing: 12;
+        halign: center;
+        valign: center;
+        vexpand: true;
+
+        Adw.Spinner {
+          width-request: 32;
+          height-request: 32;
+          halign: center;
+        }
+
+        Gtk.Label loading_label {
+          label: "Loading variants…";
+          styles ["dim-label"]
+        }
+      }
+
       Adw.StatusPage picker_empty {
         title: "No variants available";
         icon-name: "image-missing-symbolic";
