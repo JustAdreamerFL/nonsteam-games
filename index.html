@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#fafafb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#222226" media="(prefers-color-scheme: dark)">
+  <title>nonsteam games</title>
+  <meta name="description" content="Add non-Steam games to Steam with high-quality library artwork.">
+  <link rel="canonical" href="https://justadreamerfl.github.io/nonsteam-games/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="nonsteam games">
+  <meta property="og:description" content="Add non-Steam games to Steam with high-quality library artwork.">
+  <meta property="og:url" content="https://justadreamerfl.github.io/nonsteam-games/">
+  <meta property="og:image" content="https://justadreamerfl.github.io/nonsteam-games/assets/screenshot.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --window-bg: #fafafb;
+      --window-fg: #1d1d20;
+      --muted-fg: #5e5c64;
+      --accent: #2b74d6;
+      --accent-hover: #2368c4;
+      --accent-active: #1f5db1;
+      --accent-fg: #ffffff;
+      --accent-check: #1c71d8;
+      --focus-ring: #2b74d6;
+      --ring: rgba(0, 0, 0, 0.08);
+      --menu-bg: #ffffff;
+      --menu-fg: #1d1d20;
+      --menu-hover: rgba(0, 0, 0, 0.055);
+      --menu-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.08);
+      --shot-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.05);
+      --icon-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.14)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.10));
+      --disabled-bg: #ededee;
+      --disabled-fg: #5e5c64;
+      --font: "Adwaita Sans", "Cantarell", "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 340px) * 1.0602)));
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --window-bg: #222226;
+        --window-fg: #ffffff;
+        --muted-fg: #bfbdc7;
+        --accent: #2b74d6;
+        --accent-hover: #2368c4;
+        --accent-active: #1f5db1;
+        --accent-fg: #ffffff;
+        --accent-check: #78aeed;
+        --focus-ring: #78aeed;
+        --ring: rgba(255, 255, 255, 0.11);
+        --menu-bg: #38383d;
+        --menu-fg: #ffffff;
+        --menu-hover: rgba(255, 255, 255, 0.08);
+        --menu-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.08);
+        --shot-shadow: 0 22px 46px -20px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.30);
+        --icon-shadow: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.34)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.28));
+        --disabled-bg: #333337;
+        --disabled-fg: #bfbdc7;
+      }
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: clamp(28px, 4.4svh, 46px) 20px 20px;
+      background: var(--window-bg);
+      color: var(--window-fg);
+      font-family: var(--font);
+      font-size: 16px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    ::selection {
+      background: rgba(43, 116, 214, 0.28);
+      background: color-mix(in srgb, var(--accent) 28%, transparent);
+    }
+
+    .stage {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: clamp(20px, 2.9svh, 30px);
+    }
+
+    .app-icon {
+      display: block;
+      width: clamp(76px, 8.8svh, 94px);
+      height: auto;
+      flex: none;
+      filter: var(--icon-shadow);
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .shot {
+      width: var(--shot-width);
+      max-width: 100%;
+      margin: 0;
+      line-height: 0;
+    }
+
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 14px;
+      box-shadow: 0 0 0 1px var(--ring), var(--shot-shadow);
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .split {
+      position: relative;
+      display: inline-flex;
+      align-items: stretch;
+      height: 44px;
+      max-width: 100%;
+      border-radius: 999px;
+      isolation: isolate;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 44px;
+      margin: 0;
+      border: 0;
+      background: var(--accent);
+      color: var(--accent-fg);
+      font: inherit;
+      white-space: nowrap;
+      text-decoration: none;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 120ms ease-out;
+    }
+
+    .btn.primary {
+      gap: 8px;
+      padding: 0 18px 0 16px;
+      border-radius: 999px 0 0 999px;
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: 0.005em;
+    }
+
+    .btn.primary svg {
+      width: 16px;
+      height: 16px;
+      flex: none;
+    }
+
+    .btn.mode {
+      gap: 6px;
+      padding: 0 12px 0 14px;
+      border-radius: 0 999px 999px 0;
+      box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.28);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .btn.mode[hidden] {
+      display: none;
+    }
+
+    .mode-wrap {
+      position: relative;
+      display: flex;
+    }
+
+    .chevron {
+      width: 12px;
+      height: 12px;
+      flex: none;
+      opacity: 0.92;
+      transition: transform 120ms ease-out;
+    }
+
+    .btn.mode[aria-expanded="true"] .chevron {
+      transform: rotate(180deg);
+    }
+
+    .btn:hover:not([aria-disabled="true"]) {
+      background: var(--accent-hover);
+    }
+
+    .btn:active:not([aria-disabled="true"]) {
+      background: var(--accent-active);
+    }
+
+    .btn:focus-visible {
+      z-index: 1;
+      outline: none;
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.98);
+    }
+
+    .btn.primary[aria-disabled="true"] {
+      padding: 0 20px;
+      border-radius: 999px;
+      background: var(--disabled-bg);
+      color: var(--disabled-fg);
+      box-shadow: inset 0 0 0 1px var(--ring);
+      cursor: default;
+    }
+
+    .btn.primary[aria-disabled="true"] svg {
+      display: none;
+    }
+
+    .split.single .btn.primary {
+      border-radius: 999px;
+    }
+
+    .menu {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      right: auto;
+      z-index: 10;
+      min-width: 168px;
+      padding: 6px;
+      border-radius: 12px;
+      background: var(--menu-bg);
+      color: var(--menu-fg);
+      box-shadow: var(--menu-shadow);
+      transform-origin: 20% 0;
+      animation: menu-in 140ms ease-out;
+    }
+
+    .menu[hidden] {
+      display: none;
+    }
+
+    @keyframes menu-in {
+      from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .menu {
+        top: auto;
+        right: 0;
+        bottom: calc(100% + 8px);
+        left: auto;
+        transform-origin: 80% 100%;
+        animation-name: menu-in-up;
+      }
+
+      @keyframes menu-in-up {
+        from {
+          opacity: 0;
+          transform: translateY(4px) scale(0.98);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    }
+
+    .menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 28px;
+      width: 100%;
+      height: 36px;
+      padding: 0 10px 0 12px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      text-align: left;
+      white-space: nowrap;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .menu-item:hover:not(:disabled),
+    .menu-item:focus-visible {
+      background: var(--menu-hover);
+    }
+
+    .menu-item:focus-visible {
+      box-shadow: inset 0 0 0 2px var(--focus-ring);
+    }
+
+    .menu-item[aria-checked="true"] {
+      font-weight: 600;
+    }
+
+    .menu-item:disabled {
+      color: var(--muted-fg);
+      opacity: 0.62;
+      cursor: default;
+    }
+
+    .check {
+      width: 16px;
+      height: 16px;
+      flex: none;
+      color: var(--accent-check);
+      opacity: 0;
+    }
+
+    .menu-item[aria-checked="true"] .check {
+      opacity: 1;
+    }
+
+    .all-releases {
+      margin: -2px -4px;
+      padding: 2px 4px;
+      border-radius: 4px;
+      color: var(--muted-fg);
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.4;
+      text-decoration-line: underline;
+      text-decoration-thickness: 0.75px;
+      text-underline-offset: 3px;
+      text-decoration-color: color-mix(in srgb, currentColor 72%, transparent);
+      transition: color 120ms ease-out, text-decoration-color 120ms ease-out;
+    }
+
+    .all-releases:hover {
+      color: var(--window-fg);
+      text-decoration-color: currentColor;
+    }
+
+    .all-releases:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    .footer {
+      display: flex;
+      justify-content: center;
+      width: 100%;
+      margin-top: auto;
+      padding-top: clamp(16px, 2.2svh, 24px);
+    }
+
+    .github-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin: -5px -9px;
+      padding: 5px 9px;
+      border-radius: 6px;
+      color: var(--muted-fg);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.4;
+      text-decoration: none;
+      transition: color 120ms ease-out;
+    }
+
+    .github-link svg {
+      display: block;
+      width: 16px;
+      height: 16px;
+      flex: none;
+      fill: currentColor;
+    }
+
+    .github-link:hover {
+      color: var(--window-fg);
+    }
+
+    .github-link:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 1px;
+    }
+
+    @media (max-width: 430px) {
+      .btn.primary {
+        gap: 7px;
+        padding: 0 14px 0 13px;
+        font-size: 14px;
+      }
+
+      .btn.primary[aria-disabled="true"] {
+        padding: 0 16px;
+      }
+
+      .btn.mode {
+        gap: 5px;
+        padding: 0 10px 0 12px;
+        font-size: 13.5px;
+      }
+    }
+
+    @media (max-width: 360px) {
+      .btn.mode {
+        padding: 0 10px;
+      }
+
+      .btn.mode #mode-label {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+  </style>
+</head>
+<body data-release="v0.3.72" data-release-source="fallback">
+  <main class="stage">
+    <img class="app-icon" src="assets/icon.svg" width="128" height="128" alt="nonsteam games">
+    <figure class="shot">
+      <img src="assets/screenshot.png" width="881" height="831" alt="nonsteam games library with six game artwork cards" draggable="false">
+    </figure>
+    <div class="actions">
+      <div class="split" id="split">
+        <a class="btn primary" id="download" role="button" aria-disabled="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M8 2.25v7.5"/>
+            <path d="M4.75 6.75 8 10l3.25-3.25"/>
+            <path d="M3 12.5h10"/>
+          </svg>
+          <span id="download-label">Download</span>
+        </a>
+        <div class="mode-wrap">
+          <button class="btn mode" id="mode-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="mode-menu" aria-label="Download type: Installer">
+            <span id="mode-label">Installer</span>
+            <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="m2.75 4.5 3.25 3.25L9.25 4.5"/>
+            </svg>
+          </button>
+          <div class="menu" id="mode-menu" role="menu" aria-label="Download type" hidden>
+            <button class="menu-item" type="button" role="menuitemradio" aria-checked="true" data-mode="installer" tabindex="-1">
+              <span>Installer</span>
+              <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="m3.5 8.25 3 3 6-6.5"/>
+              </svg>
+            </button>
+            <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-mode="portable" tabindex="-1">
+              <span>Portable</span>
+              <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="m3.5 8.25 3 3 6-6.5"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <a class="all-releases" id="all-releases" href="https://github.com/JustAdreamerFL/nonsteam-games/releases" title="All releases on GitHub">All releases</a>
+    </div>
+  </main>
+  <footer class="footer">
+    <a class="github-link" href="https://github.com/JustAdreamerFL/nonsteam-games" aria-label="nonsteam games on GitHub">
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+      </svg>
+      <span>GitHub</span>
+    </a>
+  </footer>
+  <script>
+    (() => {
+      "use strict";
+
+      const REPO = "JustAdreamerFL/nonsteam-games";
+      const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+      const RELEASES_URL = `https://github.com/${REPO}/releases`;
+
+      const FALLBACK_RELEASE = {
+        tag_name: "v0.3.72",
+        html_url: `${RELEASES_URL}/tag/v0.3.72`,
+        assets: [
+          {
+            name: "NonSteamGames-0.3.72-linux-installer.run",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-linux-installer.run`
+          },
+          {
+            name: "NonSteamGames-0.3.72-linux-x86_64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-linux-x86_64-portable.zip`
+          },
+          {
+            name: "NonSteamGames-0.3.72-linux-aarch64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-linux-aarch64-portable.zip`
+          },
+          {
+            name: "NonSteamGames-0.3.72-win64-installable.exe",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-win64-installable.exe`
+          },
+          {
+            name: "NonSteamGames-0.3.72-win64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.72/NonSteamGames-0.3.72-win64-portable.zip`
+          }
+        ]
+      };
+
+      const OS_LABELS = {
+        linux: "Linux",
+        windows: "Windows",
+        macos: "macOS",
+        android: "Android",
+        ios: "iOS",
+        chromeos: "ChromeOS"
+      };
+
+      const MODE_LABELS = {
+        installer: "Installer",
+        portable: "Portable"
+      };
+
+      function normalise(value) {
+        return String(value || "").trim().toLowerCase();
+      }
+
+      function osFromUAPlatform(value) {
+        const platform = normalise(value).replace(/\s+/g, " ");
+        if (platform === "windows") return "windows";
+        if (platform === "macos" || platform === "mac os" || platform === "mac os x") return "macos";
+        if (platform === "linux") return "linux";
+        if (platform === "android") return "android";
+        if (platform === "ios" || platform === "ipados") return "ios";
+        if (platform === "chrome os" || platform === "chromeos" || platform === "cros") return "chromeos";
+        return "";
+      }
+
+      function osFromText(ua, platform) {
+        const text = `${ua} ${platform}`;
+        if (/\bAndroid\b/i.test(ua)) return "android";
+        if (/\b(iPhone|iPad|iPod)\b/i.test(ua)) return "ios";
+        if (/\bCrOS\b/i.test(ua)) return "chromeos";
+        if (/\bWindows NT\b/i.test(ua)) return "windows";
+        if (/\bMac OS X\b|\bMacintosh\b/i.test(ua)) return "macos";
+        if (/\bLinux\b|\bX11\b/i.test(text)) return "linux";
+        return "unknown";
+      }
+
+      function archFromUAData(architecture, bitness) {
+        const arch = normalise(architecture);
+        const bits = String(bitness || "").trim();
+        if (arch === "x86" && bits === "64") return "x86_64";
+        if (arch === "x86" && bits === "32") return "x86";
+        if (arch === "arm" && bits === "64") return "aarch64";
+        if (arch === "arm" && bits === "32") return "arm32";
+        if (arch === "arm64" || arch === "aarch64") return "aarch64";
+        if (arch === "x64" || arch === "x86_64" || arch === "amd64") return "x86_64";
+        return "";
+      }
+
+      function archFromText(value) {
+        const text = String(value || "").toLowerCase();
+        if (/\b(aarch64|arm64)\b/.test(text)) return "aarch64";
+        if (/\b(armv8l|armv7l|armv7|armv6l|armhf|armel|arm)\b/.test(text)) return "arm32";
+        if (/\b(x86_64|amd64|x64|win64|wow64)\b/.test(text)) return "x86_64";
+        if (/\b(i[3-6]86|ia32|x86)\b/.test(text)) return "x86";
+        return "";
+      }
+
+      async function detectDevice(nav = navigator) {
+        let uaPlatform = "";
+        let uaArch = "";
+        let mobile = false;
+        const uaData = nav.userAgentData;
+
+        if (uaData) {
+          if (typeof uaData.platform === "string") {
+            uaPlatform = osFromUAPlatform(uaData.platform);
+          }
+          mobile = Boolean(uaData.mobile);
+          if (typeof uaData.getHighEntropyValues === "function") {
+            try {
+              const high = await uaData.getHighEntropyValues(["architecture", "bitness"]);
+              uaArch = archFromUAData(high && high.architecture, high && high.bitness);
+            } catch (_) {
+              uaArch = "";
+            }
+          }
+        }
+
+        const ua = String(nav.userAgent || "");
+        const platform = String(nav.platform || "");
+        const os = uaPlatform || osFromText(ua, platform);
+        const arch = uaArch || archFromText(`${platform} ${ua}`);
+        const osLabel = OS_LABELS[os] || "this device";
+        const supported =
+          (os === "linux" && (arch === "x86_64" || arch === "aarch64")) ||
+          (os === "windows" && arch === "x86_64");
+
+        return {
+          os,
+          arch,
+          osLabel,
+          key: supported ? `${os}-${arch}` : "",
+          supported,
+          label: supported ? `${osLabel} ${arch}` : osLabel,
+          mobile
+        };
+      }
+
+      function buildReleaseIndex(release) {
+        const source = release && typeof release === "object" ? release : {};
+        const assets = Array.isArray(source.assets)
+          ? source.assets.filter(
+              (asset) =>
+                asset &&
+                typeof asset.name === "string" &&
+                typeof asset.browser_download_url === "string"
+            )
+          : [];
+
+        const findAsset = (pattern) => assets.find((asset) => pattern.test(asset.name)) || null;
+        const tag = typeof source.tag_name === "string" && source.tag_name ? source.tag_name : "latest";
+        const linuxInstaller = findAsset(/-linux-installer\.run$/);
+        const linuxX64Portable = findAsset(/-linux-x86_64-portable\.zip$/);
+        const linuxArmPortable = findAsset(/-linux-aarch64-portable\.zip$/);
+        const winInstaller = findAsset(/-win64-installable\.exe$/);
+        const winPortable = findAsset(/-win64-portable\.zip$/);
+
+        const targets = {
+          "linux-x86_64": { installer: linuxInstaller, portable: linuxX64Portable },
+          "linux-aarch64": { installer: linuxInstaller, portable: linuxArmPortable },
+          "windows-x86_64": { installer: winInstaller, portable: winPortable }
+        };
+
+        const any = Object.values(targets).some(
+          (target) => Boolean(target.installer || target.portable)
+        );
+
+        return {
+          tag,
+          version: tag.replace(/^v/, ""),
+          url: typeof source.html_url === "string" ? source.html_url : "",
+          any,
+          targets
+        };
+      }
+
+      const elements = {
+        split: document.getElementById("split"),
+        download: document.getElementById("download"),
+        downloadLabel: document.getElementById("download-label"),
+        modeButton: document.getElementById("mode-button"),
+        modeLabel: document.getElementById("mode-label"),
+        menu: document.getElementById("mode-menu"),
+        menuItems: Array.from(document.querySelectorAll(".menu-item")),
+        allReleases: document.getElementById("all-releases")
+      };
+
+      const state = {
+        device: null,
+        mode: "installer",
+        release: buildReleaseIndex(FALLBACK_RELEASE),
+        open: false
+      };
+
+      function enabledMenuItems() {
+        return elements.menuItems.filter((item) => !item.disabled);
+      }
+
+      function focusMenuItem(item) {
+        if (item) item.focus({ preventScroll: true });
+      }
+
+      function openMenu() {
+        if (state.open || elements.modeButton.hidden) return;
+        state.open = true;
+        elements.menu.hidden = false;
+        elements.modeButton.setAttribute("aria-expanded", "true");
+        const items = enabledMenuItems();
+        const selected = items.find((item) => item.getAttribute("aria-checked") === "true");
+        focusMenuItem(selected || items[0]);
+      }
+
+      function closeMenu(returnFocus = true) {
+        if (!state.open) return;
+        state.open = false;
+        elements.menu.hidden = true;
+        elements.modeButton.setAttribute("aria-expanded", "false");
+        if (returnFocus && !elements.modeButton.hidden) {
+          elements.modeButton.focus({ preventScroll: true });
+        }
+      }
+
+      function assetFor(target, mode) {
+        const asset = target && target[mode];
+        return asset && typeof asset.browser_download_url === "string" ? asset : null;
+      }
+
+      function render() {
+        const device = state.device;
+        const target = device && device.supported ? state.release.targets[device.key] : null;
+        const targetHasAsset = Boolean(target && (target.installer || target.portable));
+
+        if (target && targetHasAsset && !target[state.mode]) {
+          const otherMode = state.mode === "installer" ? "portable" : "installer";
+          if (target[otherMode]) state.mode = otherMode;
+        }
+
+        const asset = assetFor(target, state.mode);
+        const canDownload = Boolean(device && device.supported && asset);
+        const showSplit = Boolean(device && device.supported && targetHasAsset);
+
+        if (canDownload) {
+          elements.download.setAttribute("href", asset.browser_download_url);
+          elements.download.removeAttribute("aria-disabled");
+          elements.download.removeAttribute("tabindex");
+          elements.download.title = `${asset.name} (${state.release.tag})`;
+          elements.download.setAttribute(
+            "aria-label",
+            `Download ${state.mode} for ${device.label}, version ${state.release.version}`
+          );
+          elements.downloadLabel.textContent = `Download for ${device.label}`;
+        } else {
+          elements.download.removeAttribute("href");
+          elements.download.setAttribute("aria-disabled", "true");
+          elements.download.setAttribute("tabindex", "-1");
+          elements.download.removeAttribute("title");
+          const unsupportedLabel = device ? device.osLabel : "this device";
+          elements.download.setAttribute("aria-label", `Not available for ${unsupportedLabel}`);
+          elements.downloadLabel.textContent = `Not available for ${unsupportedLabel}`;
+        }
+
+        elements.split.classList.toggle("single", !showSplit);
+        elements.modeButton.hidden = !showSplit;
+
+        if (!showSplit && state.open) {
+          closeMenu(false);
+        }
+
+        const modeLabel = MODE_LABELS[state.mode];
+        elements.modeLabel.textContent = modeLabel;
+        elements.modeButton.setAttribute("aria-label", `Download type: ${modeLabel}`);
+
+        for (const item of elements.menuItems) {
+          const mode = item.dataset.mode;
+          const available = showSplit && Boolean(target && target[mode]);
+          item.setAttribute("aria-checked", mode === state.mode ? "true" : "false");
+          item.disabled = !available;
+          item.tabIndex = -1;
+        }
+      }
+
+      function chooseMode(mode) {
+        if (!MODE_LABELS[mode]) return;
+        const item = elements.menuItems.find((entry) => entry.dataset.mode === mode);
+        if (item && item.disabled) return;
+        state.mode = mode;
+        render();
+        closeMenu(true);
+      }
+
+      elements.modeButton.addEventListener("click", () => {
+        if (state.open) closeMenu(true);
+        else openMenu();
+      });
+
+      elements.menu.addEventListener("click", (event) => {
+        const item = event.target.closest(".menu-item");
+        if (!item || item.disabled) return;
+        chooseMode(item.dataset.mode);
+      });
+
+      elements.modeButton.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          openMenu();
+        }
+      });
+
+      elements.menu.addEventListener("keydown", (event) => {
+        const items = enabledMenuItems();
+        if (!items.length) return;
+        const currentIndex = items.indexOf(document.activeElement);
+
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          focusMenuItem(items[(currentIndex + 1) % items.length]);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          focusMenuItem(items[(currentIndex - 1 + items.length) % items.length]);
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          focusMenuItem(items[0]);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          focusMenuItem(items[items.length - 1]);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          closeMenu(true);
+        } else if (event.key === "Tab") {
+          closeMenu(false);
+        }
+      });
+
+      document.addEventListener("pointerdown", (event) => {
+        if (state.open && !elements.split.contains(event.target)) {
+          closeMenu(false);
+        }
+      });
+
+      document.addEventListener("focusin", (event) => {
+        if (state.open && !elements.split.contains(event.target)) {
+          closeMenu(false);
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && state.open) {
+          event.preventDefault();
+          closeMenu(true);
+        }
+      });
+
+      async function refreshLatest() {
+        if (typeof fetch !== "function") return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const response = await fetch(API_URL, {
+            headers: { Accept: "application/vnd.github+json" },
+            cache: "no-store",
+            referrerPolicy: "no-referrer",
+            signal: controller.signal
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          const next = buildReleaseIndex(data);
+          if (!next.any) throw new Error("Release has no matching assets");
+          state.release = next;
+          document.body.dataset.release = next.tag;
+          document.body.dataset.releaseSource = "live";
+          render();
+        } catch (_) {
+          document.body.dataset.releaseSource = "fallback";
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      window.__nsg = Object.freeze({
+        API_URL,
+        RELEASES_URL,
+        FALLBACK_RELEASE,
+        detectDevice,
+        buildReleaseIndex
+      });
+
+      async function init() {
+        state.device = await detectDevice();
+        render();
+        refreshLatest();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
