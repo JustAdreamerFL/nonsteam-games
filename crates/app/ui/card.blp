@@ -26,21 +26,6 @@ Gtk.Button card {
         styles ["card-scrim"]
       }
 
-      [overlay]
-      Gtk.Box hint {
-        halign: center;
-        valign: center;
-        spacing: 8;
-        styles ["card-hint"]
-
-        Gtk.Image hint_icon {
-          icon-name: "document-edit-symbolic";
-        }
-
-        Gtk.Label hint_label {
-          label: "Edit";
-        }
-      }
     }
 
     [overlay]
@@ -49,26 +34,11 @@ Gtk.Button card {
       can-target: false;
       styles ["card-caption"]
 
-      Gtk.Stack caption_stack {
-        transition-type: crossfade;
-        transition-duration: 180;
-        interpolate-size: false;
-        hhomogeneous: true;
-        vhomogeneous: true;
-
-        Gtk.Label caption_label {
-          xalign: 0;
-          ellipsize: end;
-          single-line-mode: true;
-          styles ["art-caption-thin"]
-        }
-
-        Gtk.Label caption_label_bold {
-          xalign: 0;
-          ellipsize: end;
-          single-line-mode: true;
-          styles ["art-caption-bold"]
-        }
+      Gtk.Label caption_label {
+        xalign: 0;
+        ellipsize: end;
+        single-line-mode: true;
+        styles ["art-caption-bold"]
       }
     }
   }

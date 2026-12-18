@@ -23,7 +23,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     // gradient here, a centred Edit pill on hover, and a click anywhere on
     // the artwork opens the variant editor. Same component as the library
     // grid card.
-    let banner = crate::art_card::ArtCard::banner(170, &crate::art_card::edit_label());
+    let banner = crate::art_card::ArtCard::banner(170);
     preview_group.add(&banner.button());
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");

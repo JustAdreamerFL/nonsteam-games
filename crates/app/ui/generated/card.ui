@@ -37,26 +37,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 </style>
               </object>
             </child>
-            <child type="overlay">
-              <object class="GtkBox" id="hint">
-                <property name="halign">3</property>
-                <property name="valign">3</property>
-                <property name="spacing">8</property>
-                <style>
-                  <class name="card-hint"/>
-                </style>
-                <child>
-                  <object class="GtkImage" id="hint_icon">
-                    <property name="icon-name">document-edit-symbolic</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="hint_label">
-                    <property name="label">Edit</property>
-                  </object>
-                </child>
-              </object>
-            </child>
           </object>
         </child>
         <child type="overlay">
@@ -67,32 +47,13 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
               <class name="card-caption"/>
             </style>
             <child>
-              <object class="GtkStack" id="caption_stack">
-                <property name="transition-type">1</property>
-                <property name="transition-duration">180</property>
-                <property name="interpolate-size">false</property>
-                <property name="hhomogeneous">true</property>
-                <property name="vhomogeneous">true</property>
-                <child>
-                  <object class="GtkLabel" id="caption_label">
-                    <property name="xalign">0</property>
-                    <property name="ellipsize">3</property>
-                    <property name="single-line-mode">true</property>
-                    <style>
-                      <class name="art-caption-thin"/>
-                    </style>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkLabel" id="caption_label_bold">
-                    <property name="xalign">0</property>
-                    <property name="ellipsize">3</property>
-                    <property name="single-line-mode">true</property>
-                    <style>
-                      <class name="art-caption-bold"/>
-                    </style>
-                  </object>
-                </child>
+              <object class="GtkLabel" id="caption_label">
+                <property name="xalign">0</property>
+                <property name="ellipsize">3</property>
+                <property name="single-line-mode">true</property>
+                <style>
+                  <class name="art-caption-bold"/>
+                </style>
               </object>
             </child>
           </object>

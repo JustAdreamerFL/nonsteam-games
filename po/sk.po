@@ -322,10 +322,6 @@ msgstr "Pretiahnutie súboru"
 msgid "Drop the game .exe here"
 msgstr "Sem môžete pretiahnuť hru .exe"
 
-#: crates/app/src/main.rs:1152
-msgid "Edit"
-msgstr "Upraviť"
-
 #: crates/app/src/edit_dialog.rs:53
 msgid "Edit {name}"
 msgstr "Upraviť {name}"

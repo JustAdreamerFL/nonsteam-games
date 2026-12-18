@@ -1,14 +1,12 @@
 //! One artwork card used everywhere the app shows a game: the library grid,
 //! the Add Game match preview and the Edit sheet banner. The card is one
-//! button, so a click anywhere on it runs the same action, and on hover a
-//! veil with the same centred "Edit" pill fades in to advertise that the
-//! artwork can be changed.
+//! button, so a click anywhere on it runs the same action; on hover the veil
+//! and the bold caption fade in to advertise that the artwork can be changed.
 
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::i18n::tr;
 use crate::tilt_picture::TiltPicture;
 use crate::ui_builder;
 use crate::ui_common;
@@ -20,8 +18,6 @@ pub struct ArtCard {
     hover_layer: gtk::Overlay,
     caption: gtk::Box,
     caption_label: gtk::Label,
-    caption_label_bold: gtk::Label,
-    caption_stack: gtk::Stack,
     // Every ArtCard clone is a handle on the same GTK widgets, so this
     // state has to be shared too: separate RefCells per clone left clones
     // holding stale widgets and every update appended another picture next
@@ -34,7 +30,7 @@ impl ArtCard {
     /// Build the shared card shell from `card.blp`. The caller sizes it with
     /// `set_portrait_size` (library card shape) or `set_banner_shape` (wide
     /// banner in the Edit sheet).
-    pub fn new(caption: Option<&str>, edit_label: &str) -> Self {
+    pub fn new(caption: Option<&str>) -> Self {
         let builder = ui_builder("card");
         let button: gtk::Button = builder.object("card").expect("art card");
         let art_slot: gtk::Box = builder.object("art_slot").expect("card art slot");
@@ -42,22 +38,14 @@ impl ArtCard {
         let caption_box: gtk::Box = builder.object("caption").expect("card caption");
         let caption_label: gtk::Label =
             builder.object("caption_label").expect("card caption label");
-        let caption_label_bold: gtk::Label = builder
-            .object("caption_label_bold")
-            .expect("card bold caption label");
-        let caption_stack: gtk::Stack = builder.object("caption_stack").expect("caption stack");
-        caption_stack.set_visible_child(&caption_label);
-        let hint_label: gtk::Label = builder.object("hint_label").expect("card hint");
-        hint_label.set_label(edit_label);
         hover_layer.set_opacity(0.0);
+        caption_box.set_opacity(0.0);
         let card = Self {
             button,
             art_slot,
             hover_layer,
             caption: caption_box,
             caption_label,
-            caption_label_bold,
-            caption_stack,
             art_min: Rc::new(RefCell::new((220, 330))),
             current_art: Rc::new(RefCell::new(None)),
         };
@@ -67,16 +55,16 @@ impl ArtCard {
     }
 
     /// The 2:3 library card.
-    pub fn portraited(caption: &str, edit_label: &str) -> Self {
-        let card = Self::new(Some(caption), edit_label);
+    pub fn portraited(caption: &str) -> Self {
+        let card = Self::new(Some(caption));
         card.set_portrait_size(220, 330);
         card
     }
 
     /// The wide banner in the Edit sheet: fills the row width, keeps a fixed
     /// height, and carries no caption text (so no caption gradient either).
-    pub fn banner(height: i32, edit_label: &str) -> Self {
-        let card = Self::new(None, edit_label);
+    pub fn banner(height: i32) -> Self {
+        let card = Self::new(None);
         card.set_banner_shape(height);
         card
     }
@@ -108,8 +96,8 @@ impl ArtCard {
         match text {
             Some(text) => {
                 self.caption_label.set_label(text);
-                self.caption_label_bold.set_label(text);
                 self.caption.set_visible(true);
+                self.caption.set_opacity(0.0);
             }
             None => self.caption.set_visible(false),
         }
@@ -182,20 +170,18 @@ impl ArtCard {
     fn install_hover(&self) {
         let motion = gtk::EventControllerMotion::new();
         let layer_for_enter = self.hover_layer.clone();
-        let stack_for_enter = self.caption_stack.clone();
-        let bold_for_enter = self.caption_label_bold.clone();
+        let caption_for_enter = self.caption.clone();
         motion.connect_enter(move |_, _, _| {
             crate::animate_card_opacity(layer_for_enter.upcast_ref(), 1.0);
-            // The caption crossfades from its thinnest weight to a readable
-            // bold one, both labels already carrying the game name.
-            stack_for_enter.set_visible_child(&bold_for_enter);
+            // No caption at rest; on hover the bold text fades in on the
+            // same ease-out curve the hover veil uses.
+            crate::animate_card_opacity(caption_for_enter.upcast_ref(), 1.0);
         });
         let layer_for_leave = self.hover_layer.clone();
-        let stack_for_leave = self.caption_stack.clone();
-        let thin_for_leave = self.caption_label.clone();
+        let caption_for_leave = self.caption.clone();
         motion.connect_leave(move |_| {
             crate::animate_card_opacity(layer_for_leave.upcast_ref(), 0.0);
-            stack_for_leave.set_visible_child(&thin_for_leave);
+            crate::animate_card_opacity(caption_for_leave.upcast_ref(), 0.0);
         });
         self.button.add_controller(motion);
     }
@@ -239,9 +225,4 @@ pub(crate) fn initials(name: &str) -> String {
     } else {
         text
     }
-}
-
-/// The shared "Edit" label for every card that opens the artwork editor.
-pub(crate) fn edit_label() -> String {
-    tr("Edit")
 }

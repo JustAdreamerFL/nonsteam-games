@@ -1210,9 +1210,6 @@ pub(crate) fn install_css() {
         .card-hint label {
             font-weight: 600;
         }
-        .card-caption label.art-caption-thin {
-            font-weight: 100;
-        }
         .card-caption label.art-caption-bold {
             font-weight: 700;
         }
@@ -1250,7 +1247,6 @@ pub(crate) fn install_css() {
         }
         .card-caption label {
             color: white;
-            font-weight: 600;
         }
         /* Adwaita has no style class for a rounded picture, only its internal
            tab thumbnail rule, so artwork wells and previews ask for the radius
@@ -1304,7 +1300,7 @@ pub(crate) fn install_css() {
 }
 
 pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Widget {
-    let card = art_card::ArtCard::portraited(&game.name, &art_card::edit_label());
+    let card = art_card::ArtCard::portraited(&game.name);
     card.set_tooltip(&game.name);
     let source = game
         .portrait

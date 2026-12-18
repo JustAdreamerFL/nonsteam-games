@@ -914,10 +914,14 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     } else {
         gtk::ContentFit::Cover
     });
-    if key == "logo" {
-        picture.add_css_class("osd");
-    }
     well.set_child(&picture);
+
+    let spinner = adw::Spinner::new();
+    spinner.set_size_request(24, 24);
+    spinner.set_halign(gtk::Align::Center);
+    spinner.set_valign(gtk::Align::Center);
+    spinner.set_visible(true);
+    well.add_overlay(&spinner);
     content.append(&well);
 
     let title = gtk::Label::new(None);
@@ -944,6 +948,6 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
     content.append(&dims);
 
     button.set_child(Some(&content));
-    load_picture(&picture, None, None, &item.thumb, None);
+    load_picture(&picture, Some(&spinner), None, &item.thumb, None);
     button
 }
