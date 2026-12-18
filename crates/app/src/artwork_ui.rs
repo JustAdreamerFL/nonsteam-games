@@ -35,38 +35,37 @@ pub struct ArtworkCatalog {
 }
 
 pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkCatalog, String> {
-    let mut store_id = requested_store;
-    if store_id.is_none() {
-        store_id = artwork::find_steam_game(name).map(|item| item.id);
-    }
-    let Some(store_id) = store_id else {
-        return Ok(ArtworkCatalog::default());
-    };
-    let art = artwork::steam_appdetails(store_id);
-    let native = artwork::steam_library_art(store_id);
+    // The shortcut name decides first for both artwork sources; the stored
+    // Steam match is only a fallback for names that do not identify a game.
+    let name_store = artwork::find_steam_game(name).map(|item| item.id);
+    let store_id = name_store.or(requested_store);
+    let art = store_id.map(artwork::steam_appdetails).unwrap_or_default();
+    let native = store_id.map(artwork::steam_library_art).unwrap_or_default();
     let mut official = BTreeMap::new();
-    for spec in ASSET_SPECS.iter() {
-        let url = artwork::official_art_url(spec.key, &art, store_id, Some(&native));
-        if url.is_empty() {
-            continue;
+    if let Some(store_id) = store_id {
+        for spec in ASSET_SPECS.iter() {
+            let url = artwork::official_art_url(spec.key, &art, store_id, Some(&native));
+            if url.is_empty() {
+                continue;
+            }
+            official.insert(
+                spec.key.to_string(),
+                ArtworkOption {
+                    url: url.clone(),
+                    thumb: url,
+                    style: tr("Steam official"),
+                    width: spec.size.map(|(width, _)| width).unwrap_or(0),
+                    height: spec.size.map(|(_, height)| height).unwrap_or(0),
+                    is_official: true,
+                },
+            );
         }
-        official.insert(
-            spec.key.to_string(),
-            ArtworkOption {
-                url: url.clone(),
-                thumb: url,
-                style: tr("Steam official"),
-                width: spec.size.map(|(width, _)| width).unwrap_or(0),
-                height: spec.size.map(|(_, height)| height).unwrap_or(0),
-                is_official: true,
-            },
-        );
     }
 
     let mut assets: BTreeMap<String, Vec<SgdbAsset>> = BTreeMap::new();
     let mut sgdb_game = None;
     if sgdb::has_key()
-        && let Some(game) = sgdb::game_for(name, Some(store_id))
+        && let Some(game) = sgdb::game_for(name, store_id)
     {
         for (key, kind) in [
             ("wide", "grids"),
@@ -99,7 +98,7 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
         native,
         official,
         assets,
-        store_id: Some(store_id),
+        store_id,
         sgdb_game,
     })
 }
@@ -639,7 +638,6 @@ pub fn open_picker_dialog(
     let current = current.map(|value| value.to_string());
     let populated = Rc::new(Cell::new(false));
     let fill: Rc<dyn Fn(&ArtworkCatalog)> = {
-        let dialog_for_fill = dialog.clone();
         let parent = parent.clone();
         let key = key.to_string();
         let wrap = wrap.clone();
@@ -842,11 +840,6 @@ pub fn open_picker_dialog(
             viewed_index.set(focus_index);
             if let Some(tile) = tiles.borrow().get(focus_index).cloned() {
                 crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
-            }
-            // A deferred fill lands after the dialog was presented in its
-            // smaller loading height: let the sheet follow the new content.
-            if dialog_for_fill.is_mapped() {
-                ui_common::fit_dialog_to_content_later(&dialog_for_fill);
             }
         })
     };

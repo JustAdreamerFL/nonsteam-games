@@ -324,7 +324,7 @@ pub fn update_shortcut_icon(shortcut_appid: u32, icon_path: &Path) -> Result<boo
 }
 
 /// Rename a shortcut and move all of its grid art to the new crc32 appid.
-pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>) -> RenameResult {
+pub fn rename_game(game: &LibraryGame, new_name: &str) -> RenameResult {
     let new_name = new_name.trim();
     if new_name.is_empty() {
         return RenameResult {
@@ -467,13 +467,12 @@ pub fn rename_game(game: &LibraryGame, new_name: &str, store_appid: Option<u64>)
             let _ = fs::rename(source, target);
         }
     }
+    // Drop any stored Steam match for the old and new shortcut appid: the
+    // renamed shortcut resolves its store id from its name again, the same
+    // way SteamGridDB does, so artwork follows the rename.
     let mut ids = read_game_ids();
-    let old_id = ids.remove(&game.appid.to_string());
-    if let Some(value) = store_appid.filter(|value| *value > 0) {
-        ids.insert(new_unsigned.to_string(), value);
-    } else if let Some(value) = old_id {
-        ids.insert(new_unsigned.to_string(), value);
-    }
+    ids.remove(&game.appid.to_string());
+    ids.remove(&new_unsigned.to_string());
     let _ = write_game_ids(&ids);
     RenameResult {
         ok: true,

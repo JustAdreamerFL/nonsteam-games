@@ -54,7 +54,6 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     remove_row.set_subtitle(&tr("Deletes the shortcut and its artwork."));
     remove.set_label(&tr("Remove"));
 
-    let saved_id = Rc::new(RefCell::new(steam::stored_store_appid(game)));
     save.set_visible(false);
 
     // One handler decided at click time: after a key is saved in the stacked
@@ -139,7 +138,6 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let dialog_for_save = dialog.clone();
     let refs_for_save = refs.clone();
     let game_for_save = game.clone();
-    let saved_id_for_save = saved_id.clone();
     let edit_toast_for_save = edit_toast.clone();
     save.connect_clicked(move |_| {
         let new_name = name_entry.text().trim().to_string();
@@ -149,9 +147,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             return;
         }
         if new_name != game_for_save.name {
-            // Keep the stored store app ID as it was: renaming must not
-            // change which Steam game the artwork belongs to.
-            let result = steam::rename_game(&game_for_save, &new_name, *saved_id_for_save.borrow());
+            let result = steam::rename_game(&game_for_save, &new_name);
             if result.ok {
                 let text = tr_args(
                     "Renamed to {name}. Restart Steam to see it.",
@@ -170,6 +166,22 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
     crate::present_dialog("edit", &dialog, &refs.window);
     ui_common::fit_dialog_to_content_later(&dialog);
+    // Start on the artwork banner so its Edit hover overlay is visible from
+    // the keyboard focus alone; it hides again when focus moves elsewhere.
+    let banner_focus = banner.button();
+    let banner_focus_attempts = Rc::new(Cell::new(0u32));
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+        if banner_focus.is_mapped() {
+            banner_focus.grab_focus();
+            return gtk::glib::ControlFlow::Break;
+        }
+        banner_focus_attempts.set(banner_focus_attempts.get() + 1);
+        if banner_focus_attempts.get() >= 20 {
+            gtk::glib::ControlFlow::Break
+        } else {
+            gtk::glib::ControlFlow::Continue
+        }
+    });
 
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_OPEN_VARIANTS").is_some() {

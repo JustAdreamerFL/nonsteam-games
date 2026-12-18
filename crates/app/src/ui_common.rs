@@ -1862,6 +1862,15 @@ fn retarget_height_animation(dialog: &adw::Dialog, to: i32) -> bool {
     true
 }
 
+thread_local! {
+    /// Dialogs with a running fit watch. Repeated fit calls (open, status
+    /// probe, expander toggle) reuse the existing watch instead of stacking
+    /// several 60 Hz measuring loops on one dialog, which froze the UI for a
+    /// moment and made the sheet height wobble.
+    static FIT_WATCHES: RefCell<Vec<glib::WeakRef<adw::Dialog>>> =
+        const { RefCell::new(Vec::new()) };
+}
+
 /// Fit a dialog whose content changed after it was shown. Adw.Dialog measures
 /// its child once, so content that lands later (artwork cards, a group that
 /// became visible, a page the flow returned to) only reports its real
@@ -1882,6 +1891,22 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
     // steered by the frame-rate watch below.
     if dialog.content_height() < 0 {
         settle_dialog_height(dialog);
+    }
+    let already_watching = FIT_WATCHES.with(|slot| {
+        let mut list = slot.borrow_mut();
+        list.retain(|watched| watched.upgrade().is_some());
+        if list
+            .iter()
+            .any(|watched| watched.upgrade().as_ref() == Some(dialog))
+        {
+            true
+        } else {
+            list.push(dialog.downgrade());
+            false
+        }
+    });
+    if already_watching {
+        return;
     }
     let watched = dialog.clone();
     let mut settled = 0u32;
@@ -1907,6 +1932,11 @@ pub fn fit_dialog_to_content_later(dialog: &adw::Dialog) {
         // page until the slide ends, so a watch allowed to stop after two
         // stable ticks would leave the sheet at the outgoing height for good.
         if (settled >= 2 && checks >= 22) || checks >= 90 {
+            FIT_WATCHES.with(|slot| {
+                slot.borrow_mut().retain(|entry| {
+                    entry.upgrade().is_some() && entry.upgrade().as_ref() != Some(&watched)
+                });
+            });
             glib::ControlFlow::Break
         } else {
             glib::ControlFlow::Continue

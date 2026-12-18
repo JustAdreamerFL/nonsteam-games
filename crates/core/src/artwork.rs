@@ -400,11 +400,15 @@ pub fn find_steam_game(name: &str) -> Option<SearchResult> {
             break;
         }
     }
-    matches.into_iter().max_by(|left, right| {
-        let left_score = strsim::jaro_winkler(&name.to_lowercase(), &left.name.to_lowercase());
-        let right_score = strsim::jaro_winkler(&name.to_lowercase(), &right.name.to_lowercase());
-        left_score.total_cmp(&right_score)
-    })
+    matches
+        .into_iter()
+        .filter(|candidate| crate::sgdb::same_game_name(&candidate.name, name))
+        .max_by(|left, right| {
+            let left_score = strsim::jaro_winkler(&name.to_lowercase(), &left.name.to_lowercase());
+            let right_score =
+                strsim::jaro_winkler(&name.to_lowercase(), &right.name.to_lowercase());
+            left_score.total_cmp(&right_score)
+        })
 }
 
 static LIBRARY_ART_CACHE: LazyLock<Mutex<BTreeMap<u64, BTreeMap<String, String>>>> =
