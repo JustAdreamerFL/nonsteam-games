@@ -100,12 +100,12 @@ impl WidgetImpl for LibraryGridImp {
                     child = card.next_sibling();
                 }
                 if count > 1 {
-                    // CSS `space-around` style distribution: extra width is
-                    // split equally around the cards (half gaps at the edges,
-                    // full gaps between) instead of only growing the side
-                    // margins. The row still measures itself, so the centred
-                    // allocation below places the edge halves.
-                    let spacing = ((width - count * CARD_WIDTH) / count).max(GAP);
+                    // Space-evenly distribution: the gap between cards is
+                    // never wider than the margin to the screen edges, which
+                    // is what CSS space-around would give (twice the edge
+                    // margin between cards). The n+1 equal gaps come out when
+                    // the centred row leaves half a gap at each edge.
+                    let spacing = ((width - count * CARD_WIDTH) / (count + 1)).max(GAP);
                     if row_box.spacing() != spacing {
                         row_box.set_spacing(spacing);
                     }
