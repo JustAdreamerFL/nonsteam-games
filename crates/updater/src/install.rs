@@ -386,9 +386,18 @@ impl InstallLayout {
             bail!("pending artifact hash changed");
         }
         let current = self.current_version()?;
-        if current == pending.version {
-            log.write("WARN", "pending version is already current");
+        let current_version = semver::Version::parse(&current)?;
+        let pending_version = semver::Version::parse(&pending.version)?;
+        if pending_version <= current_version {
+            log.write(
+                "WARN",
+                &format!(
+                    "pending {} is not newer than current {}; discarded",
+                    pending.version, current
+                ),
+            );
             remove_pending(self)?;
+            let _ = fs::remove_dir_all(self.staging_dir());
             return Ok(());
         }
         let target = self.versions_dir().join(&pending.version);
@@ -581,8 +590,11 @@ fn fetch_to_file_with_progress(
             File::open(&path).with_context(|| format!("open local {}", path.display()))?;
         return copy_with_progress(&mut reader, total, destination, progress);
     }
+    // The download itself has no time limit: slow links must still finish.
+    // Only the initial connection is bounded.
     let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(120))
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(None::<Duration>)
         .build()?;
     let mut response = client.get(url).send()?.error_for_status()?;
     let total = response.content_length();
@@ -633,7 +645,8 @@ pub fn fetch_manifest_bytes(url: &str) -> Result<Vec<u8>> {
         return fs::read(&path).with_context(|| format!("read local {}", path.display()));
     }
     let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(None::<Duration>)
         .build()?;
     let mut response = client.get(url).send()?.error_for_status()?;
     let mut bytes = Vec::new();

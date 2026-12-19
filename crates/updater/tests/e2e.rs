@@ -400,6 +400,41 @@ fn check_reuses_a_staged_update_without_the_network() -> Result<()> {
 }
 
 #[test]
+fn apply_never_downgrades_to_an_older_pending_version() -> Result<()> {
+    let (temp, layout) = setup_("1.0.0", "old")?;
+    let zip = temp.path().join("v2.zip");
+    make_zip(&zip, &[("nonsteam-games", "older pending")])?;
+    let manifest = Manifest {
+        schema: 1,
+        app: "test".into(),
+        channel: "stable".into(),
+        version: "2.0.0".into(),
+        min_supported: None,
+        released_at: None,
+        expires: None,
+        artifacts: vec![artifact("linux", "x86_64", "full", &zip, None, None)?],
+    };
+    let (manifest_path, sig_path) = write_manifest(temp.path(), &manifest)?;
+    layout.stage(
+        &file_url(&manifest_path),
+        &file_url(&sig_path),
+        &public_hex(),
+        "linux",
+        "x86_64",
+    )?;
+    // The user installs a newer version by hand while the older pending
+    // update is still on disk; the next launcher exit must not roll it back.
+    fs::create_dir_all(layout.versions_dir().join("3.0.0"))?;
+    fs::write(layout.current_path(), "3.0.0\n")?;
+    layout.apply()?;
+    assert_eq!(layout.current_version()?, "3.0.0");
+    assert!(!layout.versions_dir().join("2.0.0").exists());
+    assert!(!layout.pending_path().exists());
+    assert!(layout.pending()?.is_none());
+    Ok(())
+}
+
+#[test]
 fn logs_are_bounded_to_64k() -> Result<()> {
     let temp = TempDir::new()?;
     let log = CappedLog::new(temp.path())?;
