@@ -493,8 +493,8 @@ pub fn update_game(
     ids.remove(&new_unsigned.to_string());
     let _ = write_game_ids(&ids);
     let message = match (name_changed, exe_changed) {
-        (true, _) => format!("Renamed to {trimmed_name}. Restart Steam to see it."),
-        (false, true) => "Executable changed. Restart Steam to see it.".to_string(),
+        (true, _) => format!("Renamed to {trimmed_name}."),
+        (false, true) => "Executable changed.".to_string(),
         (false, false) => "No changes.".to_string(),
     };
     RenameResult {
@@ -539,10 +539,25 @@ pub fn delete_game_full(
     let backup = backup(&shortcuts_path)?;
     write_shortcuts(&shortcuts_path, &entries)?;
     let grid = paths::grid_dir(&config);
+    let removed_assets = remove_grid_assets(&grid, appid)?;
+    Ok(DeleteResult {
+        ok: true,
+        appid,
+        name: name.clone(),
+        backup,
+        removed_assets: removed_assets.clone(),
+        message: format!("Removed {name} from Steam."),
+    })
+}
+
+/// Delete the grid artwork files belonging to a shortcut appid, without
+/// touching shortcuts.vdf. Used by live removal, where Steam itself persists
+/// the shortcut list.
+pub fn remove_grid_assets(grid: &Path, appid: u32) -> Result<Vec<String>> {
     let mut removed_assets = Vec::new();
     if grid.is_dir() {
         let prefixes = artwork::asset_delete_prefixes(appid);
-        for entry in fs::read_dir(&grid)? {
+        for entry in fs::read_dir(grid)? {
             let path = entry?.path();
             let Some(file_name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;
@@ -564,14 +579,7 @@ pub fn delete_game_full(
             }
         }
     }
-    Ok(DeleteResult {
-        ok: true,
-        appid,
-        name: name.clone(),
-        backup,
-        removed_assets: removed_assets.clone(),
-        message: format!("Removed {name} from Steam."),
-    })
+    Ok(removed_assets)
 }
 
 pub fn list_games(root: &Path, prefer_user: Option<&str>) -> Result<Vec<LibraryGame>> {

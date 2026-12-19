@@ -52,6 +52,13 @@ thread_local! {
 
 type Guid = windows_sys::core::GUID;
 
+fn guid_eq(left: &Guid, right: &Guid) -> bool {
+    left.data1 == right.data1
+        && left.data2 == right.data2
+        && left.data3 == right.data3
+        && left.data4 == right.data4
+}
+
 /// `IDropTarget` vtable layout (oleidl.h): IUnknown's three methods followed
 /// by DragEnter, DragOver, DragLeave and Drop.
 #[repr(C)]
@@ -107,9 +114,7 @@ unsafe extern "system" fn target_query_interface(
             return E_NOINTERFACE;
         }
         let id = *riid;
-        if id.data1 == IID_IUNKNOWN.data1 && id.data4 == IID_IUNKNOWN.data4
-            || id.data1 == IID_IDROPTARGET.data1 && id.data4 == IID_IDROPTARGET.data4
-        {
+        if guid_eq(&id, &IID_IUNKNOWN) || guid_eq(&id, &IID_IDROPTARGET) {
             *out = this as *mut c_void;
             target_add_ref(this);
             S_OK

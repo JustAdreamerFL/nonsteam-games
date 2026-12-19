@@ -176,6 +176,9 @@ static SEARCH_TITLE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?s)<span class="title">(.*?)</span>"#).unwrap());
 static SEARCH_IMG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?s)<img[^>]+src="([^"]+)""#).unwrap());
+static HTML_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
+static PREFIX_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(test|zzz|debug|demo)\s*[-:]\s*").unwrap());
 
 static CLIENT: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
     reqwest::blocking::Client::builder()
@@ -217,7 +220,7 @@ pub fn search(term: &str) -> Result<Vec<SearchResult>> {
 }
 
 fn html_text(fragment: &str) -> String {
-    let without_tags = Regex::new(r"<[^>]+>").unwrap().replace_all(fragment, " ");
+    let without_tags = HTML_TAG.replace_all(fragment, " ");
     html_unescape(&without_tags)
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -385,11 +388,7 @@ pub fn app_details(appid: u64) -> Option<SearchResult> {
 
 pub fn find_steam_game(name: &str) -> Option<SearchResult> {
     let mut names = vec![name.to_string()];
-    let cleaned = Regex::new(r"(?i)^(test|zzz|debug|demo)\s*[-:]\s*")
-        .unwrap()
-        .replace(name, "")
-        .trim()
-        .to_string();
+    let cleaned = PREFIX_TAG.replace(name, "").trim().to_string();
     if !cleaned.is_empty() && cleaned != name {
         names.push(cleaned);
     }

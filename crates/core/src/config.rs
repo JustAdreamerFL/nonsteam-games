@@ -103,8 +103,26 @@ pub fn write_private(file: &str, text: &str) -> std::io::Result<PathBuf> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&path, text)?;
-    restrict_permissions(&path)?;
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut handle = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)?;
+        handle.write_all(text.as_bytes())?;
+        // Creation already uses 0600; also tighten a file that pre-existed
+        // with wider permissions.
+        restrict_permissions(&path)?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(&path, text)?;
+        restrict_permissions(&path)?;
+    }
     Ok(path)
 }
 

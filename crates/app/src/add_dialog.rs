@@ -4,7 +4,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::{artwork, detection, paths, steam};
+use nonsteam_core::{artwork, detection, live_artwork, paths, steam};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -1009,21 +1009,47 @@ fn build_review_page(
                 let user = paths::active_user(&root, None);
                 let path = exe.ok_or_else(|| tr("Choose an executable first."))?;
                 let exe = path.to_string_lossy().into_owned();
-                // Steam may stay open: the shortcut is written to
-                // shortcuts.vdf and the artwork to the grid directory just
-                // like rename, delete and icon updates already do, and the
-                // success toast tells the user to restart Steam to see it.
-                let result =
-                    steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", false)
-                        .map_err(|error| error.to_string())?;
+                let config = paths::config_dir(&root, user.as_deref())
+                    .ok_or_else(|| tr("No Steam user config found"))?;
+                let grid = paths::grid_dir(&config);
+                let shortcuts_path = config.join("shortcuts.vdf");
+                let steam_running = paths::steam_running();
+                let appid = if steam_running {
+                    // Steam keeps the shortcut list in memory and rewrites
+                    // shortcuts.vdf from it, so writing the file while Steam
+                    // is open only makes the app see a shortcut Steam drops
+                    // again. Add it through Steam's own live API instead.
+                    if !live_artwork::enabled() {
+                        return Err(tr(
+                            "Steam is running. Close it first or enable live artwork in Preferences.",
+                        ));
+                    }
+                    if !live_artwork::probe() {
+                        return Err(tr(
+                            "Steam is running without live artwork. Restart Steam once or close it first.",
+                        ));
+                    }
+                    let start_dir = path
+                        .parent()
+                        .map(|parent| parent.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    live_artwork::add_shortcut_live(&name, &exe, &start_dir, "")
+                        .map_err(|error| error.to_string())?
+                } else {
+                    let result =
+                        steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", true)
+                            .map_err(|error| error.to_string())?;
+                    result.appid
+                };
+                let _ = paths::ensure_dir(&grid);
                 // Keep the Steam match on the shortcut so the editor resolves
                 // the same artwork later instead of guessing again from the
                 // name. None clears an old entry for a reused appid.
-                let _ = steam::set_store_appid(result.appid, catalog_value.store_id);
+                let _ = steam::set_store_appid(appid, catalog_value.store_id);
                 let results = artwork::build_assets(
                     &catalog_value.art,
-                    result.appid,
-                    &result.grid_dir,
+                    appid,
+                    &grid,
                     catalog_value.store_id,
                     &choices,
                     None,
@@ -1036,13 +1062,31 @@ fn build_review_page(
                     .map(|result| format!("{}: {}", result.key, result.error))
                     .collect();
                 if !failures.is_empty() {
-                    artwork::generate_placeholder_art(&name, result.appid, &result.grid_dir);
+                    artwork::generate_placeholder_art(&name, appid, &grid);
                 }
-                let _ = steam::update_shortcut_icon(
-                    result.appid,
-                    &result.grid_dir.join(format!("{}_icon.png", result.appid)),
-                );
-                Ok(tr_args("Added {name} to your library.", &[("name", &name)]))
+                if steam_running {
+                    // Steam persists the new shortcut to shortcuts.vdf right
+                    // after AddShortcut; wait for that flush so the library
+                    // refresh below sees the card.
+                    for _ in 0..30 {
+                        if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
+                            && entries.iter().any(|(id, _)| *id == appid)
+                        {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    let _ = live_artwork::apply_all_installed(appid, &grid);
+                } else {
+                    let _ = steam::update_shortcut_icon(
+                        appid,
+                        &grid.join(format!("{appid}_icon.png")),
+                    );
+                }
+                Ok(tr_args(
+                    "Added {name} to your library.",
+                    &[("name", &name)],
+                ))
             },
             move |result| match result {
                 Ok(message) => {
