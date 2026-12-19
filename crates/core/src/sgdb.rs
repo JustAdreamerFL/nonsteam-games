@@ -63,13 +63,7 @@ pub fn api_key() -> String {
             return value.trim().to_string();
         }
     }
-    let legacy = config::home()
-        .join(".hermes")
-        .join("secrets")
-        .join("steamgriddb-api-key");
-    std::fs::read_to_string(legacy)
-        .map(|value| value.trim().to_string())
-        .unwrap_or_default()
+    String::new()
 }
 
 pub fn has_key() -> bool {

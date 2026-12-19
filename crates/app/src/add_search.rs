@@ -84,6 +84,7 @@ pub fn build_search_page(
             // The spinner lives in the page body, not in the list: a spinner
             // row would show up a frame late and read as a result.
             results_spinner.set_visible(true);
+            results_group.set_description(Some(&tr("Pick the game that matches your executable.")));
             // The results group is taller than the empty page, and the row list
             // changes again when Steam answers, so the sheet follows both.
             ui_common::fit_dialog_to_content_later(&dialog);
@@ -129,6 +130,8 @@ pub fn build_search_page(
                             }
                         }
                         Err(error) => {
+                            // The group description is markup (adw-preferences-group.ui
+                            // sets use-markup), so escape the error text.
                             results_group.set_description(Some(&glib::markup_escape_text(
                                 &format!("{}: {error}", tr("Search failed")),
                             )));

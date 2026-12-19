@@ -177,17 +177,58 @@ pub fn write_shortcuts(path: &Path, entries: &[(u32, VdfMap)]) -> Result<()> {
     vdf::write_file(path, &root)
 }
 
+const BACKUPS_KEPT: usize = 5;
+
 fn backup(path: &Path) -> Result<Option<PathBuf>> {
     if !path.is_file() {
         return Ok(None);
     }
+    // Milliseconds plus a collision suffix: an add calls apply and then the
+    // icon update within the same operation, and the second backup must not
+    // overwrite the pre-change copy.
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_secs())
+        .map(|value| value.as_millis())
         .unwrap_or(0);
-    let target = path.with_extension(format!("vdf.bak-{stamp}"));
+    let mut target = path.with_extension(format!("vdf.bak-{stamp}"));
+    let mut suffix = 1u32;
+    while target.exists() {
+        target = path.with_extension(format!("vdf.bak-{stamp}-{suffix}"));
+        suffix += 1;
+    }
     fs::copy(path, &target).with_context(|| format!("backup {}", path.display()))?;
+    prune_backups(path);
     Ok(Some(target))
+}
+
+fn prune_backups(path: &Path) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    let prefix = format!("{file_name}.bak-");
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    let mut backups: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            if !name.to_str().is_some_and(|name| name.starts_with(&prefix)) {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, entry.path()))
+        })
+        .collect();
+    // Oldest first; the file name breaks ties within the same timestamp.
+    backups.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    let excess = backups.len().saturating_sub(BACKUPS_KEPT);
+    for (_, old) in backups.iter().take(excess) {
+        let _ = fs::remove_file(old);
+    }
 }
 
 pub fn apply_game(
@@ -428,18 +469,12 @@ pub fn update_game(
     }
     if new_unsigned != game.appid {
         entry.insert("appid".into(), VdfValue::Int(new_signed));
-        if let Some(old_icon) = entry
+        if let Some(updated) = entry
             .get("icon")
             .and_then(VdfValue::as_str)
-            .map(str::to_string)
-            && old_icon.contains(&game.appid.to_string())
+            .and_then(|icon| retarget_icon(icon, game.appid, new_unsigned))
         {
-            entry.insert(
-                "icon".into(),
-                VdfValue::String(
-                    old_icon.replace(&game.appid.to_string(), &new_unsigned.to_string()),
-                ),
-            );
+            entry.insert("icon".into(), VdfValue::String(updated));
         }
     }
     if let Err(error) = write_shortcuts(&shortcuts_path, &entries) {
@@ -470,6 +505,17 @@ pub fn update_game(
         backup,
         message,
     }
+}
+
+/// Rewrite the appid prefix of the icon file name only. The directory part
+/// stays untouched, so a folder whose name happens to contain the old id
+/// (or a longer number) is never altered.
+fn retarget_icon(icon: &str, old_appid: u32, new_appid: u32) -> Option<String> {
+    let split = icon.rfind(['/', '\\']).map(|index| index + 1).unwrap_or(0);
+    let (dir, name) = icon.split_at(split);
+    let old_prefix = format!("{old_appid}_");
+    let rest = name.strip_prefix(&old_prefix)?;
+    Some(format!("{dir}{new_appid}_{rest}"))
 }
 
 pub fn delete_game_full(
@@ -638,6 +684,55 @@ mod tests {
                 .grid_dir
                 .join(format!("{}p.png", result.appid))
                 .exists()
+        );
+    }
+
+    #[test]
+    fn backups_get_unique_names_and_are_pruned() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("shortcuts.vdf");
+        fs::write(&path, b"before").unwrap();
+        let first = backup(&path).unwrap().unwrap();
+        fs::write(&path, b"after").unwrap();
+        let second = backup(&path).unwrap().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(&first).unwrap(), b"before");
+        assert_eq!(fs::read(&second).unwrap(), b"after");
+
+        for index in 0..8 {
+            fs::write(&path, format!("state {index}")).unwrap();
+            backup(&path).unwrap();
+        }
+        let kept = fs::read_dir(temp.path())
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with("shortcuts.vdf.bak-"))
+            })
+            .count();
+        assert_eq!(kept, BACKUPS_KEPT);
+    }
+
+    #[test]
+    fn icon_retarget_only_touches_the_file_name() {
+        assert_eq!(
+            retarget_icon("/tmp/12345/grid/12345_icon.png", 12345, 67890).as_deref(),
+            Some("/tmp/12345/grid/67890_icon.png")
+        );
+        assert_eq!(
+            retarget_icon(r"C:\12345\grid\12345_icon.png", 12345, 67890).as_deref(),
+            Some(r"C:\12345\grid\67890_icon.png")
+        );
+        assert_eq!(
+            retarget_icon("/tmp/grid/my-own-icon.ico", 12345, 67890),
+            None
+        );
+        assert_eq!(
+            retarget_icon("/tmp/grid/123456_icon.png", 12345, 67890),
+            None
         );
     }
 }

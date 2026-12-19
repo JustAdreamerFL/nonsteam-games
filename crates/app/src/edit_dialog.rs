@@ -772,7 +772,7 @@ fn open_variant_editor(
                 }
                 let icon = grid.join(format!("{}_icon.png", game.appid));
                 let _ = steam::update_shortcut_icon(game.appid, &icon);
-                if !live_artwork::enabled() {
+                if !live_artwork::enabled() || !nonsteam_core::paths::steam_running() {
                     return Ok(tr("Artwork saved. Restart Steam to see it."));
                 }
                 match live_artwork::apply_installed(game.appid, &grid, Some(&only)) {
