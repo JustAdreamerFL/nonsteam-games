@@ -31,21 +31,19 @@ pub fn steam_root() -> Option<PathBuf> {
         // Steam can be installed on any drive. The installer records its
         // location in the registry (SteamPath/InstallPath), which is the only
         // reliable source when the user picked E:\Steam or similar instead
-        // of the default Program Files folder.
+        // of the default Program Files folder. A stale registry value or a
+        // leftover folder with caches but no steam.exe must not win over the
+        // real installation.
         for path in windows_registry_steam_paths() {
-            if path.is_dir() {
+            if looks_like_steam_root(&path) {
                 return Some(path);
             }
         }
-        let mut default_candidates = Vec::new();
         for key in ["PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"] {
             if let Ok(base) = env::var(key) {
                 let path = PathBuf::from(base).join("Steam");
-                if path.is_dir() {
-                    if looks_like_steam_root(&path) {
-                        return Some(path);
-                    }
-                    default_candidates.push(path);
+                if looks_like_steam_root(&path) {
+                    return Some(path);
                 }
             }
         }
@@ -53,9 +51,6 @@ pub fn steam_root() -> Option<PathBuf> {
         // Steam on E:\Steam is found even when the registry entries were
         // removed or the app runs without registry access.
         if let Some(path) = scan_drives_for_steam() {
-            return Some(path);
-        }
-        if let Some(path) = default_candidates.into_iter().next() {
             return Some(path);
         }
     }
@@ -73,9 +68,10 @@ pub fn steam_root() -> Option<PathBuf> {
 
 #[cfg(target_os = "windows")]
 fn looks_like_steam_root(path: &Path) -> bool {
-    path.join("userdata").is_dir()
-        || path.join("steamapps").is_dir()
-        || path.join("steam.exe").is_file()
+    // Every Windows Steam installation has steam.exe at its root. userdata
+    // or steamapps folders can stay behind as caches on an old drive after
+    // Steam is removed there, and must not make that folder a Steam root.
+    path.join("steam.exe").is_file()
 }
 
 #[cfg(target_os = "windows")]
@@ -351,5 +347,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(active_user(root, None).as_deref(), Some("222"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn steam_root_needs_steam_exe_not_leftover_cache_folders() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::create_dir_all(root.join("userdata").join("111").join("config")).unwrap();
+        std::fs::create_dir_all(root.join("steamapps")).unwrap();
+        assert!(!looks_like_steam_root(root));
+        std::fs::write(root.join("steam.exe"), b"MZ").unwrap();
+        assert!(looks_like_steam_root(root));
     }
 }
