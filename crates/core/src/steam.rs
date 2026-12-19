@@ -164,6 +164,44 @@ pub fn shortcut_from_map(appid: u32, map: &VdfMap) -> Shortcut {
     }
 }
 
+fn same_shortcut_exe(left: &str, right: &str) -> bool {
+    let left = left.trim().trim_matches('"');
+    let right = right.trim().trim_matches('"');
+    #[cfg(target_os = "windows")]
+    {
+        left.replace('/', "\\")
+            .eq_ignore_ascii_case(&right.replace('/', "\\"))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        left == right
+    }
+}
+
+/// Every shortcut in `entries` with the same executable and name. Direct
+/// writes always land on one deterministic appid, while Steam's live
+/// AddShortcut assigns a fresh appid each call, so an add must reuse an
+/// existing matching shortcut instead of creating a duplicate.
+pub fn duplicate_shortcut_appids(entries: &[(u32, VdfMap)], exe: &str, name: &str) -> Vec<u32> {
+    let wanted_name = name.trim();
+    entries
+        .iter()
+        .filter(|(_, map)| {
+            let existing_name = map
+                .get("AppName")
+                .and_then(VdfValue::as_str)
+                .unwrap_or_default()
+                .trim();
+            let existing_exe = map
+                .get("Exe")
+                .and_then(VdfValue::as_str)
+                .unwrap_or_default();
+            existing_name == wanted_name && same_shortcut_exe(existing_exe, exe)
+        })
+        .map(|(appid, _)| *appid)
+        .collect()
+}
+
 pub fn write_shortcuts(path: &Path, entries: &[(u32, VdfMap)]) -> Result<()> {
     let mut shortcuts = VdfMap::new();
     for (index, (_, map)) in entries.iter().enumerate() {
@@ -742,5 +780,29 @@ mod tests {
             retarget_icon("/tmp/grid/123456_icon.png", 12345, 67890),
             None
         );
+    }
+
+    #[test]
+    fn duplicate_shortcut_appids_matches_same_exe_and_name() {
+        let entry = |name: &str, exe: &str| {
+            let mut map = VdfMap::new();
+            map.insert("AppName".into(), VdfValue::String(name.into()));
+            map.insert("Exe".into(), VdfValue::String(format!("\"{exe}\"")));
+            map
+        };
+        let entries = vec![
+            (10, entry("Game", r"C:\Games\game.exe")),
+            (20, entry("Game", r"C:\Games\game.exe")),
+            (30, entry("Other", r"C:\Games\game.exe")),
+        ];
+        assert_eq!(
+            duplicate_shortcut_appids(&entries, r"C:\Games\game.exe", "Game"),
+            vec![10, 20]
+        );
+        assert_eq!(
+            duplicate_shortcut_appids(&entries, r"C:\Games\game.exe", "Other"),
+            vec![30]
+        );
+        assert!(duplicate_shortcut_appids(&entries, r"C:\Games\missing.exe", "Game").is_empty());
     }
 }

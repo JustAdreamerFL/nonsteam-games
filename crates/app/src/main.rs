@@ -405,6 +405,33 @@ fn ensure_dialog_toast_overlay(dialog: &adw::Dialog) {
     dialog.set_child(Some(&overlay));
 }
 
+/// Toast that tells the user Steam has to be closed while live artwork is
+/// off, with an action that closes the sheet and opens Preferences focused on
+/// the live artwork switch.
+pub(crate) fn toast_enable_live(
+    refs: &Rc<UiRefs>,
+    overlay: &adw::ToastOverlay,
+    close_dialog: Option<&adw::Dialog>,
+    text: &str,
+) {
+    let toast = ui_common::new_toast(text);
+    toast.set_button_label(Some(&tr("Enable live artwork")));
+    let refs = refs.clone();
+    let close_dialog = close_dialog.cloned();
+    toast.connect_button_clicked(move |_| {
+        if let Some(dialog) = &close_dialog {
+            dialog.close();
+        }
+        let refs = refs.clone();
+        // Let the closing sheet finish before Preferences presents over the
+        // main window, otherwise both are briefly stacked.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(160), move || {
+            preferences_dialog::open_preferences_dialog_focus_live(&refs);
+        });
+    });
+    overlay.add_toast(toast);
+}
+
 /// Show a toast on the topmost open dialog that has a toast target, or on the
 /// main window when no dialog is open. Returns whether a dialog took it.
 pub(crate) fn toast_in_context(refs: &Rc<UiRefs>, text: &str) -> bool {

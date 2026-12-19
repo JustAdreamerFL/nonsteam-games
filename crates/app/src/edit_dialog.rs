@@ -233,9 +233,12 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 .map(|path| path.to_string_lossy().into_owned());
             if nonsteam_core::paths::steam_running() {
                 if !nonsteam_core::live_artwork::enabled() {
-                    edit_toast_for_save.add_toast(ui_common::new_toast(&tr(
-                        "Steam is running. Close it first or enable live artwork in Preferences.",
-                    )));
+                    crate::toast_enable_live(
+                        &refs_for_save,
+                        &edit_toast_for_save,
+                        Some(&dialog_for_save),
+                        &tr("Steam is running. Close it first or enable live artwork in Preferences."),
+                    );
                     return;
                 }
                 if !nonsteam_core::live_artwork::probe() {

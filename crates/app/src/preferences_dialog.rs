@@ -15,6 +15,15 @@ use crate::update;
 use crate::{UiRefs, ui_builder, ui_common};
 
 pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
+    open_preferences_dialog_with(refs, check_now, false);
+}
+
+/// Open Preferences from a toast action and reveal the live artwork switch.
+pub fn open_preferences_dialog_focus_live(refs: &Rc<UiRefs>) {
+    open_preferences_dialog_with(refs, false, true);
+}
+
+fn open_preferences_dialog_with(refs: &Rc<UiRefs>, check_now: bool, focus_live: bool) {
     let builder = ui_builder("preferences");
     let dialog: adw::PreferencesDialog = builder
         .object("preferences_dialog")
@@ -292,6 +301,12 @@ pub fn open_preferences_dialog(refs: &Rc<UiRefs>, check_now: bool) {
     // shown, so keep fitting while the content settles. Without this the sheet
     // opens at its pre-settle height and the last row needs a scroll.
     ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
+    if focus_live {
+        let live_expander = live_expander.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(180), move || {
+            live_expander.set_expanded(true);
+        });
+    }
 }
 
 /// Escape closes Preferences from anywhere while it is open. libadwaita's

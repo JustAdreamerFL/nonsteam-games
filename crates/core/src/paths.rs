@@ -199,52 +199,118 @@ pub fn userdata_dirs(root: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+#[derive(Default)]
+struct LoginAccount {
+    id: String,
+    most_recent: bool,
+    auto_login: bool,
+    timestamp: u64,
+}
+
+fn login_accounts(path: &Path) -> Vec<LoginAccount> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut users: Vec<LoginAccount> = Vec::new();
+    let mut current: Option<usize> = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('"') {
+            continue;
+        }
+        let quoted: Vec<&str> = trimmed.split('"').collect();
+        let Some(key) = quoted.get(1).copied() else {
+            continue;
+        };
+        if key.len() == 17 && key.chars().all(|ch| ch.is_ascii_digit()) {
+            users.push(LoginAccount {
+                id: key.to_string(),
+                ..LoginAccount::default()
+            });
+            current = Some(users.len() - 1);
+        } else if let Some(index) = current {
+            let value = quoted.get(3).map(|value| value.trim()).unwrap_or("");
+            match key {
+                "MostRecent" => users[index].most_recent = value == "1",
+                "AutoLogin" => users[index].auto_login = value == "1",
+                "timestamp" => users[index].timestamp = value.parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    users
+}
+
+fn account_config_exists(root: &Path, steam_id: &str) -> Option<String> {
+    let full = steam_id.parse::<u64>().ok()?;
+    let account = (full & 0xFFFF_FFFF).to_string();
+    root.join("userdata")
+        .join(&account)
+        .join("config")
+        .is_dir()
+        .then_some(account)
+}
+
 fn login_user(root: &Path) -> Option<String> {
     for candidate in [
         root.join("config/loginusers.vdf"),
         root.join("userdata/loginusers.vdf"),
     ] {
-        let Ok(text) = std::fs::read_to_string(candidate) else {
+        let users = login_accounts(&candidate);
+        if users.is_empty() {
             continue;
-        };
-        let mut users: Vec<(String, bool)> = Vec::new();
-        let mut current: Option<usize> = None;
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if !trimmed.starts_with('"') {
-                continue;
-            }
-            let quoted: Vec<&str> = trimmed.split('"').collect();
-            let Some(key) = quoted.get(1).copied() else {
-                continue;
-            };
-            if key.len() == 17 && key.chars().all(|ch| ch.is_ascii_digit()) {
-                users.push((key.to_string(), false));
-                current = Some(users.len() - 1);
-            } else if key == "MostRecent"
-                && quoted.get(3).is_some_and(|value| value.trim() == "1")
-                && let Some(index) = current
-            {
-                users[index].1 = true;
-            }
         }
-        // The active Steam account is the one marked MostRecent; its
-        // userdata folder must exist. Picking the last id in the file was
-        // wrong on machines with more than one saved Steam account.
-        for (steam_id, most_recent) in users {
-            if !most_recent {
-                continue;
-            }
-            let Ok(full) = steam_id.parse::<u64>() else {
-                continue;
-            };
-            let account = (full & 0xFFFF_FFFF).to_string();
-            if root.join("userdata").join(&account).join("config").is_dir() {
-                return Some(account);
-            }
+        let existing = |user: &&LoginAccount| account_config_exists(root, &user.id).is_some();
+        // MostRecent marks the active account, but this Steam build can omit
+        // the field (for example after it rewrites loginusers.vdf on login).
+        // AutoLogin and then the freshest login timestamp are the fallbacks;
+        // never pick by userdata folder name, whose numeric order has no
+        // relation to which account is logged in.
+        if let Some(account) = users
+            .iter()
+            .filter(|user| user.most_recent)
+            .filter(existing)
+            .max_by_key(|user| user.timestamp)
+            .and_then(|user| account_config_exists(root, &user.id))
+        {
+            return Some(account);
+        }
+        if let Some(account) = users
+            .iter()
+            .filter(|user| user.timestamp > 0)
+            .filter(existing)
+            .max_by_key(|user| user.timestamp)
+            .and_then(|user| account_config_exists(root, &user.id))
+        {
+            return Some(account);
+        }
+        if let Some(account) = users
+            .iter()
+            .filter(|user| user.auto_login)
+            .filter(existing)
+            .max_by_key(|user| user.timestamp)
+            .and_then(|user| account_config_exists(root, &user.id))
+        {
+            return Some(account);
         }
     }
     None
+}
+
+fn newest_userdata_account(root: &Path, available: &[String]) -> Option<String> {
+    let mut best: Option<(std::time::SystemTime, String)> = None;
+    for user in available.iter().filter(|value| value.as_str() != "0") {
+        let config = root.join("userdata").join(user).join("config");
+        let modified = std::fs::metadata(config.join("shortcuts.vdf"))
+            .and_then(|meta| meta.modified())
+            .or_else(|_| std::fs::metadata(&config).and_then(|meta| meta.modified()));
+        if let Ok(modified) = modified
+            && best.as_ref().is_none_or(|(newest, _)| modified > *newest)
+        {
+            best = Some((modified, user.clone()));
+        }
+    }
+    best.map(|(_, user)| user)
 }
 
 pub fn active_user(root: &Path, preferred: Option<&str>) -> Option<String> {
@@ -261,10 +327,13 @@ pub fn active_user(root: &Path, preferred: Option<&str>) -> Option<String> {
     if let Some(user) = login_user(root) {
         return Some(user);
     }
-    available
-        .iter()
-        .find(|value| value.as_str() != "0")
-        .cloned()
+    newest_userdata_account(root, &available)
+        .or_else(|| {
+            available
+                .iter()
+                .find(|value| value.as_str() != "0")
+                .cloned()
+        })
         .or_else(|| available.first().cloned())
 }
 
@@ -343,6 +412,50 @@ mod tests {
                 "\"users\"\n{{\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\"b\"\n\t\t\"MostRecent\"\t\"1\"\n\t}}\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\"a\"\n\t\t\"MostRecent\"\t\"0\"\n\t}}\n}}\n",
                 base + 222,
                 base + 111
+            ),
+        )
+        .unwrap();
+        assert_eq!(active_user(root, None).as_deref(), Some("222"));
+    }
+
+    #[test]
+    fn falls_back_to_auto_login_without_most_recent() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for account in ["111", "222"] {
+            std::fs::create_dir_all(root.join("userdata").join(account).join("config")).unwrap();
+        }
+        let config = root.join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let base: u64 = 76561197960265728;
+        std::fs::write(
+            config.join("loginusers.vdf"),
+            format!(
+                "\"users\"\n{{\n\t\"{}\"\n\t{{\n\t\t\"AutoLogin\"\t\t\"0\"\n\t}}\n\t\"{}\"\n\t{{\n\t\t\"AutoLogin\"\t\t\"1\"\n\t}}\n}}\n",
+                base + 111,
+                base + 222
+            ),
+        )
+        .unwrap();
+        assert_eq!(active_user(root, None).as_deref(), Some("222"));
+    }
+
+    #[test]
+    fn newest_login_timestamp_beats_a_stale_auto_login_flag() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for account in ["111", "222"] {
+            std::fs::create_dir_all(root.join("userdata").join(account).join("config")).unwrap();
+        }
+        let config = root.join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let base: u64 = 76561197960265728;
+        std::fs::write(
+            config.join("loginusers.vdf"),
+            format!(
+                "\"users\"\n{{\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\t\"a\"\n\t\t\"AutoLogin\"\t\t\"1\"\n\t\t\"timestamp\"\t\t\"100\"\n\t}}\n\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\t\"b\"\n\t\t\"AutoLogin\"\t\t\"0\"\n\t\t\"timestamp\"\t\t\"200\"\n\t}}\n}}\n",
+                base + 111,
+                base + 222
             ),
         )
         .unwrap();

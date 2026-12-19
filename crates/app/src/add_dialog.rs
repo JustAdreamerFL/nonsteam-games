@@ -616,6 +616,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     if let Some(root) = dialog.child() {
         crate::flow_keys::install_enter_activates_button(&root);
     }
+    install_add_escape(&dialog, &navigation, &refs.window);
     // One drop target on the content overlay covers every page and sees the
     // drop even while the visual drop hint is shown above it; the hint itself
     // has no controller, so it cannot steal or reject the release.
@@ -691,6 +692,58 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     }
 }
 
+/// Escape goes back one page inside the Add Game navigation and closes the
+/// dialog on its first page, matching every other dialog's Escape close even
+/// when focus sits in an entry or a list row.
+fn install_add_escape(
+    dialog: &adw::Dialog,
+    navigation: &adw::NavigationView,
+    window: &adw::ApplicationWindow,
+) {
+    let Some(root) = dialog.child() else {
+        return;
+    };
+    let dialog_weak = dialog.downgrade();
+    let navigation_weak = navigation.downgrade();
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, key, _, state| {
+        if key != gdk::Key::Escape
+            || state.intersects(
+                gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::ALT_MASK
+                    | gdk::ModifierType::META_MASK,
+            )
+        {
+            return glib::Propagation::Proceed;
+        }
+        if let Some(navigation) = navigation_weak.upgrade()
+            && navigation.visible_page_tag().as_deref() != Some("add-select")
+        {
+            let _ = navigation.pop();
+            return glib::Propagation::Stop;
+        }
+        if let Some(dialog) = dialog_weak.upgrade() {
+            dialog.close();
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    root.add_controller(keys.clone());
+    window.add_controller(keys.clone());
+    let root_weak = root.downgrade();
+    let window_weak = window.downgrade();
+    let keys_cleanup = keys.clone();
+    dialog.connect_closed(move |_| {
+        if let Some(window) = window_weak.upgrade() {
+            window.remove_controller(&keys_cleanup);
+        }
+        if let Some(root) = root_weak.upgrade() {
+            root.remove_controller(&keys_cleanup);
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_review_page(
     refs: &Rc<UiRefs>,
@@ -744,7 +797,7 @@ fn build_review_page(
     if std::env::var_os("NONSTEAM_TEST_ADD_ANOTHER").is_some() {
         add_another.set_active(true);
     }
-    install.set_sensitive(false);
+    let pending_install = Rc::new(Cell::new(false));
 
     // The cards wrap to the width the sheet actually gets: at a full-size
     // dialog that is the designed three columns, in a bottom-sheet breakout
@@ -925,6 +978,7 @@ fn build_review_page(
     let catalog_for_load = catalog.clone();
     let rebuild_for_load = rebuild.clone();
     let install_for_load = install.clone();
+    let pending_for_load = pending_install.clone();
     let toast_for_load = toast_overlay.clone();
     let focus_first_slot_for_load = focus_first_slot.clone();
     #[allow(unused_variables)]
@@ -948,6 +1002,12 @@ fn build_review_page(
             *catalog_for_load.borrow_mut() = Some(catalog_value);
             rebuild_for_load();
             install_for_load.set_sensitive(true);
+            if pending_for_load.replace(false) {
+                // A first click while the artwork was still loading must not
+                // be lost: run the install now that the catalog is ready.
+                install_for_load.emit_clicked();
+                return;
+            }
             focus_first_slot_for_load();
             #[cfg(debug_assertions)]
             if std::env::var_os("NONSTEAM_TEST_INSTALL").is_some() {
@@ -985,8 +1045,23 @@ fn build_review_page(
     let add_toast_for_click = toast_overlay.clone();
     let navigation_for_install = navigation.clone();
     let reset_form_for_click = reset_form.clone();
+    let pending_install_for_click = pending_install.clone();
+    let install_for_click_after_load = install.clone();
     install.connect_clicked(move |_| {
+        if paths::steam_running() && !live_artwork::enabled() {
+            crate::toast_enable_live(
+                &refs_for_click,
+                &add_toast_for_click,
+                Some(&dialog_for_click),
+                &tr("Steam is running. Close it first or enable live artwork in Preferences."),
+            );
+            return;
+        }
         let Some(catalog_value) = catalog_for_click.borrow().clone() else {
+            // Artwork is still loading: remember the click and let the load
+            // completion run it instead of silently dropping the first press.
+            pending_install_for_click.set(true);
+            install_for_click_after_load.set_sensitive(false);
             return;
         };
         let choices = choices_for_click.borrow().clone();
@@ -1029,12 +1104,25 @@ fn build_review_page(
                             "Steam is running without live artwork. Restart Steam once or close it first.",
                         ));
                     }
-                    let start_dir = path
-                        .parent()
-                        .map(|parent| parent.to_string_lossy().into_owned())
+                    let existing = steam::read_shortcuts(&shortcuts_path)
+                        .map(|entries| steam::duplicate_shortcut_appids(&entries, &exe, &name))
                         .unwrap_or_default();
-                    live_artwork::add_shortcut_live(&name, &exe, &start_dir, "")
-                        .map_err(|error| error.to_string())?
+                    if let Some((keep, extras)) = existing.split_first() {
+                        // Steam's AddShortcut always allocates a fresh app id.
+                        // Reuse the matching shortcut and remove duplicates
+                        // left by earlier live adds instead of stacking copies.
+                        for duplicate in extras {
+                            let _ = live_artwork::remove_shortcut_live(*duplicate);
+                        }
+                        *keep
+                    } else {
+                        let start_dir = path
+                            .parent()
+                            .map(|parent| parent.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        live_artwork::add_shortcut_live(&name, &exe, &start_dir, "")
+                            .map_err(|error| error.to_string())?
+                    }
                 } else {
                     let result =
                         steam::apply_game_with_check(&root, user.as_deref(), &exe, &name, "", true)
@@ -1103,13 +1191,24 @@ fn build_review_page(
                     }
                 }
                 Err(error) => {
-                    ui_common::toast(
-                        &add_toast_for_cb,
-                        &tr_args(
-                            "Couldn't add {name}: {error}",
-                            &[("name", &name_for_error), ("error", &error)],
-                        ),
-                    );
+                    if error
+                        == tr("Steam is running. Close it first or enable live artwork in Preferences.")
+                    {
+                        crate::toast_enable_live(
+                            &refs,
+                            &add_toast_for_cb,
+                            Some(&dialog),
+                            &error,
+                        );
+                    } else {
+                        ui_common::toast(
+                            &add_toast_for_cb,
+                            &tr_args(
+                                "Couldn't add {name}: {error}",
+                                &[("name", &name_for_error), ("error", &error)],
+                            ),
+                        );
+                    }
                     busy_for_cb.set_busy(false);
                     add_another.set_sensitive(true);
                 }
