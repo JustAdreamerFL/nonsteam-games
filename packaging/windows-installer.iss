@@ -217,6 +217,53 @@ begin
   end;
 end;
 
+procedure RestartUninstallerForTheme();
+var
+  BatPath: String;
+  Content: AnsiString;
+  ResultCode: Integer;
+begin
+  if UninstallSilent or HighContrastActive then
+    Exit;
+  if ThemeIsDark = IsWinDark then
+    Exit;
+  if Pos('/NOSTYLE', Uppercase(GetCmdTail)) > 0 then
+    Exit;
+
+  { The uninstaller is a short-lived second phase holding the .dat file
+    exclusively, so it cannot launch a second copy of itself directly.
+    Abort this instance and let a delayed helper start a silent uninstaller
+    once the lock is released; the user already confirmed the uninstall. }
+  BatPath := ExpandConstant('{localappdata}\Temp\nsg-uninstall-theme.cmd');
+  Content := '@echo off' + #13#10 +
+    'ping -n 3 127.0.0.1 >nul' + #13#10 +
+    'start "" "' + ExpandConstant('{uninstallexe}') + '" /SILENT' + #13#10 +
+    'del "%~f0"' + #13#10;
+  if not SaveStringToFile(BatPath, Content, False) then begin
+    Log('Theme restart: could not write uninstall helper');
+    Exit;
+  end;
+  Log('Restarting Uninstall for theme change');
+  if not Exec(
+    ExpandConstant('{cmd}'),
+    '/C "' + BatPath + '"',
+    '',
+    SW_HIDE,
+    ewNoWait,
+    ResultCode
+  ) then begin
+    Log('Theme restart: could not start uninstall helper: ' + SysErrorMessage(ResultCode));
+    Exit;
+  end;
+  Abort;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep in [usAppMutexCheck, usUninstall] then
+    RestartUninstallerForTheme;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
