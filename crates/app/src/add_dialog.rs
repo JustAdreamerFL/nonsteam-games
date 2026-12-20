@@ -776,6 +776,63 @@ fn build_review_page(
     }
     let pending_install = Rc::new(Cell::new(false));
 
+    // A click on Create Shortcut that lands while the page is still sliding in
+    // is dropped: the navigation view puts a shield over its pages for the
+    // whole transition, so the press never reaches the button. The footer
+    // button shares the corner Continue was just clicked in, so a quick
+    // second click right after Continue fell into that window and the button
+    // looked dead until the next click. Catch presses on the navigation view
+    // in the capture phase while the page is showing and, when the press is
+    // on the button as it is drawn at that moment, run its action.
+    let page_showing = Rc::new(Cell::new(false));
+    {
+        let page_showing = page_showing.clone();
+        page.connect_showing(move |_| page_showing.set(true));
+    }
+    {
+        let page_showing = page_showing.clone();
+        page.connect_shown(move |_| page_showing.set(false));
+    }
+    let transition_click = gtk::GestureClick::new();
+    transition_click.set_button(gdk::BUTTON_PRIMARY);
+    transition_click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    {
+        let page_showing = page_showing.clone();
+        let install = install.clone();
+        let navigation_weak = navigation.downgrade();
+        transition_click.connect_pressed(move |gesture, _, x, y| {
+            if !page_showing.get() {
+                return;
+            }
+            let Some(navigation) = navigation_weak.upgrade() else {
+                return;
+            };
+            let inside = install.compute_bounds(&navigation).is_some_and(|bounds| {
+                x >= f64::from(bounds.x())
+                    && x < f64::from(bounds.x() + bounds.width())
+                    && y >= f64::from(bounds.y())
+                    && y < f64::from(bounds.y() + bounds.height())
+            });
+            #[cfg(debug_assertions)]
+            crate::flow_keys::trace(&format!(
+                "TRANSITION-PRESS x={x:.0} y={y:.0} inside={inside}"
+            ));
+            if inside {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                install.emit_clicked();
+            }
+        });
+    }
+    navigation.add_controller(transition_click.clone());
+    {
+        let navigation_weak = navigation.downgrade();
+        page.connect_destroy(move |_| {
+            if let Some(navigation) = navigation_weak.upgrade() {
+                navigation.remove_controller(&transition_click);
+            }
+        });
+    }
+
     // The cards wrap to the width the sheet actually gets: at a full-size
     // dialog that is the designed three columns, in a bottom-sheet breakout
     // in a narrow window it is two or one instead of a clipped third column.
@@ -954,6 +1011,7 @@ fn build_review_page(
     let load_selected = selected.clone();
     let catalog_for_load = catalog.clone();
     let rebuild_for_load = rebuild.clone();
+    let install_busy_for_load = install_busy.clone();
     let install_for_load = install.clone();
     let pending_for_load = pending_install.clone();
     let toast_for_load = toast_overlay.clone();
@@ -981,7 +1039,10 @@ fn build_review_page(
             install_for_load.set_sensitive(true);
             if pending_for_load.replace(false) {
                 // A first click while the artwork was still loading must not
-                // be lost: run the install now that the catalog is ready.
+                // be lost: run the install now that the catalog is ready. The
+                // button carried the spinner while waiting, so the click
+                // visibly registered from the first press.
+                install_busy_for_load.set_busy(false);
                 install_for_load.emit_clicked();
                 return;
             }
@@ -1023,7 +1084,7 @@ fn build_review_page(
     let navigation_for_install = navigation.clone();
     let reset_form_for_click = reset_form.clone();
     let pending_install_for_click = pending_install.clone();
-    let install_for_click_after_load = install.clone();
+    let install_busy_for_pending = install_busy.clone();
     install.connect_clicked(move |_| {
         if paths::steam_running() && !live_artwork::enabled() {
             crate::toast_enable_live(
@@ -1037,8 +1098,10 @@ fn build_review_page(
         let Some(catalog_value) = catalog_for_click.borrow().clone() else {
             // Artwork is still loading: remember the click and let the load
             // completion run it instead of silently dropping the first press.
+            // The spinning button shows that the click registered and waits
+            // for the artwork instead of looking dead.
             pending_install_for_click.set(true);
-            install_for_click_after_load.set_sensitive(false);
+            install_busy_for_pending.set_busy(true);
             return;
         };
         let choices = choices_for_click.borrow().clone();
