@@ -263,7 +263,7 @@ fn login_user(root: &Path) -> Option<String> {
         let existing = |user: &&LoginAccount| account_config_exists(root, &user.id).is_some();
         // MostRecent marks the active account, but this Steam build can omit
         // the field (for example after it rewrites loginusers.vdf on login).
-        // AutoLogin and then the freshest login timestamp are the fallbacks;
+        // The freshest login timestamp and then AutoLogin are the fallbacks;
         // never pick by userdata folder name, whose numeric order has no
         // relation to which account is logged in.
         if let Some(account) = users
