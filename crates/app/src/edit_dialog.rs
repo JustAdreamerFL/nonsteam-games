@@ -256,6 +256,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         .add_toast(ui_common::new_toast(&format!("{error}")));
                     return;
                 }
+                if name_changed {
+                    let _ = steam::set_store_appid(game_for_save.appid, None);
+                }
                 if let Some(root) = nonsteam_core::paths::steam_root()
                     && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
                 {
