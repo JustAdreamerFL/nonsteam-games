@@ -64,13 +64,13 @@ Type: files; Name: "{app}\current.txt"
 Type: files; Name: "{app}\update.json"
 
 [Code]
-function SetTimer(hWnd: HWND; nIDEvent: UINT_PTR; uElapse: UINT; lpTimerFunc: NativeInt): UINT_PTR;
+function SetTimer(hWnd, nIDEvent, uElapse, lpTimerFunc: Longword): Longword;
 external 'SetTimer@user32.dll stdcall';
-function KillTimer(hWnd: HWND; nIDEvent: UINT_PTR): BOOL;
+function KillTimer(hWnd, nIDEvent: Longword): BOOL;
 external 'KillTimer@user32.dll stdcall';
 
 var
-  ThemeTimer: UINT_PTR;
+  ThemeTimer: Longword;
   ThemeRestartPending: Boolean;
   ResumePage: Integer;
   ResumeDir: String;
@@ -126,7 +126,7 @@ begin
     end;
 end;
 
-procedure ThemeTimerProc(Arg1: HWND; Arg2: UINT; Arg3: UINT_PTR; Arg4: DWORD);
+procedure ThemeTimerProc(Arg1, Arg2, Arg3, Arg4: Longword);
 var
   Params: String;
   ResultCode: Integer;
