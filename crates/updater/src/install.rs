@@ -646,7 +646,7 @@ pub fn fetch_manifest_bytes(url: &str) -> Result<Vec<u8>> {
     }
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(30))
-        .timeout(None::<Duration>)
+        .timeout(Duration::from_secs(30))
         .build()?;
     let mut response = client.get(url).send()?.error_for_status()?;
     let mut bytes = Vec::new();
