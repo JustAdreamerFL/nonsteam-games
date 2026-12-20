@@ -167,7 +167,7 @@ begin
   Log('Restarting Setup for theme change: ' + Params);
   { Exec refuses to launch Setup itself before installation starts, so start
     it through cmd with start, which also gives it its own process. }
-  if not Exec(
+  if Exec(
     ExpandConstant('{cmd}'),
     '/C start "" "' + ExpandConstant('{srcexe}') + '" ' + Params,
     '',
@@ -175,8 +175,15 @@ begin
     ewNoWait,
     ResultCode
   ) then
+    WizardForm.Close
+  else begin
+    ThemeRestartPending := False;
+    if ThemeTimer <> 0 then begin
+      KillTimer(0, ThemeTimer);
+      ThemeTimer := 0;
+    end;
     Log('Theme restart: could not start Setup: ' + SysErrorMessage(ResultCode));
-  WizardForm.Close;
+  end;
 end;
 
 procedure InitializeWizard();
@@ -219,8 +226,6 @@ end;
 
 procedure RestartUninstallerForTheme();
 var
-  BatPath: String;
-  Content: AnsiString;
   ResultCode: Integer;
 begin
   if UninstallSilent or HighContrastActive then
@@ -232,21 +237,12 @@ begin
 
   { The uninstaller is a short-lived second phase holding the .dat file
     exclusively, so it cannot launch a second copy of itself directly.
-    Abort this instance and let a delayed helper start a silent uninstaller
+    Abort this instance and let a delayed command start a silent uninstaller
     once the lock is released; the user already confirmed the uninstall. }
-  BatPath := ExpandConstant('{localappdata}\Temp\nsg-uninstall-theme.cmd');
-  Content := '@echo off' + #13#10 +
-    'ping -n 3 127.0.0.1 >nul' + #13#10 +
-    'start "" "' + ExpandConstant('{uninstallexe}') + '" /SILENT' + #13#10 +
-    'del "%~f0"' + #13#10;
-  if not SaveStringToFile(BatPath, Content, False) then begin
-    Log('Theme restart: could not write uninstall helper');
-    Exit;
-  end;
   Log('Restarting Uninstall for theme change');
   if not Exec(
     ExpandConstant('{cmd}'),
-    '/C "' + BatPath + '"',
+    '/C ping -n 3 127.0.0.1 >nul & start "" "' + ExpandConstant('{uninstallexe}') + '" /SILENT',
     '',
     SW_HIDE,
     ewNoWait,
