@@ -616,7 +616,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     if let Some(root) = dialog.child() {
         crate::flow_keys::install_enter_activates_button(&root);
     }
-    install_add_escape(&dialog, &navigation, &refs.window);
+    install_add_escape(&dialog, &navigation);
     // One drop target on the content overlay covers every page and sees the
     // drop even while the visual drop hint is shown above it; the hint itself
     // has no controller, so it cannot steal or reject the release.
@@ -690,11 +690,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 /// Escape goes back one page inside the Add Game navigation and closes the
 /// dialog on its first page, matching every other dialog's Escape close even
 /// when focus sits in an entry or a list row.
-fn install_add_escape(
-    dialog: &adw::Dialog,
-    navigation: &adw::NavigationView,
-    window: &adw::ApplicationWindow,
-) {
+fn install_add_escape(dialog: &adw::Dialog, navigation: &adw::NavigationView) {
     let Some(root) = dialog.child() else {
         return;
     };
@@ -725,14 +721,9 @@ fn install_add_escape(
         glib::Propagation::Proceed
     });
     root.add_controller(keys.clone());
-    window.add_controller(keys.clone());
     let root_weak = root.downgrade();
-    let window_weak = window.downgrade();
     let keys_cleanup = keys.clone();
     dialog.connect_closed(move |_| {
-        if let Some(window) = window_weak.upgrade() {
-            window.remove_controller(&keys_cleanup);
-        }
         if let Some(root) = root_weak.upgrade() {
             root.remove_controller(&keys_cleanup);
         }

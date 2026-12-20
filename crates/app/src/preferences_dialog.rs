@@ -295,7 +295,7 @@ fn open_preferences_dialog_with(refs: &Rc<UiRefs>, check_now: bool, focus_live: 
 
     let refs_closed = refs.clone();
     dialog.connect_closed(move |_| live_status::refresh_banner(&refs_closed));
-    install_escape_close(&dialog, &refs.window);
+    install_escape_close(&dialog);
     crate::present_dialog("preferences", dialog.upcast_ref(), &refs.window);
     // The status row and the expander can change height after the sheet is
     // shown, so keep fitting while the content settles. Without this the sheet
@@ -312,7 +312,7 @@ fn open_preferences_dialog_with(refs: &Rc<UiRefs>, check_now: bool, focus_live: 
 /// Escape closes Preferences from anywhere while it is open. libadwaita's
 /// own Escape shortcut lives on the dialog's managed scope and stops firing
 /// when an expanded row's child takes focus away from it.
-fn install_escape_close(dialog: &adw::PreferencesDialog, window: &adw::ApplicationWindow) {
+fn install_escape_close(dialog: &adw::PreferencesDialog) {
     let Some(root) = dialog.child() else {
         return;
     };
@@ -334,14 +334,9 @@ fn install_escape_close(dialog: &adw::PreferencesDialog, window: &adw::Applicati
         gtk::glib::Propagation::Proceed
     });
     root.add_controller(keys.clone());
-    window.add_controller(keys.clone());
     let root_weak = root.downgrade();
-    let window_weak = window.downgrade();
     let keys_cleanup = keys.clone();
     dialog.connect_closed(move |_| {
-        if let Some(window) = window_weak.upgrade() {
-            window.remove_controller(&keys_cleanup);
-        }
         if let Some(root) = root_weak.upgrade() {
             root.remove_controller(&keys_cleanup);
         }
