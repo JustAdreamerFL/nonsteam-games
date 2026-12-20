@@ -791,8 +791,8 @@
           elements.download.setAttribute("tabindex", "-1");
           elements.download.removeAttribute("title");
           const unsupportedLabel = device ? device.osLabel : "this device";
-          elements.download.setAttribute("aria-label", `Not available for ${unsupportedLabel}`);
-          elements.downloadLabel.textContent = `Not available for ${unsupportedLabel}`;
+          elements.download.setAttribute("aria-label", `Not currently available for ${unsupportedLabel}`);
+          elements.downloadLabel.textContent = `Not currently available for ${unsupportedLabel}`;
         }
 
         elements.split.classList.toggle("single", !showSplit);
