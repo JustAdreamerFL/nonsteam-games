@@ -14,22 +14,12 @@ use crate::ui_common;
 
 pub fn build_search_page(
     dialog: &adw::Dialog,
-    navigation: &adw::NavigationView,
     initial_query: &str,
     on_pick: Rc<dyn Fn(artwork::SearchResult)>,
 ) -> adw::NavigationPage {
     let builder = ui_builder("add-search");
     let page: adw::NavigationPage = builder.object("search_page").expect("search page");
     let search_title: adw::WindowTitle = builder.object("search_title").expect("search title");
-    let search_back: gtk::Button = builder
-        .object("search_back_button")
-        .expect("search back button");
-    {
-        let navigation = navigation.clone();
-        search_back.connect_clicked(move |_| {
-            navigation.pop();
-        });
-    }
     let search_group: adw::PreferencesGroup = builder.object("search_group").expect("search group");
     let query_row: adw::EntryRow = builder.object("query_row").expect("query row");
     let results_group: adw::PreferencesGroup =

@@ -213,7 +213,17 @@ impl Cdp {
                         bail!("CEF error: {error}");
                     }
                     if let Some(exception) = value.pointer("/result/exceptionDetails") {
-                        bail!("Steam rejected the artwork call: {exception}");
+                        let message = exception
+                            .pointer("/exception/description")
+                            .and_then(Value::as_str)
+                            .or_else(|| exception.get("text").and_then(Value::as_str))
+                            .or_else(|| {
+                                exception
+                                    .pointer("/exception/className")
+                                    .and_then(Value::as_str)
+                            })
+                            .unwrap_or("unknown error");
+                        bail!("Steam CEF call failed: {message}");
                     }
                     return Ok(value
                         .pointer("/result/result/value")
@@ -313,19 +323,43 @@ pub fn add_shortcut_live(
     let launch_options = js_string(launch_options)?;
     let expression = format!(
         r#"(async () => {{
-  const id = await SteamClient.Apps.AddShortcut({name}, {exe}, {start_dir}, {launch_options});
-  if (!id) return "";
-  const deadline = Date.now() + 1200;
-  while (!appStore.GetAppOverviewByAppID(id) && Date.now() < deadline) {{
-    await new Promise(resolve => setTimeout(resolve, 100));
+  const describe = (e) => {{
+    if (typeof e === "string") return e;
+    if (e && typeof e.message === "string" && e.message) return e.message;
+    try {{ return JSON.stringify(e); }} catch (_) {{ return String(e); }}
+  }};
+  try {{
+    let id;
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt++) {{
+      try {{
+        id = await SteamClient.Apps.AddShortcut({name}, {exe}, {start_dir}, {launch_options});
+        lastError = undefined;
+        break;
+      }} catch (e) {{
+        lastError = e;
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }}
+    }}
+    if (lastError !== undefined) return "[[error]] " + describe(lastError);
+    if (!id) return "";
+    const deadline = Date.now() + 1200;
+    while (!appStore.GetAppOverviewByAppID(id) && Date.now() < deadline) {{
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }}
+    try {{ await SteamClient.Apps.SetShortcutName(id, {name}); }} catch (e) {{}}
+    try {{ await SteamClient.Apps.SetShortcutExe(id, {exe}); }} catch (e) {{}}
+    try {{ await SteamClient.Apps.SetShortcutStartDir(id, {start_dir}); }} catch (e) {{}}
+    return String(id >>> 0);
+  }} catch (e) {{
+    return "[[error]] " + describe(e);
   }}
-  try {{ await SteamClient.Apps.SetShortcutName(id, {name}); }} catch (e) {{}}
-  try {{ await SteamClient.Apps.SetShortcutExe(id, {exe}); }} catch (e) {{}}
-  try {{ await SteamClient.Apps.SetShortcutStartDir(id, {start_dir}); }} catch (e) {{}}
-  return String(id >>> 0);
 }})()"#
     );
     let value = cdp.evaluate(&expression)?;
+    if let Some(error) = value.strip_prefix("[[error]] ") {
+        bail!("Steam rejected AddShortcut: {error}");
+    }
     let appid = value
         .trim()
         .parse::<u32>()

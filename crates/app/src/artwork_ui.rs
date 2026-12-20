@@ -936,17 +936,8 @@ pub fn open_picker_page(
     let builder = crate::ui_builder("picker-page");
     let page: adw::NavigationPage = builder.object("picker_page").expect("picker page");
     let picker_title: adw::WindowTitle = builder.object("picker_title").expect("picker title");
-    let picker_back: gtk::Button = builder
-        .object("picker_back_button")
-        .expect("picker back button");
     page.set_title(&slot_label(spec.key));
     picker_title.set_title(&slot_label(spec.key));
-    {
-        let navigation = navigation.clone();
-        picker_back.connect_clicked(move |_| {
-            navigation.pop();
-        });
-    }
     let popped = Rc::new(Cell::new(false));
     {
         let popped = popped.clone();

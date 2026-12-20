@@ -19,6 +19,12 @@ const CARD_HEIGHT: i32 = 330;
 const GAP: i32 = 12;
 /// Page margin around the rows, inside the grid widget's own size.
 const PAGE_MARGIN: i32 = 18;
+/// Half of the title bar height. The grid is centred inside the scroller
+/// below the header bar, so measured against the whole window the blank area
+/// above a short stack reads larger than the one below. Pull the centred
+/// stack up by up to this much while there is slack, making the visual top
+/// and bottom whitespace equal.
+const HEADER_BALANCE: i32 = 24;
 /// Smallest size the grid reports horizontally: two cards side by side (the
 /// window floor the grid always had, with the cards at
 /// `columns_for_width`'s minimum of two at that width once decorations are
@@ -87,10 +93,13 @@ impl WidgetImpl for LibraryGridImp {
         self.parent_size_allocate(width, height, baseline);
         let rows: Vec<gtk::Widget> = self.rows.borrow().clone();
         let (_, natural_height) = self.natural_size();
-        // Shorter than the viewport: the stack sits in the middle.
-        // Taller: allocation height equals natural height and the
-        // scroller owns the scrolling, so the offset is just the margin.
-        let mut y = PAGE_MARGIN + ((height - natural_height) / 2).max(0);
+        // Shorter than the viewport: the stack sits in the middle, shifted
+        // up by up to half the header bar so the blank space measured from
+        // the window edges is balanced. Taller: allocation height equals
+        // natural height and the scroller owns the scrolling, so the offset
+        // is just the margin.
+        let slack = ((height - natural_height) / 2).max(0);
+        let mut y = PAGE_MARGIN + slack - slack.min(HEADER_BALANCE);
         for row in &rows {
             if let Ok(row_box) = row.clone().downcast::<gtk::Box>() {
                 let mut count = 0;

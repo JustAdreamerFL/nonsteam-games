@@ -540,7 +540,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 display_match(picked);
                 go_to_artwork();
             });
-            let page = add_search::build_search_page(&dialog, &navigation, &query, on_pick);
+            let page = add_search::build_search_page(&dialog, &query, on_pick);
             dialog.set_title(&tr("Search Steam"));
             navigation.push(&page);
             // The sheet takes the search page's height in this same tick,
@@ -655,12 +655,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             if let Some(query) = search {
                 let query = query.to_string_lossy().to_string();
                 glib::timeout_add_seconds_local_once(2, move || {
-                    let page = add_search::build_search_page(
-                        &dialog,
-                        &navigation,
-                        &query,
-                        Rc::new(|_| {}),
-                    );
+                    let page = add_search::build_search_page(&dialog, &query, Rc::new(|_| {}));
                     dialog.set_title(&tr("Search Steam"));
                     navigation.push(&page);
                     ui_common::fit_dialog_now(&dialog);
@@ -758,15 +753,6 @@ fn build_review_page(
     let builder = ui_builder("add-artwork");
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
     let artwork_title: adw::WindowTitle = builder.object("artwork_title").expect("artwork title");
-    let artwork_back: gtk::Button = builder
-        .object("artwork_back_button")
-        .expect("artwork back button");
-    {
-        let navigation = navigation.clone();
-        artwork_back.connect_clicked(move |_| {
-            navigation.pop();
-        });
-    }
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
     let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
     let install: gtk::Button = builder.object("install_button").expect("install button");

@@ -100,8 +100,6 @@ thread_local! {
     /// topmost one before it closes the window itself.
     static DIALOG_STACK: RefCell<Vec<DialogEntry>> =
         const { RefCell::new(Vec::new()) };
-    static LIVE_BANNER: RefCell<Option<glib::WeakRef<adw::Banner>>> =
-        const { RefCell::new(None) };
     /// Cards with a hover fade still in flight, so a fast in and out retargets
     /// the same card instead of stacking two animations on it.
     static HOVER_ANIMATIONS: RefCell<Vec<(glib::WeakRef<gtk::Widget>, adw::TimedAnimation)>> =
@@ -349,29 +347,6 @@ pub(crate) fn dialog_open(kind: &str) -> bool {
     })
 }
 
-pub(crate) fn remember_live_banner(banner: &adw::Banner) {
-    let weak = glib::WeakRef::new();
-    weak.set(Some(banner));
-    LIVE_BANNER.with(|slot| *slot.borrow_mut() = Some(weak));
-}
-
-fn hide_live_banner() {
-    LIVE_BANNER.with(|slot| {
-        if let Some(banner) = slot.borrow().as_ref().and_then(|weak| weak.upgrade()) {
-            banner.set_revealed(false);
-        }
-    });
-}
-
-pub(crate) fn dialog_is_open() -> bool {
-    DIALOG_STACK.with(|stack| {
-        stack
-            .borrow()
-            .iter()
-            .any(|entry| entry.handle.upgrade().is_some())
-    })
-}
-
 fn find_toast_overlay(widget: &gtk::Widget) -> Option<adw::ToastOverlay> {
     if let Ok(overlay) = widget.clone().downcast::<adw::ToastOverlay>() {
         return Some(overlay);
@@ -471,7 +446,6 @@ pub(crate) fn present_dialog(
         return false;
     }
     ensure_dialog_toast_overlay(dialog);
-    hide_live_banner();
     // Pin the fitting height from measures before the stock presentation
     // animation draws its first frame, so the sheet never steps to its
     // fitting height a frame into the slide. About keeps libadwaita's own
@@ -652,7 +626,6 @@ fn build_ui(app: &adw::Application) {
 
     window.set_title(Some(&tr("nonsteam games")));
     window_title.set_title(&tr("nonsteam games"));
-    remember_live_banner(&cef_banner);
     add.set_tooltip_text(Some(&tr("Add a non-Steam game")));
     menu_button.set_tooltip_text(Some(&tr("Main menu")));
     empty_page.set_title(&tr("No non-Steam games"));

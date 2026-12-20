@@ -192,11 +192,15 @@ pub fn duplicate_shortcut_appids(entries: &[(u32, VdfMap)], exe: &str, name: &st
                 .and_then(VdfValue::as_str)
                 .unwrap_or_default()
                 .trim();
+            #[cfg(target_os = "windows")]
+            let names_match = existing_name.to_lowercase() == wanted_name.to_lowercase();
+            #[cfg(not(target_os = "windows"))]
+            let names_match = existing_name == wanted_name;
             let existing_exe = map
                 .get("Exe")
                 .and_then(VdfValue::as_str)
                 .unwrap_or_default();
-            existing_name == wanted_name && same_shortcut_exe(existing_exe, exe)
+            names_match && same_shortcut_exe(existing_exe, exe)
         })
         .map(|(appid, _)| *appid)
         .collect()
