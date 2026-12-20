@@ -2,35 +2,35 @@
   "schema": 1,
   "app": "nonsteam-games",
   "channel": "stable",
-  "version": "0.3.90",
-  "released_at": "2026-12-20T16:53:52+00:00",
-  "expires": "2027-04-19T16:53:52+00:00",
+  "version": "0.3.91",
+  "released_at": "2026-12-20T17:37:17+00:00",
+  "expires": "2027-04-19T17:37:17+00:00",
   "artifacts": [
     {
       "os": "linux",
       "arch": "aarch64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.90/NonSteamGames-0.3.90-linux-aarch64-portable.zip",
-      "size": 3096286,
-      "sha256": "6bf4d09acd6a327353b385f72175ca4edfe81c9e5418bf163e036c05341f7ad4",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.91/NonSteamGames-0.3.91-linux-aarch64-portable.zip",
+      "size": 3099585,
+      "sha256": "0cc2fb12adffaef4017c1cc32e8ebcdfbd7c0575e3f363e5e546bde0cb0e81b5",
       "format": "zip"
     },
     {
       "os": "linux",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.90/NonSteamGames-0.3.90-linux-x86_64-portable.zip",
-      "size": 3330171,
-      "sha256": "972f27b3776e6e2337fe342681d70f8e1366e23078869c158a251519df69c21d",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.91/NonSteamGames-0.3.91-linux-x86_64-portable.zip",
+      "size": 3335989,
+      "sha256": "37520f220f63e1e5ca98f3b70dedaa6d3ee3bd67ff3d53b7e18e917e2dfb5aac",
       "format": "zip"
     },
     {
       "os": "windows",
       "arch": "x86_64",
       "kind": "full",
-      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.90/NonSteamGames-0.3.90-win64-x86_64-portable.zip",
-      "size": 32668294,
-      "sha256": "f4667d6a734b00204a928a9fb32c3abe50cd4a8d5fd22f0cf3c2bb053b4df05d",
+      "url": "https://github.com/JustAdreamerFL/nonsteam-games/releases/download/v0.3.91/NonSteamGames-0.3.91-win64-x86_64-portable.zip",
+      "size": 32671875,
+      "sha256": "df589df9f8aa71ce82dfdabfc1b5abdfa8f2cf3e3690f864d042af054c18458a",
       "format": "zip"
     }
   ]
