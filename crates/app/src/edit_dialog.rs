@@ -70,6 +70,22 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     remove.set_label(&tr("Remove"));
 
     save.set_visible(false);
+    let save_busy = ui_common::BusyButton::new(&save);
+    let remove_busy = ui_common::BusyButton::new(&remove);
+    let set_edit_busy: Rc<dyn Fn(bool)> = {
+        let name_entry = name_entry.clone();
+        let exe_button = exe_button.clone();
+        let reset = reset.clone();
+        let save = save.clone();
+        let remove = remove.clone();
+        Rc::new(move |busy: bool| {
+            name_entry.set_sensitive(!busy);
+            exe_button.set_sensitive(!busy);
+            reset.set_sensitive(!busy);
+            save.set_sensitive(!busy);
+            remove.set_sensitive(!busy);
+        })
+    };
 
     // One handler decided at click time: after a key is saved in the stacked
     // setup dialog the same card opens the variant editor, and the edit
@@ -107,26 +123,22 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let refs_for_reset = refs.clone();
     let game_for_reset = game.clone();
     let dialog_for_reset = dialog.clone();
-    let edit_toast_for_reset = edit_toast.clone();
     reset.connect_clicked(move |_| {
-        confirm_reset(
-            &refs_for_reset,
-            &game_for_reset,
-            &dialog_for_reset,
-            &edit_toast_for_reset,
-        );
+        confirm_reset(&refs_for_reset, &game_for_reset, &dialog_for_reset);
     });
 
     let refs_for_remove = refs.clone();
     let game_for_remove = game.clone();
     let dialog_for_remove = dialog.clone();
-    let edit_toast_for_remove = edit_toast.clone();
+    let remove_busy_for_click = remove_busy.clone();
+    let set_busy_for_remove = set_edit_busy.clone();
     remove.connect_clicked(move |_| {
         confirm_remove(
             &refs_for_remove,
             &game_for_remove,
             &dialog_for_remove,
-            &edit_toast_for_remove,
+            &remove_busy_for_click,
+            &set_busy_for_remove,
         );
     });
 
@@ -217,6 +229,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let edit_toast_for_save = edit_toast.clone();
     let chosen_exe = chosen_exe.clone();
     let name_entry = name_entry.clone();
+    let save_busy_for_click = save_busy.clone();
+    let set_busy_for_save = set_edit_busy.clone();
     save.connect_clicked(move |_| {
         let new_name = name_entry.text().trim().to_string();
         if new_name.is_empty() {
@@ -227,102 +241,117 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let new_exe = chosen_exe.borrow().clone();
         let exe_changed = exe_dirty(&chosen_exe, &game_for_save.exe);
         let name_changed = new_name != game_for_save.name;
-        if name_changed || exe_changed {
-            let exe_text = new_exe
-                .as_ref()
-                .map(|path| path.to_string_lossy().into_owned());
-            if nonsteam_core::paths::steam_running() {
-                if !nonsteam_core::live_artwork::enabled() {
-                    crate::toast_enable_live(
-                        &refs_for_save,
-                        &edit_toast_for_save,
-                        Some(&dialog_for_save),
-                        &tr("Steam is running. Close it first or enable live artwork in Preferences."),
-                    );
-                    return;
-                }
-                if !nonsteam_core::live_artwork::probe() {
-                    edit_toast_for_save.add_toast(ui_common::new_toast(&tr(
-                        "Steam is running without live artwork. Restart Steam once or close it first.",
-                    )));
-                    return;
-                }
-                if let Err(error) = nonsteam_core::live_artwork::update_shortcut_live(
-                    game_for_save.appid,
-                    name_changed.then_some(new_name.as_str()),
-                    exe_changed.then_some(exe_text.as_deref().unwrap_or_default()),
-                ) {
-                    edit_toast_for_save
-                        .add_toast(ui_common::new_toast(&format!("{error}")));
-                    return;
-                }
-                if name_changed {
-                    let _ = steam::set_store_appid(game_for_save.appid, None);
-                }
-                if let Some(root) = nonsteam_core::paths::steam_root()
-                    && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
-                {
-                    let shortcuts_path = config.join("shortcuts.vdf");
-                    let new_exe_wait = exe_changed.then(|| exe_text.clone().unwrap_or_default());
-                    for _ in 0..30 {
-                        if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
-                            && entries.iter().any(|(id, map)| {
-                                if *id != game_for_save.appid {
-                                    return false;
-                                }
-                                let name_ok = !name_changed
-                                    || map
-                                        .get("AppName")
-                                        .and_then(|value| value.as_str())
-                                        .is_some_and(|value| value == new_name);
-                                let exe_ok = new_exe_wait.as_deref().is_none_or(|exe| {
-                                    map.get("Exe")
-                                        .and_then(|value| value.as_str())
-                                        .map(|value| value.trim_matches('"'))
-                                        .is_some_and(|value| value == exe)
-                                });
-                                name_ok && exe_ok
-                            })
-                        {
-                            break;
+        if !(name_changed || exe_changed) {
+            dialog_for_save.close();
+            return;
+        }
+        let exe_text = new_exe
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned());
+        if nonsteam_core::paths::steam_running()
+            && !nonsteam_core::live_artwork::enabled()
+        {
+            crate::toast_enable_live(
+                &refs_for_save,
+                &edit_toast_for_save,
+                Some(&dialog_for_save),
+                &tr("Steam is running. Close it first or enable live artwork in Preferences."),
+            );
+            return;
+        }
+
+        set_busy_for_save(true);
+        save_busy_for_click.set_busy(true);
+        let work_game = game_for_save.clone();
+        let work_name = new_name.clone();
+        let work_exe = exe_text.clone();
+        let refs_done = refs_for_save.clone();
+        let dialog_done = dialog_for_save.clone();
+        let save_busy_done = save_busy_for_click.clone();
+        let set_busy_done = set_busy_for_save.clone();
+        ui_common::run_async(
+            move || -> Result<String, String> {
+                if nonsteam_core::paths::steam_running() {
+                    if !nonsteam_core::live_artwork::enabled() {
+                        return Err(tr(
+                            "Steam is running. Close it first or enable live artwork in Preferences.",
+                        ));
+                    }
+                    if !nonsteam_core::live_artwork::probe() {
+                        return Err(tr(
+                            "Steam is running without live artwork. Restart Steam once or close it first.",
+                        ));
+                    }
+                    nonsteam_core::live_artwork::update_shortcut_live(
+                        work_game.appid,
+                        name_changed.then_some(work_name.as_str()),
+                        exe_changed.then_some(work_exe.as_deref().unwrap_or_default()),
+                    )
+                    .map_err(|error| error.to_string())?;
+                    if name_changed {
+                        let _ = steam::set_store_appid(work_game.appid, None);
+                    }
+                    if let Some(root) = nonsteam_core::paths::steam_root()
+                        && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
+                    {
+                        let shortcuts_path = config.join("shortcuts.vdf");
+                        let new_exe_wait = exe_changed.then(|| work_exe.clone().unwrap_or_default());
+                        for _ in 0..30 {
+                            if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
+                                && entries.iter().any(|(id, map)| {
+                                    if *id != work_game.appid {
+                                        return false;
+                                    }
+                                    let name_ok = !name_changed
+                                        || map
+                                            .get("AppName")
+                                            .and_then(|value| value.as_str())
+                                            .is_some_and(|value| value == work_name);
+                                    let exe_ok = new_exe_wait.as_deref().is_none_or(|exe| {
+                                        map.get("Exe")
+                                            .and_then(|value| value.as_str())
+                                            .map(|value| value.trim_matches('"'))
+                                            .is_some_and(|value| value == exe)
+                                    });
+                                    name_ok && exe_ok
+                                })
+                            {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                } else {
+                    let result = steam::update_game(
+                        &work_game,
+                        name_changed.then_some(work_name.as_str()),
+                        work_exe.as_deref(),
+                    );
+                    if !result.ok {
+                        return Err(result.message);
                     }
                 }
-                let text = if name_changed && !exe_changed {
-                    tr_args("Renamed to {name}.", &[("name", &new_name)])
+                Ok(if name_changed && !exe_changed {
+                    tr_args("Renamed to {name}.", &[("name", &work_name)])
                 } else if exe_changed && !name_changed {
                     tr("Executable changed.").to_string()
                 } else {
                     tr("Changes saved.").to_string()
-                };
-                ui_common::toast(&refs_for_save.toast, &text);
-                dialog_for_save.close();
-                library::refresh(&refs_for_save);
-                return;
-            }
-            let result = steam::update_game(
-                &game_for_save,
-                name_changed.then_some(new_name.as_str()),
-                exe_text.as_deref(),
-            );
-            if result.ok {
-                let text = if name_changed && !exe_changed {
-                    tr_args("Renamed to {name}.", &[("name", &new_name)])
-                } else if exe_changed && !name_changed {
-                    tr("Executable changed.").to_string()
-                } else {
-                    tr("Changes saved.").to_string()
-                };
-                ui_common::toast(&refs_for_save.toast, &text);
-                dialog_for_save.close();
-                library::refresh(&refs_for_save);
-            } else {
-                edit_toast_for_save.add_toast(ui_common::new_toast(&result.message));
-            }
-        } else {
-            dialog_for_save.close();
-        }
+                })
+            },
+            move |result| match result {
+                Ok(text) => {
+                    dialog_done.close();
+                    ui_common::toast(&refs_done.toast, &text);
+                    library::refresh(&refs_done);
+                }
+                Err(error) => {
+                    save_busy_done.set_busy(false);
+                    set_busy_done(false);
+                    crate::toast_in_context(&refs_done, &error);
+                }
+            },
+        );
     });
 
     crate::present_dialog("edit", &dialog, &refs.window);
@@ -489,12 +518,7 @@ fn existing_artwork_urls(game: &steam::LibraryGame) -> BTreeMap<String, String> 
     out
 }
 
-fn confirm_reset(
-    refs: &Rc<UiRefs>,
-    game: &steam::LibraryGame,
-    parent: &adw::Dialog,
-    toast_overlay: &adw::ToastOverlay,
-) {
+fn confirm_reset(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Dialog) {
     let alert = adw::AlertDialog::builder()
         .heading(tr_args(
             "Reset the artwork for {name}?",
@@ -511,12 +535,11 @@ fn confirm_reset(
     alert.set_close_response("cancel");
     let refs = refs.clone();
     let game = game.clone();
-    let toast_overlay = toast_overlay.clone();
     alert.connect_response(None, move |_, response| {
         if response != "reset" {
             return;
         }
-        crate::refresh_artwork(&refs, &game, Some(&toast_overlay));
+        crate::refresh_artwork(&refs, &game);
     });
     crate::track_dialog(alert.upcast_ref());
     alert.present(Some(parent));
@@ -526,7 +549,8 @@ fn confirm_remove(
     refs: &Rc<UiRefs>,
     game: &steam::LibraryGame,
     parent: &adw::Dialog,
-    toast_overlay: &adw::ToastOverlay,
+    remove_busy: &ui_common::BusyButton,
+    set_busy: &Rc<dyn Fn(bool)>,
 ) {
     let alert = adw::AlertDialog::builder()
         .heading(tr_args("Remove {name}?", &[("name", &game.name)]))
@@ -540,55 +564,69 @@ fn confirm_remove(
     let refs = refs.clone();
     let game = game.clone();
     let dialog = parent.clone();
-    let toast_overlay = toast_overlay.clone();
+    let remove_busy = remove_busy.clone();
+    let set_busy = set_busy.clone();
     alert.connect_response(None, move |_, response| {
         if response != "remove" {
             return;
         }
-        let result: Result<String, String> = (|| {
-            let root = nonsteam_core::paths::steam_root()
-                .ok_or_else(|| tr("Steam installation not found"))?;
-            if nonsteam_core::paths::steam_running() {
-                if !nonsteam_core::live_artwork::enabled() {
-                    return Err(tr(
-                        "Steam is running. Close it first or enable live artwork in Preferences.",
-                    ));
-                }
-                if !nonsteam_core::live_artwork::probe() {
-                    return Err(tr(
-                        "Steam is running without live artwork. Restart Steam once or close it first.",
-                    ));
-                }
-                nonsteam_core::live_artwork::remove_shortcut_live(game.appid)
-                    .map_err(|error| error.to_string())?;
-                let config = nonsteam_core::paths::config_dir(&root, None)
-                    .ok_or_else(|| tr("No Steam user config found"))?;
-                let shortcuts_path = config.join("shortcuts.vdf");
-                for _ in 0..30 {
-                    if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
-                        && !entries.iter().any(|(id, _)| *id == game.appid)
-                    {
-                        break;
+        set_busy(true);
+        remove_busy.set_busy(true);
+        let refs_done = refs.clone();
+        let dialog_done = dialog.clone();
+        let remove_busy_done = remove_busy.clone();
+        let set_busy_done = set_busy.clone();
+        let work_game = game.clone();
+        ui_common::run_async(
+            move || -> Result<String, String> {
+                let root = nonsteam_core::paths::steam_root()
+                    .ok_or_else(|| tr("Steam installation not found"))?;
+                if nonsteam_core::paths::steam_running() {
+                    if !nonsteam_core::live_artwork::enabled() {
+                        return Err(tr(
+                            "Steam is running. Close it first or enable live artwork in Preferences.",
+                        ));
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if !nonsteam_core::live_artwork::probe() {
+                        return Err(tr(
+                            "Steam is running without live artwork. Restart Steam once or close it first.",
+                        ));
+                    }
+                    nonsteam_core::live_artwork::remove_shortcut_live(work_game.appid)
+                        .map_err(|error| error.to_string())?;
+                    let config = nonsteam_core::paths::config_dir(&root, None)
+                        .ok_or_else(|| tr("No Steam user config found"))?;
+                    let shortcuts_path = config.join("shortcuts.vdf");
+                    for _ in 0..30 {
+                        if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
+                            && !entries.iter().any(|(id, _)| *id == work_game.appid)
+                        {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    steam::remove_grid_assets(&nonsteam_core::paths::grid_dir(&config), work_game.appid)
+                        .map_err(|error| error.to_string())?;
+                    return Ok(work_game.name.clone());
                 }
-                steam::remove_grid_assets(&nonsteam_core::paths::grid_dir(&config), game.appid)
+                let result = steam::delete_game_full(&root, None, work_game.appid, &work_game.name)
                     .map_err(|error| error.to_string())?;
-                return Ok(game.name.clone());
-            }
-            let result = steam::delete_game_full(&root, None, game.appid, &game.name)
-                .map_err(|error| error.to_string())?;
-            Ok(result.name)
-        })();
-        match result {
-            Ok(name) => {
-                let text = tr_args("Removed {name} from Steam.", &[("name", &name)]);
-                ui_common::toast(&refs.toast, &text);
-                dialog.close();
-                library::refresh(&refs);
-            }
-            Err(error) => toast_overlay.add_toast(ui_common::new_toast(&error)),
-        }
+                Ok(result.name)
+            },
+            move |result| match result {
+                Ok(name) => {
+                    let text = tr_args("Removed {name} from Steam.", &[("name", &name)]);
+                    dialog_done.close();
+                    ui_common::toast(&refs_done.toast, &text);
+                    library::refresh(&refs_done);
+                }
+                Err(error) => {
+                    remove_busy_done.set_busy(false);
+                    set_busy_done(false);
+                    crate::toast_in_context(&refs_done, &error);
+                }
+            },
+        );
     });
     crate::track_dialog(alert.upcast_ref());
     alert.present(Some(parent));

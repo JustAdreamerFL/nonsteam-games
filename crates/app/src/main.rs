@@ -1349,21 +1349,13 @@ pub(crate) fn game_card(refs: &Rc<UiRefs>, game: &steam::LibraryGame) -> gtk::Wi
     card.button().upcast()
 }
 
-pub(crate) fn refresh_artwork(
-    refs: &Rc<UiRefs>,
-    game: &steam::LibraryGame,
-    dialog_toast: Option<&adw::ToastOverlay>,
-) {
+pub(crate) fn refresh_artwork(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let name = game.name.clone();
     let start = tr_args(
         "Refreshing official Steam artwork for {name} …",
         &[("name", &name)],
     );
-    match dialog_toast {
-        Some(overlay) => overlay.add_toast(ui_common::new_toast(&start)),
-        None => ui_common::toast(&refs.toast, &start),
-    }
-    let dialog_toast = dialog_toast.cloned();
+    toast_in_context(refs, &start);
     let refs = refs.clone();
     let game = game.clone();
     ui_common::run_async(
@@ -1413,10 +1405,7 @@ pub(crate) fn refresh_artwork(
                     None => tr("Official artwork refreshed"),
                 }
             };
-            match &dialog_toast {
-                Some(overlay) => overlay.add_toast(ui_common::new_toast(&text)),
-                None => ui_common::toast(&refs.toast, &text),
-            }
+            toast_in_context(&refs, &text);
             library::refresh(&refs);
         },
     );

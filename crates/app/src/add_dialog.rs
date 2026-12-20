@@ -1171,15 +1171,19 @@ fn build_review_page(
                     if error
                         == tr("Steam is running. Close it first or enable live artwork in Preferences.")
                     {
-                        crate::toast_enable_live(
-                            &refs,
-                            &add_toast_for_cb,
-                            Some(&dialog),
-                            &error,
-                        );
+                        if crate::dialog_open("add") {
+                            crate::toast_enable_live(
+                                &refs,
+                                &add_toast_for_cb,
+                                Some(&dialog),
+                                &error,
+                            );
+                        } else {
+                            crate::toast_enable_live(&refs, &refs.toast, None, &error);
+                        }
                     } else {
-                        ui_common::toast(
-                            &add_toast_for_cb,
+                        crate::toast_in_context(
+                            &refs,
                             &tr_args(
                                 "Couldn't add {name}: {error}",
                                 &[("name", &name_for_error), ("error", &error)],
