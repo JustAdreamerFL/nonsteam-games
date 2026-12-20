@@ -64,6 +64,159 @@ Type: files; Name: "{app}\current.txt"
 Type: files; Name: "{app}\update.json"
 
 [Code]
+function SetTimer(hWnd: HWND; nIDEvent: UINT_PTR; uElapse: UINT; lpTimerFunc: NativeInt): UINT_PTR;
+external 'SetTimer@user32.dll stdcall';
+function KillTimer(hWnd: HWND; nIDEvent: UINT_PTR): BOOL;
+external 'KillTimer@user32.dll stdcall';
+
+var
+  ThemeTimer: UINT_PTR;
+  ThemeRestartPending: Boolean;
+  ResumePage: Integer;
+  ResumeDir: String;
+  ResumeHasDesktop: Boolean;
+  ResumeDesktop: Boolean;
+  ResumeAutoNext: Boolean;
+
+function ThemeIsDark: Boolean;
+var
+  Light: Cardinal;
+begin
+  if RegQueryDWordValue(
+    HKEY_CURRENT_USER,
+    'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize',
+    'AppsUseLightTheme',
+    Light
+  ) then
+    Result := (Light = 0)
+  else
+    Result := False;
+end;
+
+function InitializeSetup(): Boolean;
+var
+  P: String;
+begin
+  Result := True;
+  P := ExpandConstant('{param:NSG_PAGE|}');
+  if P <> '' then
+    ResumePage := StrToIntDef(P, 0);
+  ResumeDir := ExpandConstant('{param:NSG_DIR|}');
+  P := ExpandConstant('{param:NSG_DESKTOP|}');
+  ResumeHasDesktop := (P <> '');
+  ResumeDesktop := (P = '1');
+  P := ExpandConstant('{param:NSG_AUTONEXT|}');
+  ResumeAutoNext := (P = '1');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (ResumePage > 0) and (PageID <= wpReady) and (PageID < ResumePage);
+end;
+
+function DesktopTaskIndex: Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to WizardForm.TasksList.Items.Count - 1 do
+    if WizardForm.TasksList.ItemObject[I] <> nil then begin
+      Result := I;
+      Exit;
+    end;
+end;
+
+procedure ThemeTimerProc(Arg1: HWND; Arg2: UINT; Arg3: UINT_PTR; Arg4: DWORD);
+var
+  Params: String;
+  ResultCode: Integer;
+  Page: Integer;
+  TargetPage: Integer;
+  TaskIndex: Integer;
+begin
+  if ThemeRestartPending or (WizardForm = nil) or HighContrastActive or WizardSilent then
+    Exit;
+  if ThemeIsDark = IsWinDark then
+    Exit;
+  Page := WizardForm.CurPageID;
+  if not (Page in [wpWelcome, wpSelectDir, wpSelectTasks, wpReady]) then
+    Exit;
+
+  { Inno Setup only reads the Windows light/dark setting once at startup.
+    Restart Setup in the new theme on the same page and keep the choices
+    made so far. The task list is only populated when its page is shown, so
+    wpReady resumes through wpSelectTasks and advances automatically. }
+  ThemeRestartPending := True;
+  TargetPage := Page;
+  if TargetPage = wpReady then
+    TargetPage := wpSelectTasks;
+  Params := '/LANG=' + ActiveLanguage + ' /NSG_PAGE=' + IntToStr(TargetPage);
+  if Page >= wpSelectDir then
+    Params := Params + ' /NSG_DIR="' + WizardForm.DirEdit.Text + '"';
+  if Page >= wpSelectTasks then begin
+    TaskIndex := DesktopTaskIndex;
+    if (TaskIndex >= 0) and WizardForm.TasksList.Checked[TaskIndex] then
+      Params := Params + ' /NSG_DESKTOP=1'
+    else
+      Params := Params + ' /NSG_DESKTOP=0';
+  end;
+  if Page = wpReady then
+    Params := Params + ' /NSG_AUTONEXT=1';
+  if Pos('/NOSTYLE', Uppercase(GetCmdTail)) > 0 then
+    Params := Params + ' /NOSTYLE';
+  Log('Restarting Setup for theme change: ' + Params);
+  { Exec refuses to launch Setup itself before installation starts, so start
+    it through cmd with start, which also gives it its own process. }
+  if not Exec(
+    ExpandConstant('{cmd}'),
+    '/C start "" "' + ExpandConstant('{srcexe}') + '" ' + Params,
+    '',
+    SW_HIDE,
+    ewNoWait,
+    ResultCode
+  ) then
+    Log('Theme restart: could not start Setup: ' + SysErrorMessage(ResultCode));
+  WizardForm.Close;
+end;
+
+procedure InitializeWizard();
+begin
+  if (ResumePage >= wpSelectDir) and (ResumeDir <> '') then
+    WizardForm.DirEdit.Text := ResumeDir;
+  ThemeTimer := SetTimer(0, 0, 800, CreateCallback(@ThemeTimerProc));
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  TaskIndex: Integer;
+begin
+  if (CurPageID = wpSelectTasks) and ResumeHasDesktop then begin
+    TaskIndex := DesktopTaskIndex;
+    if TaskIndex >= 0 then
+      WizardForm.TasksList.Checked[TaskIndex] := ResumeDesktop;
+    if ResumeAutoNext then begin
+      ResumeAutoNext := False;
+      WizardForm.NextButton.OnClick(WizardForm.NextButton);
+    end;
+  end;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if ThemeRestartPending then begin
+    Cancel := True;
+    Confirm := False;
+  end;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if ThemeTimer <> 0 then begin
+    KillTimer(0, ThemeTimer);
+    ThemeTimer := 0;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
