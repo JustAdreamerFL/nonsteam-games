@@ -8,7 +8,6 @@
 //! navigation, zoom and copying the image.
 
 use adw::prelude::*;
-use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
@@ -24,26 +23,8 @@ use crate::zoom_view::ZoomView;
 
 type LoadPageFn = Rc<dyn Fn(usize)>;
 
-/// The touchpad zoom hint is shown once per app run, not once per dialog.
+/// The zoom hint is shown once per app run, not once per dialog.
 static ZOOM_HINT_SHOWN: AtomicBool = AtomicBool::new(false);
-
-/// True when a touchpad is attached: only there does zooming by pinch or
-/// two-finger scroll leave the user stuck panning one image instead of
-/// scrolling to the next variant.
-fn has_touchpad() -> bool {
-    #[cfg(debug_assertions)]
-    if std::env::var_os("NONSTEAM_TEST_ASSUME_TOUCHPAD").is_some() {
-        return true;
-    }
-    let Some(display) = gdk::Display::default() else {
-        return false;
-    };
-    display.list_seats().into_iter().any(|seat| {
-        seat.devices(gdk::SeatCapabilities::ALL)
-            .iter()
-            .any(|device| device.source() == gdk::InputSource::Touchpad)
-    })
-}
 
 #[derive(Clone)]
 struct ViewerPage {
@@ -281,13 +262,13 @@ pub(crate) fn open_preview_dialog(
             if let Some(reset) = reset_weak.upgrade() {
                 reset.set_reveal_child(zoomed);
             }
-            // While zoomed a touchpad two-finger scroll pans the picture, so
-            // the carousel stops switching variants. Tell a touchpad user once
-            // per run how to get scrolling back.
+            // While zoomed the carousel stops switching variants: the wheel
+            // and touchpad scroll pan the picture (or zoom it) instead. Tell
+            // the user once per run how to get scrolling back, whatever
+            // pointer they use.
             if zoomed
                 && multi
                 && !ZOOM_HINT_SHOWN.load(Ordering::Relaxed)
-                && has_touchpad()
                 && let Some(toast_overlay) = toast_weak.upgrade()
             {
                 ZOOM_HINT_SHOWN.store(true, Ordering::Relaxed);
