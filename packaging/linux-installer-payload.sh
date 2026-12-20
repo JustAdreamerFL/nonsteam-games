@@ -308,8 +308,21 @@ main() {
             ;;
     esac
 
-    if pgrep -f "$dest/launcher" >/dev/null 2>&1; then
-        die "nonsteam games is running; close it and run the installer again"
+    if pgrep -f "$dest/launcher" >/dev/null 2>&1 ||
+        pgrep -f "$dest/versions/" >/dev/null 2>&1; then
+        say "Closing nonsteam games..."
+        pkill -TERM -f -- "$dest/launcher" 2>/dev/null || true
+        pkill -TERM -f -- "$dest/versions/" 2>/dev/null || true
+        i=0
+        while [ "$i" -lt 50 ]; do
+            pgrep -f "$dest/launcher" >/dev/null 2>&1 ||
+                pgrep -f "$dest/versions/" >/dev/null 2>&1 || break
+            sleep 0.1
+            i=$((i + 1))
+        done
+        pkill -KILL -f -- "$dest/launcher" 2>/dev/null || true
+        pkill -KILL -f -- "$dest/versions/" 2>/dev/null || true
+        sleep 0.2
     fi
     start_progress
     progress 35 "Preparing files..."

@@ -599,6 +599,7 @@ pub(crate) fn window_drop(path: PathBuf) -> bool {
 fn build_ui(app: &adw::Application) {
     install_css();
     install_icons();
+    install_system_theme_watch();
     let builder = ui_builder("window");
     let window: adw::ApplicationWindow = builder.object("window").expect("window");
     window.set_application(Some(app));
@@ -1198,6 +1199,59 @@ fn shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
     label.add_css_class("dim-label");
     row.add_suffix(&label);
     group.add(&row);
+}
+
+#[cfg(target_os = "windows")]
+fn windows_prefers_dark() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value = wide("AppsUseLightTheme");
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut data as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    (status == 0).then_some(data == 0)
+}
+
+/// GTK reads the Windows theme once at startup and does not subscribe to
+/// later Settings changes, so watch the per-user theme value and update the
+/// libadwaita style manager while the app stays open.
+fn install_system_theme_watch() {
+    #[cfg(target_os = "windows")]
+    {
+        let manager = adw::StyleManager::default();
+        let apply = move |dark: Option<bool>| {
+            manager.set_color_scheme(match dark {
+                Some(true) => adw::ColorScheme::ForceDark,
+                Some(false) => adw::ColorScheme::ForceLight,
+                None => adw::ColorScheme::Default,
+            });
+        };
+        let mut last = windows_prefers_dark();
+        apply(last);
+        glib::timeout_add_seconds_local(1, move || {
+            let current = windows_prefers_dark();
+            if current != last {
+                last = current;
+                apply(current);
+            }
+            glib::ControlFlow::Continue
+        });
+    }
 }
 
 pub(crate) fn install_css() {

@@ -62,3 +62,23 @@ Type: filesandordirs; Name: "{app}\staging"
 Type: filesandordirs; Name: "{app}\state"
 Type: files; Name: "{app}\current.txt"
 Type: files; Name: "{app}\update.json"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  { Close the running app before replacing files. Stopping nonsteam-games.exe
+    also lets its launcher exit the relaunch loop instead of holding the old
+    build open. }
+  Exec(
+    'taskkill.exe',
+    '/F /IM nonsteam-games.exe /T',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode
+  );
+  Sleep(600);
+end.
