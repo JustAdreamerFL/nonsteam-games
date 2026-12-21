@@ -263,6 +263,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 let card =
                     crate::art_card::ArtCard::new(Some(&label), &crate::art_card::edit_label());
                 card.pin_caption();
+                // The caption ellipsizes long titles on the narrow match
+                // cards; hovering the card shows the full label.
+                card.button().set_tooltip_text(Some(&label));
                 card.set_portrait_size(width, height);
                 card.button().set_visible(true);
                 let item_for_click = item.clone();
