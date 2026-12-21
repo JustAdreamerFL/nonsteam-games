@@ -72,28 +72,18 @@ struct DialogEntry {
 /// The platform's primary shortcut modifier.
 ///
 /// GTK 4 makes `<Primary>` an alias for `<Control>` everywhere, so the macOS
-/// Command key has to be addressed as `<Meta>` explicitly. Accelerators and
-/// the labels in the shortcuts dialog both come from here, so they can never
-/// disagree.
+/// Command key has to be addressed as `<Meta>` explicitly. Action
+/// accelerators and the rows of the stock shortcuts dialog both come from
+/// here, so they can never disagree.
 #[cfg(target_os = "macos")]
 const SHORTCUT_MODIFIER: &str = "<Meta>";
 #[cfg(not(target_os = "macos"))]
 const SHORTCUT_MODIFIER: &str = "<Control>";
 
-#[cfg(target_os = "macos")]
-const SHORTCUT_MODIFIER_LABEL: &str = "⌘";
-#[cfg(not(target_os = "macos"))]
-const SHORTCUT_MODIFIER_LABEL: &str = "Ctrl+";
-
 /// Accelerator for an action, e.g. `shortcut_accel("n")` -> `<Meta>n` on macOS
 /// and `<Control>n` elsewhere.
 fn shortcut_accel(key: &str) -> String {
     format!("{SHORTCUT_MODIFIER}{key}")
-}
-
-/// How that same accelerator is spelled for a person, e.g. `⌘N` or `Ctrl+N`.
-fn shortcut_label(key: &str) -> String {
-    format!("{SHORTCUT_MODIFIER_LABEL}{key}")
 }
 
 thread_local! {
@@ -468,6 +458,7 @@ pub(crate) fn present_dialog(
     // sizing so they stay stable while the window is resized, and every
     // other dialog here already runs the fit system after presenting.
     if kind != "about"
+        && kind != "shortcuts"
         && kind != "artwork-preview"
         && kind != "artwork-picker"
         && kind != "variants"
@@ -1147,49 +1138,105 @@ fn find_navigation_view(dialog: &adw::Dialog) -> Option<adw::NavigationView> {
 }
 
 fn show_shortcuts(refs: &UiRefs) {
-    let builder = ui_builder("shortcuts");
-    let dialog: adw::PreferencesDialog = builder
-        .object("shortcuts_dialog")
-        .expect("shortcuts dialog");
-    let general: adw::PreferencesGroup = builder.object("general_group").expect("general group");
-    let artwork: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
-
+    // Stock libadwaita shortcuts dialog: the same widget every GNOME app
+    // uses, with the app's accelerator section and every keyboard flow the
+    // dialogs add (arrows, Enter/Space activation, Escape/back and the
+    // artwork preview keys) listed here too.
+    let dialog = adw::ShortcutsDialog::new();
     dialog.set_title(&tr("Keyboard Shortcuts"));
     dialog.set_content_width(560);
-    general.set_title(&tr("General"));
-    artwork.set_title(&tr("Artwork"));
 
-    for (title, key) in [
-        (tr("Add Game…"), shortcut_label("N")),
-        (tr("Refresh library"), shortcut_label("R")),
-        (tr("Keyboard Shortcuts…"), shortcut_label("?")),
-        (tr("Preferences"), shortcut_label(",")),
-        // Help is plain F1 with no modifier (see its accel registration), so
-        // it must not go through shortcut_label like the other rows.
-        (tr("Help"), "F1".to_string()),
-        (tr("Close window"), shortcut_label("W")),
-        (tr("Quit"), shortcut_label("Q")),
-    ] {
-        shortcut_row(&general, &title, &key);
-    }
+    let item =
+        |section: &adw::ShortcutsSection, title: &str, accel: String, subtitle: Option<&str>| {
+            let row = adw::ShortcutsItem::new(title, &accel);
+            if let Some(subtitle) = subtitle {
+                row.set_subtitle(subtitle);
+            }
+            section.add(row);
+        };
+
+    let general = adw::ShortcutsSection::new(Some(&tr("General")));
     for (title, accel) in [
-        (tr("Previous / next variant"), String::from("← / →")),
-        (
-            tr("Zoom in / out / reset"),
-            format!(
-                "{} / {} / {}",
-                shortcut_label("+"),
-                shortcut_label("-"),
-                shortcut_label("0")
-            ),
-        ),
-        (tr("Copy image"), shortcut_label("C")),
-        (tr("Close dialog"), format!("Esc / {}", shortcut_label("W"))),
+        (tr("Add Game…"), shortcut_accel("n")),
+        (tr("Refresh library"), shortcut_accel("r")),
+        (tr("Preferences"), shortcut_accel("comma")),
+        (tr("Keyboard Shortcuts…"), shortcut_accel("question")),
+        (tr("Help"), "F1".to_string()),
+        (tr("Quit"), shortcut_accel("q")),
     ] {
-        shortcut_row(&artwork, &title, &accel);
+        item(&general, &title, accel, None);
     }
+    item(
+        &general,
+        &tr("Close dialog or window"),
+        shortcut_accel("w"),
+        Some(&tr("Closes the topmost dialog first.")),
+    );
+    item(
+        &general,
+        &tr("Close dialog / go back"),
+        "Escape".to_string(),
+        Some(&tr(
+            "Goes back one page in Add Game, otherwise closes the dialog.",
+        )),
+    );
+    dialog.add(general);
+
+    let navigation = adw::ShortcutsSection::new(Some(&tr("Navigation")));
+    let arrows_help = tr("Library cards, artwork slots, picker tiles and search results.");
+    for (title, accel) in [
+        (tr("Move focus left"), "Left"),
+        (tr("Move focus right"), "Right"),
+        (tr("Move focus up"), "Up"),
+        (tr("Move focus down"), "Down"),
+    ] {
+        item(&navigation, &title, accel.to_string(), Some(&arrows_help));
+    }
+    item(
+        &navigation,
+        &tr("Activate focused button or row"),
+        "Return".to_string(),
+        Some(&tr(
+            "Confirms rows and buttons; runs a Steam search from its field.",
+        )),
+    );
+    item(
+        &navigation,
+        &tr("Activate focused button"),
+        "space".to_string(),
+        Some(&tr("Alternative to Return on focused buttons.")),
+    );
+    item(
+        &navigation,
+        &tr("Open Edit Game"),
+        "Return".to_string(),
+        Some(&tr("On the focused library card.")),
+    );
+    item(
+        &navigation,
+        &tr("Search the typed game name"),
+        "Return".to_string(),
+        Some(&tr("In a Steam search field.")),
+    );
+    dialog.add(navigation);
+
+    let artwork = adw::ShortcutsSection::new(Some(&tr("Artwork")));
+    item(&artwork, &tr("Previous variant"), "Left".to_string(), None);
+    item(&artwork, &tr("Next variant"), "Right".to_string(), None);
+    item(&artwork, &tr("Zoom in"), shortcut_accel("plus"), None);
+    item(&artwork, &tr("Zoom out"), shortcut_accel("minus"), None);
+    item(&artwork, &tr("Reset zoom"), shortcut_accel("0"), None);
+    item(&artwork, &tr("Reset zoom (1)"), "1".to_string(), None);
+    item(&artwork, &tr("Copy image"), shortcut_accel("c"), None);
+    item(
+        &artwork,
+        &tr("Use previewed variant"),
+        "Return".to_string(),
+        Some(&tr("In the artwork preview dialog.")),
+    );
+    dialog.add(artwork);
+
     crate::present_dialog("shortcuts", dialog.upcast_ref(), &refs.window);
-    ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
 }
 
 /// The banner's own button restarts Steam, so the one fix for a dead debug
@@ -1205,14 +1252,6 @@ fn cef_banner_for_clicks(refs: Rc<UiRefs>) {
             });
         }
     });
-}
-
-fn shortcut_row(group: &adw::PreferencesGroup, title: &str, accel: &str) {
-    let row = adw::ActionRow::builder().title(title).build();
-    let label = gtk::Label::new(Some(accel));
-    label.add_css_class("dim-label");
-    row.add_suffix(&label);
-    group.add(&row);
 }
 
 pub(crate) fn install_css() {
@@ -1428,7 +1467,7 @@ pub(crate) fn refresh_artwork(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
 
 #[cfg(test)]
 mod shortcut_tests {
-    use super::{shortcut_accel, shortcut_label};
+    use super::shortcut_accel;
 
     /// GTK 4 turned `<Primary>` into an alias for `<Control>`, so the macOS
     /// Command key only works through `<Meta>`. Parsing the accelerator needs a
@@ -1442,10 +1481,14 @@ mod shortcut_tests {
     }
 
     #[test]
-    fn labels_match_the_accelerator_modifier() {
+    fn shortcuts_dialog_and_actions_share_the_modifier() {
+        // The stock shortcuts dialog renders the same accelerator string the
+        // action is registered with, which is what keeps the two in sync.
+        let accel = shortcut_accel("n");
+        assert!(accel.ends_with('n'));
         #[cfg(target_os = "macos")]
-        assert_eq!(shortcut_label("N"), "⌘N");
+        assert!(accel.starts_with("<Meta>"));
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(shortcut_label("N"), "Ctrl+N");
+        assert!(accel.starts_with("<Control>"));
     }
 }
