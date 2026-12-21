@@ -44,6 +44,22 @@ Adw.Dialog edit_dialog {
         }
       }
 
+      Adw.PreferencesGroup match_group {
+        title: "Steam match";
+        description: "Used for the official artwork and Steam details.";
+
+        Adw.ActionRow match_row {
+          title: "Steam match";
+          subtitle: "No match";
+
+          [suffix]
+          Gtk.Button match_button {
+            label: "Change…";
+            valign: center;
+          }
+        }
+      }
+
       Adw.PreferencesGroup danger_group {
         title: "Danger zone";
 

@@ -25,6 +25,7 @@ pub struct ArtCard {
     // to the old one instead of replacing it.
     art_min: Rc<RefCell<(i32, i32)>>,
     current_art: Rc<RefCell<Option<gtk::Widget>>>,
+    caption_pinned: Rc<Cell<bool>>,
 }
 
 impl ArtCard {
@@ -51,6 +52,7 @@ impl ArtCard {
             caption_label,
             art_min: Rc::new(RefCell::new((220, 330))),
             current_art: Rc::new(RefCell::new(None)),
+            caption_pinned: Rc::new(Cell::new(false)),
         };
         card.set_caption(caption);
         card.install_hover();
@@ -100,6 +102,14 @@ impl ArtCard {
             }
             None => self.caption.set_visible(false),
         }
+    }
+
+    /// Keep the caption visible at rest. Match and picker cards need it to
+    /// tell same-named releases apart; the library and edit cards keep the
+    /// hover/focus reveal.
+    pub fn pin_caption(&self) {
+        self.caption_pinned.set(true);
+        self.caption.set_opacity(1.0);
     }
 
     pub fn connect_clicked<F: Fn() + 'static>(&self, callback: F) {
@@ -182,11 +192,14 @@ impl ArtCard {
             let focus_expired = focus_expired.clone();
             let layer = self.hover_layer.clone();
             let caption = self.caption.clone();
+            let caption_pinned = self.caption_pinned.clone();
             Rc::new(move || {
                 let active = pointer_in.get() || (focus_in.get() && !focus_expired.get());
                 let opacity = if active { 1.0 } else { 0.0 };
                 crate::animate_card_opacity(layer.upcast_ref(), opacity);
-                crate::animate_card_opacity(caption.upcast_ref(), opacity);
+                if !caption_pinned.get() {
+                    crate::animate_card_opacity(caption.upcast_ref(), opacity);
+                }
             })
         };
         let motion = gtk::EventControllerMotion::new();

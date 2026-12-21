@@ -62,6 +62,7 @@ use crate::{UiRefs, add_search, library, ui_builder};
 type Rebuild = Rc<dyn Fn()>;
 type RebuildHolder = Rc<RefCell<Option<Rebuild>>>;
 type DisplayMatch = Rc<dyn Fn(artwork::SearchResult)>;
+type MatchClick = Rc<dyn Fn(artwork::SearchResult)>;
 
 #[derive(Default, Clone)]
 struct AddState {
@@ -115,19 +116,19 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let match_status_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     match_status_row.append(&match_spinner);
     match_status_row.append(&match_status);
-    let match_card = crate::art_card::ArtCard::new(Some(""), &crate::art_card::edit_label());
-    match_card.set_portrait_size(220, 330);
-    match_card.button().set_visible(false);
-    let match_card_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    match_card_slot.set_halign(gtk::Align::Center);
-    match_card_slot.append(&match_card.button());
+    // The match cards live in their own vertical box of centered rows. One
+    // clear winner gets the full 220x330 card; a tie between same-named
+    // releases shows one smaller card per version so the user can pick.
+    let match_cards_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    match_cards_box.set_halign(gtk::Align::Center);
+    match_cards_box.set_visible(false);
     let match_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
     match_box.set_margin_top(8);
     match_box.set_margin_bottom(8);
     match_box.set_margin_start(12);
     match_box.set_margin_end(12);
     match_box.append(&match_status_row);
-    match_box.append(&match_card_slot);
+    match_box.append(&match_cards_box);
     match_group.add(&match_box);
     let search_button: gtk::Button = builder.object("search_button").expect("search button");
     let continue_button: gtk::Button = builder.object("continue_button").expect("continue button");
@@ -227,41 +228,74 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     let state = Rc::new(RefCell::new(AddState::default()));
 
-    // The match card and its status line. The card shows the matched game's
-    // artwork (Steam's official portrait); the caption carries its name. An
-    // outdated artwork fetch is discarded through the generation counter.
+    // The match cards and the status line above them. Each card shows the
+    // matched game's artwork (Steam's official portrait) and its caption is
+    // the game name with the release year when Steam provides one, so same
+    // named releases are distinguishable. An outdated artwork fetch is
+    // discarded through the generation counter.
     let match_generation = Rc::new(Cell::new(0u64));
-    let show_match_ui: Rc<dyn Fn(&artwork::SearchResult)> = {
-        let match_status = match_status.clone();
-        let match_card = match_card.clone();
-        let match_generation = match_generation.clone();
-        let navigation = navigation.clone();
-        Rc::new(move |picked| {
-            match_status.set_label("");
-            match_status.set_tooltip_text(None);
-            match_card.set_caption(Some(&picked.name));
-            match_card.button().set_visible(true);
-            load_match_art(
-                &match_card,
-                picked.id,
-                &picked.name,
-                match_generation.clone(),
-            );
-            let card_for_scroll = match_card.button();
-            let navigation = navigation.clone();
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(180), move || {
-                if navigation.visible_page_tag().as_deref() == Some("add-select") {
-                    ui_common::reveal_widget_in_scroller(&card_for_scroll);
-                }
-            });
-        })
-    };
+    let match_click: Rc<RefCell<Option<MatchClick>>> = Rc::new(RefCell::new(None));
     let hide_match_ui: Rc<dyn Fn()> = {
-        let match_card = match_card.clone();
+        let match_cards_box = match_cards_box.clone();
         let match_generation = match_generation.clone();
         Rc::new(move || {
             match_generation.set(match_generation.get() + 1);
-            match_card.button().set_visible(false);
+            while let Some(child) = match_cards_box.first_child() {
+                child.unparent();
+            }
+            match_cards_box.set_visible(false);
+        })
+    };
+    let show_matches: Rc<dyn Fn(Vec<artwork::SearchResult>)> = {
+        let hide_match_ui = hide_match_ui.clone();
+        let match_cards_box = match_cards_box.clone();
+        let match_generation = match_generation.clone();
+        let match_click = match_click.clone();
+        let navigation = navigation.clone();
+        Rc::new(move |results| {
+            hide_match_ui();
+            let token = match_generation.get();
+            let single = results.len() == 1;
+            let (width, height, per_row) = if single { (220, 330, 1) } else { (160, 240, 3) };
+            let mut cards = Vec::new();
+            for item in results {
+                let label = item.card_label();
+                let card =
+                    crate::art_card::ArtCard::new(Some(&label), &crate::art_card::edit_label());
+                card.pin_caption();
+                card.set_portrait_size(width, height);
+                card.button().set_visible(true);
+                let item_for_click = item.clone();
+                let click = match_click.clone();
+                card.connect_clicked(move || {
+                    if let Some(handler) = click.borrow().clone() {
+                        handler(item_for_click.clone());
+                    }
+                });
+                load_match_art(&card, item.id, &label, match_generation.clone(), token);
+                cards.push(card);
+            }
+            let first_card = cards.first().map(|card| card.button());
+            for row_cards in cards.chunks(per_row) {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                row.set_halign(gtk::Align::Center);
+                for card in row_cards {
+                    row.append(&card.button());
+                }
+                match_cards_box.append(&row);
+            }
+            match_cards_box.set_visible(true);
+            if let Some(card_for_scroll) = first_card {
+                let navigation = navigation.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(180),
+                    move || {
+                        if navigation.visible_page_tag().as_deref() == Some("add-select") {
+                            ui_common::reveal_widget_in_scroller(&card_for_scroll);
+                        }
+                    },
+                );
+            }
         })
     };
 
@@ -269,9 +303,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // matching-game list.
     let display_match: DisplayMatch = {
         let state = state.clone();
-        let show_match_ui = show_match_ui.clone();
+        let show_matches = show_matches.clone();
         Rc::new(move |picked| {
-            show_match_ui(&picked);
+            show_matches(vec![picked.clone()]);
             let mut value = state.borrow_mut();
             value.results.clear();
             value.selected = Some(picked);
@@ -285,9 +319,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let match_group = match_group.clone();
         let match_status = match_status.clone();
         let match_spinner = match_spinner.clone();
-        let show_match_ui = show_match_ui.clone();
+        let show_matches = show_matches.clone();
         let hide_match_ui = hide_match_ui.clone();
         let name_row = name_row.clone();
+        let add_toast = add_toast.clone();
         // The loading state is a spinner in the prefix of the match row,
         // with the subtitle saying what is happening. The row, the group
         // description and the spinner all keep their places through the
@@ -321,13 +356,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             ui_common::fit_dialog_to_content_later(&dialog);
             let state = state.clone();
             let match_status = match_status.clone();
-            let show_match_ui = show_match_ui.clone();
+            let show_matches = show_matches.clone();
             let hide_match_ui = hide_match_ui.clone();
             let match_spinner = match_spinner.clone();
             let navigation = navigation.clone();
             let dialog_for_done = dialog.clone();
+            let add_toast = add_toast.clone();
+            let term_for_search = term.clone();
             ui_common::run_async(
-                move || artwork::steam_search(&term, 8, true),
+                move || artwork::steam_search(&term_for_search, 8, true),
                 move |result| {
                     match_spinner.set_visible(false);
                     match result {
@@ -337,24 +374,36 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             hide_match_ui();
                             match_status.set_label(&tr("No Steam match"));
                         }
-                        Ok(results) => {
-                            let first = results[0].clone();
-                            show_match_ui(&first);
-                            let mut value = state.borrow_mut();
-                            value.selected = Some(first);
-                            value.results = results;
-                            drop(value);
-                            #[cfg(debug_assertions)]
-                            if std::env::var_os("NONSTEAM_TEST_OPEN_MATCH").is_some() {
-                                let value = state.borrow();
-                                let (page, _) = build_match_page(
-                                    &value.results,
-                                    value.selected.as_ref(),
-                                    Rc::new(|_| {}),
-                                );
-                                navigation.push(&page);
+                        Ok(results) => match artwork::auto_suggestion(&term, &results) {
+                            artwork::AutoSuggestion::Match(first) => {
+                                match_status.set_label("");
+                                match_status.set_tooltip_text(None);
+                                show_matches(vec![first.clone()]);
+                                let mut value = state.borrow_mut();
+                                value.selected = Some(first);
+                                value.results = results;
+                                drop(value);
                             }
-                        }
+                            artwork::AutoSuggestion::Ambiguous(candidates) => {
+                                show_matches(candidates.clone());
+                                let mut value = state.borrow_mut();
+                                value.selected = None;
+                                value.results = candidates;
+                                drop(value);
+                                match_status
+                                    .set_label(&tr("Pick the game that matches your executable."));
+                                ui_common::toast(
+                                    &add_toast,
+                                    &tr("Several Steam games match this name. Pick the right one."),
+                                );
+                            }
+                            artwork::AutoSuggestion::None => {
+                                state.borrow_mut().results.clear();
+                                state.borrow_mut().selected = None;
+                                hide_match_ui();
+                                match_status.set_label(&tr("No Steam match"));
+                            }
+                        },
                         Err(error) => {
                             state.borrow_mut().selected = None;
                             hide_match_ui();
@@ -586,17 +635,21 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         move |_| go_to_artwork()
     });
 
-    // Clicking the match card opens the artwork step, where every slot's
-    // variant can be changed; the same place Continue leads to.
-    {
-        let go_to_artwork = go_to_artwork.clone();
+    // Clicking a match card (the single winner or one card out of a tie)
+    // selects that game and opens the artwork step, the same place Continue
+    // leads to.
+    *match_click.borrow_mut() = Some(Rc::new({
         let state = state.clone();
-        match_card.connect_clicked(move || {
-            if state.borrow().selected.is_some() {
-                go_to_artwork();
+        let go_to_artwork = go_to_artwork.clone();
+        move |picked: artwork::SearchResult| {
+            {
+                let mut value = state.borrow_mut();
+                value.results.clear();
+                value.selected = Some(picked);
             }
-        });
-    }
+            go_to_artwork();
+        }
+    }));
 
     let had_initial_path = initial_path.is_some();
     if let Some(path) = initial_path {
@@ -1009,6 +1062,7 @@ fn build_review_page(
 
     let load_name = name.to_string();
     let load_selected = selected.clone();
+    let selected_store_for_click = selected.as_ref().map(|item| item.id);
     let catalog_for_load = catalog.clone();
     let rebuild_for_load = rebuild.clone();
     let install_busy_for_load = install_busy.clone();
@@ -1020,8 +1074,12 @@ fn build_review_page(
     let parent_for_load = parent.clone();
     ui_common::run_async(
         move || {
+            // The wizard always decides the Steam match here: the chosen
+            // card is explicit and wins over any name lookup, and no pick
+            // (no close match or an unresolved ambiguity) means no Steam
+            // match instead of a silent guess by name.
             let store_id = load_selected.as_ref().map(|item| item.id);
-            artwork_ui::load_catalog(&load_name, store_id)
+            artwork_ui::load_catalog(&load_name, store_id, true)
         },
         move |result| {
             let catalog_value = match result {
@@ -1172,8 +1230,11 @@ fn build_review_page(
                 let _ = paths::ensure_dir(&grid);
                 // Keep the Steam match on the shortcut so the editor resolves
                 // the same artwork later instead of guessing again from the
-                // name. None clears an old entry for a reused appid.
+                // name. None clears an old entry for a reused appid. The
+                // wizard's selected match is also recorded as an explicit
+                // override, which wins over name lookups in Edit.
                 let _ = steam::set_store_appid(appid, catalog_value.store_id);
+                let _ = steam::set_match_override(appid, selected_store_for_click);
                 let results = artwork::build_assets(
                     &catalog_value.art,
                     appid,
@@ -1263,66 +1324,6 @@ fn build_review_page(
     page
 }
 
-fn build_match_page(
-    results: &[artwork::SearchResult],
-    selected: Option<&artwork::SearchResult>,
-    on_pick: Rc<dyn Fn(artwork::SearchResult)>,
-) -> (adw::NavigationPage, Rc<RefCell<Vec<adw::ActionRow>>>) {
-    let page = adw::NavigationPage::builder()
-        .title(tr("Matching game"))
-        .tag("add-match")
-        .build();
-    let toolbar = adw::ToolbarView::new();
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&adw::WindowTitle::new(&tr("Matching game"), "")));
-    toolbar.add_top_bar(&header);
-    let prefs_page = adw::PreferencesPage::new();
-    let group = adw::PreferencesGroup::builder()
-        .title(tr("Matching game"))
-        .description(tr("Pick the game that matches your executable."))
-        .build();
-    let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
-    for item in results {
-        let row = adw::ActionRow::builder()
-            .title(&item.name)
-            .activatable(true)
-            .build();
-        row.set_title_lines(2);
-        if !item.tiny_image.is_empty() {
-            let image = gtk::Image::new();
-            image.set_pixel_size(32);
-            image.set_size_request(32, 32);
-            row.add_prefix(&image);
-            ui_common::load_texture_async(item.tiny_image.clone(), move |texture| {
-                if let Some(texture) = texture {
-                    image.set_paintable(Some(&texture));
-                }
-            });
-        }
-        if selected.is_some_and(|choice| choice.id == item.id) {
-            let check = gtk::Image::from_icon_name("object-select-symbolic");
-            check.add_css_class("accent");
-            row.add_suffix(&check);
-        }
-        let item_for_activate = item.clone();
-        let on_pick_for_activate = on_pick.clone();
-        row.connect_activated(move |_| on_pick_for_activate(item_for_activate.clone()));
-        let item_for_return = item.clone();
-        let on_pick_for_return = on_pick.clone();
-        crate::flow_keys::install_return_action(
-            &row,
-            Rc::new(move || on_pick_for_return(item_for_return.clone())),
-        );
-        group.add(&row);
-        rows.borrow_mut().push(row);
-    }
-    crate::flow_keys::install_vertical_arrow_keys(&prefs_page, rows.clone());
-    prefs_page.add(&group);
-    toolbar.set_content(Some(&prefs_page));
-    page.set_child(Some(&toolbar));
-    (page, rows)
-}
-
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn install_drop_targets(
     widget: &impl IsA<gtk::Widget>,
@@ -1364,24 +1365,23 @@ pub(crate) fn install_drop_targets(
     }
 }
 
-/// Fetch the matched game's official Steam portrait for the match card and
-/// show it there, or the shared placeholder when there is no picture. The
-/// generation counter makes sure a slow answer for an older match cannot
-/// overwrite the card after a newer search already moved on.
+/// Fetch the matched game's official Steam portrait for one match card and
+/// show it there, or the shared placeholder when there is no picture. Every
+/// card of one result set shares `token`, so a slow answer for an older
+/// search cannot paint over the cards of a newer one.
 fn load_match_art(
     card: &crate::art_card::ArtCard,
     store_id: u64,
     name: &str,
     generation: Rc<Cell<u64>>,
+    token: u64,
 ) {
-    let current = generation.get() + 1;
-    generation.set(current);
     let card_for_url = card.clone();
     let name_for_url = name.to_string();
     ui_common::run_async(
         move || artwork::steam_portrait_url(store_id),
         move |url| {
-            if generation.get() != current {
+            if generation.get() != token {
                 return;
             }
             if url.is_empty() {
@@ -1392,7 +1392,7 @@ fn load_match_art(
             let name_for_texture = name_for_url.clone();
             let generation_for_texture = generation.clone();
             ui_common::load_texture_async(url, move |texture| {
-                if generation_for_texture.get() != current {
+                if generation_for_texture.get() != token {
                     return;
                 }
                 match texture {

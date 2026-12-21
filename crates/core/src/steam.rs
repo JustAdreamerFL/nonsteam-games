@@ -323,8 +323,8 @@ pub fn apply_game_with_check(
     })
 }
 
-pub fn read_game_ids() -> BTreeMap<String, u64> {
-    for path in config::config_read_candidates("game-ids.json") {
+fn read_appid_map(file: &str) -> BTreeMap<String, u64> {
+    for path in config::config_read_candidates(file) {
         let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
@@ -347,10 +347,18 @@ pub fn read_game_ids() -> BTreeMap<String, u64> {
     BTreeMap::new()
 }
 
-pub fn write_game_ids(data: &BTreeMap<String, u64>) -> Result<()> {
+fn write_appid_map(file: &str, data: &BTreeMap<String, u64>) -> Result<()> {
     let text = serde_json::to_string_pretty(data)?;
-    config::write_private("game-ids.json", &format!("{text}\n"))?;
+    config::write_private(file, &format!("{text}\n"))?;
     Ok(())
+}
+
+pub fn read_game_ids() -> BTreeMap<String, u64> {
+    read_appid_map("game-ids.json")
+}
+
+pub fn write_game_ids(data: &BTreeMap<String, u64>) -> Result<()> {
+    write_appid_map("game-ids.json", data)
 }
 
 pub fn stored_store_appid(game: &LibraryGame) -> Option<u64> {
@@ -373,13 +381,53 @@ pub fn set_store_appid(shortcut_appid: u32, store_appid: Option<u64>) -> Result<
     write_game_ids(&data)
 }
 
+/// Steam app the user explicitly picked for this shortcut (the Add Game match
+/// card or the Edit match picker). An explicit match wins over every name
+/// lookup, so two same-named releases cannot swap artwork back.
+pub fn match_override(shortcut_appid: u32) -> Option<u64> {
+    read_appid_map("game-match-overrides.json")
+        .get(&shortcut_appid.to_string())
+        .copied()
+        .filter(|value| *value > 0)
+}
+
+pub fn set_match_override(shortcut_appid: u32, store_appid: Option<u64>) -> Result<()> {
+    let mut data = read_appid_map("game-match-overrides.json");
+    match store_appid.filter(|value| *value > 0) {
+        Some(value) => {
+            data.insert(shortcut_appid.to_string(), value);
+        }
+        None => {
+            data.remove(&shortcut_appid.to_string());
+        }
+    }
+    write_appid_map("game-match-overrides.json", &data)
+}
+
 pub fn store_appid_for(game: &LibraryGame) -> Option<u64> {
+    if let Some(explicit) = match_override(game.appid) {
+        return Some(explicit);
+    }
     if let Some(saved) = stored_store_appid(game) {
         return Some(saved);
     }
     let found = artwork::find_steam_game(&game.name)?;
     let _ = set_store_appid(game.appid, Some(found.id));
     Some(found.id)
+}
+
+/// The match the app actually uses for artwork: the user's explicit pick,
+/// otherwise what the current shortcut name resolves to on Steam, and only
+/// then the stored fallback.
+pub fn resolved_store_appid(game: &LibraryGame) -> Option<u64> {
+    if let Some(explicit) = match_override(game.appid) {
+        return Some(explicit);
+    }
+    if let Some(found) = artwork::find_steam_game(&game.name) {
+        let _ = set_store_appid(game.appid, Some(found.id));
+        return Some(found.id);
+    }
+    stored_store_appid(game)
 }
 
 pub fn update_shortcut_icon(shortcut_appid: u32, icon_path: &Path) -> Result<bool> {
@@ -534,6 +582,9 @@ pub fn update_game(
     ids.remove(&game.appid.to_string());
     ids.remove(&new_unsigned.to_string());
     let _ = write_game_ids(&ids);
+    for appid in [game.appid, new_unsigned] {
+        let _ = set_match_override(appid, None);
+    }
     let message = match (name_changed, exe_changed) {
         (true, _) => format!("Renamed to {trimmed_name}."),
         (false, true) => "Executable changed.".to_string(),
@@ -582,6 +633,7 @@ pub fn delete_game_full(
     write_shortcuts(&shortcuts_path, &entries)?;
     let grid = paths::grid_dir(&config);
     let removed_assets = remove_grid_assets(&grid, appid)?;
+    let _ = set_match_override(appid, None);
     Ok(DeleteResult {
         ok: true,
         appid,

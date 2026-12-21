@@ -141,6 +141,131 @@ pub struct SearchResult {
     pub tiny_image: String,
     #[serde(default)]
     pub kind: String,
+    /// Steam's release date line from the store search ("May 12, 2016").
+    /// Empty when the source does not provide one.
+    #[serde(default)]
+    pub released: String,
+}
+
+impl SearchResult {
+    /// Four digit year from the release date line, when there is one.
+    pub fn release_year(&self) -> Option<u32> {
+        parse_release_year(&self.released)
+    }
+
+    /// Name with the release year when known, so same-named releases such as
+    /// DOOM (1993) and DOOM (2016) can be told apart in a row subtitle or a
+    /// message.
+    pub fn display_label(&self) -> String {
+        match self.release_year() {
+            Some(year) => format!("{} ({year})", self.name),
+            None => self.name.clone(),
+        }
+    }
+
+    /// Card caption with the year first: a narrow card ellipsizes the end of
+    /// a long title, so a trailing year would be the first thing lost.
+    pub fn card_label(&self) -> String {
+        match self.release_year() {
+            Some(year) => format!("{year} · {}", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// The last four digit year (1900 to 2099) in a Steam release date string.
+pub fn parse_release_year(released: &str) -> Option<u32> {
+    static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(19|20)\d{2}\b").unwrap());
+    YEAR.find_iter(released)
+        .last()
+        .and_then(|found| found.as_str().parse().ok())
+}
+
+/// What the quick automatic Steam suggestion should do for a typed name.
+#[derive(Clone, Debug)]
+pub enum AutoSuggestion {
+    /// One clear winner: the only game with exactly this name, or the only
+    /// game whose title starts with the typed words.
+    Match(SearchResult),
+    /// Several games share the exact name or the same leading words. The
+    /// user has to pick one instead of the app guessing the first result.
+    Ambiguous(Vec<SearchResult>),
+    /// Nothing in the results is close enough to claim it is the game.
+    None,
+}
+
+fn name_tokens(value: &str) -> Vec<String> {
+    value
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.chars().flat_map(char::to_lowercase).collect())
+        .collect()
+}
+
+fn exact_name(query: &str, candidate: &str) -> bool {
+    let wanted = sgdb::name_key(query);
+    !wanted.is_empty() && wanted == sgdb::name_key(candidate)
+}
+
+fn leading_words(query: &str, candidate: &str) -> bool {
+    let wanted = name_tokens(query);
+    let candidate_tokens = name_tokens(candidate);
+    !wanted.is_empty()
+        && candidate_tokens.len() >= wanted.len()
+        && candidate_tokens[..wanted.len()] == wanted[..]
+}
+
+/// Rank used by the match pickers and the automatic suggestion: exact name
+/// first, then titles that start with the typed words, then everything else.
+pub fn match_rank(query: &str, candidate: &str) -> u8 {
+    if exact_name(query, candidate) {
+        0
+    } else if leading_words(query, candidate) {
+        1
+    } else {
+        2
+    }
+}
+
+/// Stable reorder of store results so the direct matches (same name, then
+/// same leading words) sit first and the remaining Steam order is kept.
+pub fn prioritize_results(query: &str, results: Vec<SearchResult>) -> Vec<SearchResult> {
+    let mut ranked: Vec<(u8, usize, SearchResult)> = results
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| (match_rank(query, &item.name), index, item))
+        .collect();
+    ranked.sort_by_key(|(rank, index, _)| (*rank, *index));
+    ranked.into_iter().map(|(_, _, item)| item).collect()
+}
+
+/// Decide the quick automatic suggestion from a store search. An exact name
+/// match beats a partial title, and a tie inside the same tier is ambiguous
+/// rather than silently taking the first Steam result.
+pub fn auto_suggestion(query: &str, results: &[SearchResult]) -> AutoSuggestion {
+    let exact: Vec<SearchResult> = results
+        .iter()
+        .filter(|item| exact_name(query, &item.name))
+        .cloned()
+        .collect();
+    if exact.len() == 1 {
+        return AutoSuggestion::Match(exact.into_iter().next().expect("one exact result"));
+    }
+    if exact.len() > 1 {
+        return AutoSuggestion::Ambiguous(exact);
+    }
+    let leading: Vec<SearchResult> = results
+        .iter()
+        .filter(|item| leading_words(query, &item.name))
+        .cloned()
+        .collect();
+    if leading.len() == 1 {
+        return AutoSuggestion::Match(leading.into_iter().next().expect("one leading result"));
+    }
+    if leading.len() > 1 {
+        return AutoSuggestion::Ambiguous(leading);
+    }
+    AutoSuggestion::None
 }
 
 #[derive(Clone, Debug)]
@@ -176,6 +301,9 @@ static SEARCH_TITLE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?s)<span class="title">(.*?)</span>"#).unwrap());
 static SEARCH_IMG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?s)<img[^>]+src="([^"]+)""#).unwrap());
+static SEARCH_RELEASED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<div class="search_released[^"]*">\s*(.*?)\s*</div>"#).unwrap()
+});
 static HTML_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 static PREFIX_TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(test|zzz|debug|demo)\s*[-:]\s*").unwrap());
@@ -273,11 +401,16 @@ fn search_games_raw(query: &str, count: usize) -> Result<Vec<SearchResult>> {
             .captures(body)
             .map(|image| html_unescape(&image[1]))
             .unwrap_or_default();
+        let released = SEARCH_RELEASED
+            .captures(body)
+            .map(|date| html_text(&date[1]))
+            .unwrap_or_default();
         out.push(SearchResult {
             id,
             name,
             tiny_image,
             kind: "game".to_string(),
+            released,
         });
         if out.len() >= count {
             break;
@@ -378,11 +511,18 @@ pub fn app_details(appid: u64) -> Option<SearchResult> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
+    let released = data
+        .get("release_date")
+        .and_then(|date| date.get("date"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     Some(SearchResult {
         id: appid,
         name,
         tiny_image,
         kind,
+        released,
     })
 }
 
@@ -403,10 +543,14 @@ pub fn find_steam_game(name: &str) -> Option<SearchResult> {
         .into_iter()
         .filter(|candidate| crate::sgdb::same_game_name(&candidate.name, name))
         .max_by(|left, right| {
+            let left_exact = exact_name(name, &left.name);
+            let right_exact = exact_name(name, &right.name);
             let left_score = strsim::jaro_winkler(&name.to_lowercase(), &left.name.to_lowercase());
             let right_score =
                 strsim::jaro_winkler(&name.to_lowercase(), &right.name.to_lowercase());
-            left_score.total_cmp(&right_score)
+            left_exact
+                .cmp(&right_exact)
+                .then(left_score.total_cmp(&right_score))
         })
 }
 
@@ -802,7 +946,13 @@ pub fn build_assets(
     let hero_derived = art.background.is_empty() && art.hero.is_empty();
     let portrait_derived = art.portrait.is_empty() && art.screenshots.is_empty();
     let sgdb_game = if sgdb::has_key() && !art.game_name.trim().is_empty() {
-        sgdb::game_for(&art.game_name, store_appid).map(|game| game.id)
+        // The Steam app whose artwork is being built is the strongest
+        // identity: map that appid in SteamGridDB before falling back to a
+        // name search, so a deliberate match keeps its own art.
+        store_appid
+            .and_then(sgdb::game_by_steam)
+            .or_else(|| sgdb::game_for(&art.game_name, store_appid))
+            .map(|game| game.id)
     } else {
         None
     };
@@ -1537,5 +1687,106 @@ mod tests {
         assert!(official_art_url("icon", &art, 7, None).contains("/7/abc123.jpg"));
         art.icon = "https://cdn.example/icon.png".to_string();
         assert_eq!(official_art_url("icon", &art, 7, None), art.icon);
+    }
+
+    fn result(id: u64, name: &str, released: &str) -> SearchResult {
+        SearchResult {
+            id,
+            name: name.to_string(),
+            tiny_image: String::new(),
+            kind: "game".to_string(),
+            released: released.to_string(),
+        }
+    }
+
+    #[test]
+    fn release_year_and_display_label_come_from_the_date_line() {
+        let doom = result(379720, "DOOM", "May 12, 2016");
+        assert_eq!(doom.release_year(), Some(2016));
+        assert_eq!(doom.display_label(), "DOOM (2016)");
+        assert_eq!(doom.card_label(), "2016 · DOOM");
+        let old = result(2280, "DOOM + DOOM II", "Aug 3, 2007");
+        assert_eq!(old.release_year(), Some(2007));
+        assert_eq!(
+            result(1, "Mystery", "Coming soon").display_label(),
+            "Mystery"
+        );
+        assert_eq!(result(2, "Quarter", "Q1 2027").release_year(), Some(2027));
+        assert_eq!(parse_release_year(""), None);
+    }
+
+    #[test]
+    fn unique_exact_name_wins_over_partial_titles() {
+        let items = vec![
+            result(2280, "DOOM + DOOM II", "Aug 3, 2007"),
+            result(379720, "DOOM", "May 12, 2016"),
+            result(782330, "DOOM Eternal", "Mar 19, 2020"),
+        ];
+        match auto_suggestion("DOOM", &items) {
+            AutoSuggestion::Match(found) => assert_eq!(found.id, 379720),
+            other => panic!("expected a single match, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn same_named_releases_are_ambiguous_instead_of_guessing() {
+        let items = vec![
+            result(100, "Resident Evil 4", "Jan 11, 2005"),
+            result(200, "Resident Evil 4", "Mar 24, 2023"),
+            result(300, "Resident Evil 4 VR", "Oct 20, 2021"),
+        ];
+        match auto_suggestion("Resident Evil 4", &items) {
+            AutoSuggestion::Ambiguous(candidates) => {
+                let ids: Vec<u64> = candidates.iter().map(|item| item.id).collect();
+                assert_eq!(ids, vec![100, 200]);
+            }
+            other => panic!("expected an ambiguity, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn several_leading_word_titles_are_ambiguous() {
+        let items = vec![
+            result(10, "DOOM Eternal", "Mar 19, 2020"),
+            result(11, "DOOM 3", "Oct 15, 2012"),
+            result(12, "Hand of Doom", "May 16, 2023"),
+        ];
+        match auto_suggestion("Doom", &items) {
+            AutoSuggestion::Ambiguous(candidates) => {
+                let ids: Vec<u64> = candidates.iter().map(|item| item.id).collect();
+                assert_eq!(ids, vec![10, 11]);
+            }
+            other => panic!("expected an ambiguity, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn no_close_match_means_none_instead_of_the_top_result() {
+        let items = vec![
+            result(607260, "McOsu", "Mar 20, 2017"),
+            result(1858950, "Steel Century Groove", "Jan 28, 2026"),
+        ];
+        assert!(matches!(
+            auto_suggestion("osu", &items),
+            AutoSuggestion::None
+        ));
+        assert!(matches!(
+            auto_suggestion("Doom 2", &items),
+            AutoSuggestion::None
+        ));
+    }
+
+    #[test]
+    fn prioritize_puts_exact_then_leading_then_the_rest() {
+        let items = vec![
+            result(3, "Hand of Doom", ""),
+            result(2, "DOOM Eternal", ""),
+            result(1, "DOOM", ""),
+            result(4, "DOOM + DOOM II", ""),
+            result(5, "Doom Sweeper", ""),
+        ];
+        let ordered = prioritize_results("DOOM", items);
+        let ids: Vec<u64> = ordered.iter().map(|item| item.id).collect();
+        assert_eq!(ids, vec![1, 2, 4, 5, 3]);
     }
 }

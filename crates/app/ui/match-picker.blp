@@ -1,0 +1,42 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog match_picker_dialog {
+  title: "Steam match";
+  content-width: 720;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle match_picker_title {
+        title: "Steam match";
+      };
+    }
+
+    content: Adw.PreferencesPage {
+      Adw.PreferencesGroup query_group {
+        title: "Search Steam";
+        description: "Type a game name and press Enter to search the Steam store.";
+
+        Adw.EntryRow query_row {
+          title: "Game name";
+          show-apply-button: true;
+        }
+      }
+
+      Adw.PreferencesGroup results_group {
+        title: "Results";
+        description: "Direct matches come first. Pick the game that matches this shortcut.";
+
+        Adw.Spinner results_spinner {
+          halign: center;
+          valign: center;
+          width-request: 32;
+          height-request: 32;
+          margin-top: 18;
+          margin-bottom: 18;
+        }
+      }
+    };
+  }
+}

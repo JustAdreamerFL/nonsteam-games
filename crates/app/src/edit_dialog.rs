@@ -37,6 +37,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     preview_group.add(&banner.button());
     let details_group: adw::PreferencesGroup =
         builder.object("details_group").expect("details group");
+    let match_group: adw::PreferencesGroup = builder.object("match_group").expect("match group");
+    let match_row: adw::ActionRow = builder.object("match_row").expect("match row");
+    let match_button: gtk::Button = builder.object("match_button").expect("match button");
     let name_entry: adw::EntryRow = builder.object("name_entry").expect("name entry");
     let exe_row: adw::ActionRow = builder.object("exe_row").expect("executable row");
     let exe_button: gtk::Button = builder.object("exe_button").expect("executable button");
@@ -58,6 +61,13 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     exe_row.set_title(&tr("Executable"));
     exe_row.set_subtitle(&game.exe);
     exe_button.set_label(&tr("Choose…"));
+    match_group.set_title(&tr("Steam match"));
+    match_group.set_description(Some(&tr(
+        "Used for the official artwork and Steam details.",
+    )));
+    match_row.set_title(&tr("Steam match"));
+    match_row.set_subtitle(&tr("Loading…"));
+    match_button.set_label(&tr("Change…"));
     save.set_label(&tr("Save changes"));
     danger_group.set_title(&tr("Danger zone"));
     reset_row.set_title(&tr("Reset to official Steam artwork"));
@@ -72,20 +82,190 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     save.set_visible(false);
     let save_busy = ui_common::BusyButton::new(&save);
     let remove_busy = ui_common::BusyButton::new(&remove);
+    let match_busy = ui_common::BusyButton::new(&match_button);
     let set_edit_busy: Rc<dyn Fn(bool)> = {
         let name_entry = name_entry.clone();
         let exe_button = exe_button.clone();
         let reset = reset.clone();
         let save = save.clone();
         let remove = remove.clone();
+        let match_button = match_button.clone();
         Rc::new(move |busy: bool| {
             name_entry.set_sensitive(!busy);
             exe_button.set_sensitive(!busy);
             reset.set_sensitive(!busy);
             save.set_sensitive(!busy);
             remove.set_sensitive(!busy);
+            match_button.set_sensitive(!busy);
         })
     };
+
+    // The match the Edit sheet is currently resolved to. Shown under the
+    // match row with its release year; changing it here applies straight
+    // away (the name/exe Save button only governs the text fields).
+    let current_match_id: Rc<RefCell<Option<u64>>> = Rc::new(RefCell::new(None));
+    {
+        let game_for_load = game.clone();
+        let match_row = match_row.clone();
+        let current_match_id = current_match_id.clone();
+        let dialog_for_load = dialog.clone();
+        ui_common::run_async(
+            move || {
+                let id = steam::store_appid_for(&game_for_load)?;
+                let label = artwork::app_details(id)
+                    .map(|details| details.display_label())
+                    .unwrap_or_else(|| id.to_string());
+                Some((id, label))
+            },
+            move |result| {
+                match result {
+                    Some((id, label)) => {
+                        current_match_id.replace(Some(id));
+                        match_row.set_subtitle(&label);
+                    }
+                    None => match_row.set_subtitle(&tr("No match")),
+                }
+                ui_common::fit_dialog_to_content_later(&dialog_for_load);
+            },
+        );
+    }
+
+    // The Steam match picker: search by name, pick the right game. Applying
+    // writes the explicit match override first, then refreshes the official
+    // artwork (and applies it live when Steam runs with live artwork on) so
+    // the sheet banner and the library follow the new game immediately.
+    let open_match_picker_fn: Rc<dyn Fn(String)> = {
+        let refs = refs.clone();
+        let dialog = dialog.clone();
+        let game = game.clone();
+        let match_row = match_row.clone();
+        let current_match_id = current_match_id.clone();
+        let set_edit_busy = set_edit_busy.clone();
+        let match_busy = match_busy.clone();
+        let banner = banner.clone();
+        Rc::new(move |query: String| {
+            let previous_subtitle = match_row
+                .subtitle()
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            let previous_id = *current_match_id.borrow();
+            let refs_pick = refs.clone();
+            let game_pick = game.clone();
+            let match_row_pick = match_row.clone();
+            let current_pick = current_match_id.clone();
+            let set_busy_pick = set_edit_busy.clone();
+            let match_busy_pick = match_busy.clone();
+            let banner_pick = banner.clone();
+            let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
+                let label = picked.display_label();
+                match_row_pick.set_subtitle(&label);
+                current_pick.replace(Some(picked.id));
+                set_busy_pick(true);
+                match_busy_pick.set_busy(true);
+                let work_game = game_pick.clone();
+                let game_done = game_pick.clone();
+                let work_id = picked.id;
+                let refs_done = refs_pick.clone();
+                let match_row_done = match_row_pick.clone();
+                let current_done = current_pick.clone();
+                let set_busy_done = set_busy_pick.clone();
+                let match_busy_done = match_busy_pick.clone();
+                let banner_done = banner_pick.clone();
+                let label_done = label.clone();
+                let previous_subtitle_done = previous_subtitle.clone();
+                ui_common::run_async(
+                    move || -> Result<(Vec<String>, Option<bool>), String> {
+                        steam::set_store_appid(work_game.appid, Some(work_id))
+                            .map_err(|error| error.to_string())?;
+                        steam::set_match_override(work_game.appid, Some(work_id))
+                            .map_err(|error| error.to_string())?;
+                        let messages = artwork::ensure_artwork(&work_game, true);
+                        let live =
+                            if live_artwork::enabled() && nonsteam_core::paths::steam_running() {
+                                match live_artwork::apply_game(&work_game) {
+                                    Ok(applied) if applied > 0 => Some(true),
+                                    Ok(_) => None,
+                                    Err(_) => Some(false),
+                                }
+                            } else {
+                                None
+                            };
+                        Ok((messages, live))
+                    },
+                    move |result| {
+                        match_busy_done.set_busy(false);
+                        set_busy_done(false);
+                        match result {
+                            Ok((messages, live)) => {
+                                let fatal = messages
+                                    .iter()
+                                    .find(|line| {
+                                        *line == "Steam installation not found"
+                                            || *line == "No Steam user config found"
+                                    })
+                                    .cloned();
+                                let failed = messages.iter().any(|line| {
+                                    line.contains(": FAIL") || line.ends_with(": no source")
+                                });
+                                let text = if let Some(fatal) = fatal {
+                                    tr(&fatal)
+                                } else if failed {
+                                    tr_args(
+                                        "Match changed to {name}, but some artwork couldn't be downloaded.",
+                                        &[("name", &label_done)],
+                                    )
+                                } else {
+                                    match live {
+                                        Some(true) => tr_args(
+                                            "Match changed to {name}. Artwork applied live.",
+                                            &[("name", &label_done)],
+                                        ),
+                                        Some(false) => tr_args(
+                                            "Match changed to {name}. Restart Steam to see the artwork.",
+                                            &[("name", &label_done)],
+                                        ),
+                                        None => tr_args(
+                                            "Match changed to {name}. Official artwork refreshed.",
+                                            &[("name", &label_done)],
+                                        ),
+                                    }
+                                };
+                                refresh_edit_banner(&banner_done, &game_done);
+                                library::refresh(&refs_done);
+                                crate::toast_in_context(&refs_done, &text);
+                            }
+                            Err(error) => {
+                                match_row_done.set_subtitle(&previous_subtitle_done);
+                                current_done.replace(previous_id);
+                                crate::toast_in_context(
+                                    &refs_done,
+                                    &tr_args(
+                                        "Couldn't change the match: {error}",
+                                        &[("error", &error)],
+                                    ),
+                                );
+                            }
+                        }
+                    },
+                );
+            });
+            crate::match_picker::open_match_picker(&refs, &dialog, &query, previous_id, on_pick);
+        })
+    };
+    match_button.connect_clicked({
+        let name_entry = name_entry.clone();
+        let game = game.clone();
+        let open_match_picker_fn = open_match_picker_fn.clone();
+        move |_| {
+            let typed = name_entry.text().trim().to_string();
+            let query = if typed.is_empty() {
+                game.name.clone()
+            } else {
+                typed
+            };
+            open_match_picker_fn(query);
+        }
+    });
 
     // One handler decided at click time: after a key is saved in the stacked
     // setup dialog the same card opens the variant editor, and the edit
@@ -290,6 +470,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     .map_err(|error| error.to_string())?;
                     if name_changed {
                         let _ = steam::set_store_appid(work_game.appid, None);
+                        let _ = steam::set_match_override(work_game.appid, None);
                     }
                     if let Some(root) = nonsteam_core::paths::steam_root()
                         && let Some(config) = nonsteam_core::paths::config_dir(&root, None)
@@ -353,6 +534,12 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             },
         );
     });
+
+    #[cfg(debug_assertions)]
+    if let Ok(query) = std::env::var("NONSTEAM_TEST_OPEN_MATCH_PICKER") {
+        let open = open_match_picker_fn.clone();
+        gtk::glib::timeout_add_seconds_local_once(1, move || open(query));
+    }
 
     crate::present_dialog("edit", &dialog, &refs.window);
     ui_common::fit_dialog_to_content_later(&dialog);
@@ -802,7 +989,11 @@ fn open_variant_editor(
         let game_for_done = game.clone();
         let pending_picker = pending_picker.clone();
         ui_common::run_async(
-            move || artwork_ui::load_catalog(&game.name, steam::store_appid_for(&game)),
+            move || {
+                let explicit = steam::match_override(game.appid);
+                let requested = explicit.or_else(|| steam::store_appid_for(&game));
+                artwork_ui::load_catalog(&game.name, requested, explicit.is_some())
+            },
             move |result| {
                 let failed = result.is_err();
                 let catalog_value = match result {

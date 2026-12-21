@@ -249,6 +249,20 @@ pub fn game_for(name: &str, store_appid: Option<u64>) -> Option<SgdbGame> {
     game_by_steam(steam_id)
 }
 
+/// SteamGridDB game for a Steam app the user explicitly matched (or that was
+/// chosen for the artwork): the Steam mapping wins over a name search, so two
+/// same-named releases cannot swap art. Falls back to the name search when
+/// SteamGridDB has no mapping for the appid.
+pub fn game_for_explicit(name: &str, store_appid: Option<u64>) -> Option<SgdbGame> {
+    if !has_key() {
+        return None;
+    }
+    if let Some(game) = store_appid.and_then(game_by_steam) {
+        return Some(game);
+    }
+    game_for(name, None)
+}
+
 pub fn assets(kind: &str, game_id: u64) -> Result<Vec<SgdbAsset>> {
     let dimensions = match kind {
         "grids" => "920x430,600x900,460x215,660x930,342x482,512x512,1024x1024",

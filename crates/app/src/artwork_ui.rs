@@ -34,11 +34,25 @@ pub struct ArtworkCatalog {
     pub sgdb_game: Option<SgdbGame>,
 }
 
-pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkCatalog, String> {
-    // The shortcut name decides first for both artwork sources; the stored
-    // Steam match is only a fallback for names that do not identify a game.
-    let name_store = artwork::find_steam_game(name).map(|item| item.id);
-    let store_id = name_store.or(requested_store);
+pub fn load_catalog(
+    name: &str,
+    requested_store: Option<u64>,
+    explicit_store: bool,
+) -> Result<ArtworkCatalog, String> {
+    // An explicit match (the Add Game match card or the Edit match picker)
+    // decides for both artwork sources. Without one, the shortcut name decides
+    // first and the stored Steam match is only a fallback for names that do
+    // not identify a game.
+    let name_store = if explicit_store {
+        None
+    } else {
+        artwork::find_steam_game(name).map(|item| item.id)
+    };
+    let store_id = if explicit_store {
+        requested_store
+    } else {
+        name_store.or(requested_store)
+    };
     // Independent network lookups run together: Steam details, Steam CDN
     // artwork and the SteamGridDB game lookup otherwise each wait for the
     // previous one, which is what made the catalog take many seconds when a
@@ -51,7 +65,11 @@ pub fn load_catalog(name: &str, requested_store: Option<u64>) -> Result<ArtworkC
             scope.spawn(move || store_id.map(artwork::steam_library_art).unwrap_or_default());
         let sgdb_handle = scope.spawn(move || {
             if has_sgdb {
-                sgdb::game_for(name, store_id)
+                if explicit_store {
+                    sgdb::game_for_explicit(name, store_id)
+                } else {
+                    sgdb::game_for(name, store_id)
+                }
             } else {
                 None
             }

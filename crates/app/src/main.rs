@@ -27,6 +27,7 @@ mod i18n;
 mod image_cache;
 mod library;
 mod live_status;
+mod match_picker;
 mod preferences_dialog;
 mod preview_viewer;
 mod setup_dialog;

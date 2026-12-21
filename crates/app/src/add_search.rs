@@ -172,6 +172,11 @@ fn result_row(
         .activatable(true)
         .build();
     row.set_title_lines(2);
+    if !item.released.is_empty() {
+        // The release date is what tells same-named releases such as the two
+        // DOOM games apart in the store results.
+        row.set_subtitle(&item.released);
+    }
     if !item.tiny_image.is_empty() {
         let image = gtk::Image::new();
         image.set_pixel_size(40);
