@@ -239,33 +239,37 @@ pub fn prioritize_results(query: &str, results: Vec<SearchResult>) -> Vec<Search
     ranked.into_iter().map(|(_, _, item)| item).collect()
 }
 
-/// Decide the quick automatic suggestion from a store search. An exact name
-/// match beats a partial title, and a tie inside the same tier is ambiguous
-/// rather than silently taking the first Steam result.
+/// Decide the quick automatic suggestion from a store search. Every direct
+/// candidate (same full name, or a title starting with the typed words, with
+/// the exact name first) is offered as a choice when there is more than one,
+/// so same-named releases and their year variants can be told apart. Only a
+/// single candidate is matched automatically; nothing close means no guess.
 pub fn auto_suggestion(query: &str, results: &[SearchResult]) -> AutoSuggestion {
     let exact: Vec<SearchResult> = results
         .iter()
         .filter(|item| exact_name(query, &item.name))
         .cloned()
         .collect();
-    if exact.len() == 1 {
-        return AutoSuggestion::Match(exact.into_iter().next().expect("one exact result"));
-    }
-    if exact.len() > 1 {
-        return AutoSuggestion::Ambiguous(exact);
-    }
+    let exact_ids: Vec<u64> = exact.iter().map(|item| item.id).collect();
     let leading: Vec<SearchResult> = results
         .iter()
-        .filter(|item| leading_words(query, &item.name))
+        .filter(|item| !exact_ids.contains(&item.id) && leading_words(query, &item.name))
         .cloned()
         .collect();
-    if leading.len() == 1 {
-        return AutoSuggestion::Match(leading.into_iter().next().expect("one leading result"));
+    let total = exact.len() + leading.len();
+    if total == 0 {
+        return AutoSuggestion::None;
     }
-    if leading.len() > 1 {
-        return AutoSuggestion::Ambiguous(leading);
+    if total == 1 {
+        let only = exact
+            .into_iter()
+            .chain(leading)
+            .next()
+            .expect("one direct candidate");
+        return AutoSuggestion::Match(only);
     }
-    AutoSuggestion::None
+    let candidates = exact.into_iter().chain(leading).collect();
+    AutoSuggestion::Ambiguous(candidates)
 }
 
 #[derive(Clone, Debug)]
@@ -1716,15 +1720,31 @@ mod tests {
     }
 
     #[test]
-    fn unique_exact_name_wins_over_partial_titles() {
+    fn exact_name_with_same_family_variants_offers_all_cards() {
         let items = vec![
             result(2280, "DOOM + DOOM II", "Aug 3, 2007"),
             result(379720, "DOOM", "May 12, 2016"),
             result(782330, "DOOM Eternal", "Mar 19, 2020"),
+            result(4762560, "Etranger In the City of Doom", "Nov 20, 2026"),
+        ];
+        match auto_suggestion("DOOM", &items) {
+            AutoSuggestion::Ambiguous(candidates) => {
+                let ids: Vec<u64> = candidates.iter().map(|item| item.id).collect();
+                assert_eq!(ids, vec![379720, 2280, 782330]);
+            }
+            other => panic!("expected the DOOM variants, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn one_exact_name_without_variants_stays_automatic() {
+        let items = vec![
+            result(1, "Hand of Doom", "May 16, 2023"),
+            result(379720, "DOOM", "May 12, 2016"),
         ];
         match auto_suggestion("DOOM", &items) {
             AutoSuggestion::Match(found) => assert_eq!(found.id, 379720),
-            other => panic!("expected a single match, got {other:?}"),
+            other => panic!("expected a single exact match, got {other:?}"),
         }
     }
 
@@ -1738,7 +1758,7 @@ mod tests {
         match auto_suggestion("Resident Evil 4", &items) {
             AutoSuggestion::Ambiguous(candidates) => {
                 let ids: Vec<u64> = candidates.iter().map(|item| item.id).collect();
-                assert_eq!(ids, vec![100, 200]);
+                assert_eq!(ids, vec![100, 200, 300]);
             }
             other => panic!("expected an ambiguity, got {other:?}"),
         }
