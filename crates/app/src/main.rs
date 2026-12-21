@@ -503,10 +503,29 @@ fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
 }
 
 /// Go back one page in a dialog's navigation stack. Stock libadwaita does
-/// not close a dialog for the mouse back button, so neither does this: a
-/// dialog without a page to pop simply ignores the button.
+/// not close a dialog for the mouse back button, so neither does this for
+/// ordinary dialogs: one without a page to pop ignores the button. The
+/// preview viewer is the exception because its header carries a Back button,
+/// so the mouse back button closes (pops) the preview.
 fn dialog_go_back(dialog: &adw::Dialog) -> bool {
-    find_navigation_view(dialog).is_some_and(|navigation| navigation.pop())
+    if let Some(navigation) = find_navigation_view(dialog)
+        && navigation.pop()
+    {
+        return true;
+    }
+    let kind = DIALOG_STACK.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .rev()
+            .find(|entry| entry.handle.upgrade().as_ref() == Some(dialog))
+            .and_then(|entry| entry.kind)
+    });
+    if kind == Some("artwork-preview") {
+        dialog.close();
+        return true;
+    }
+    false
 }
 
 /// Mouse back button on Windows, called from the window procedure before GTK
@@ -676,10 +695,10 @@ fn build_ui(app: &adw::Application) {
 
     // One drop stack for the whole window: this base receiver opens Add
     // Game with the dropped file; an open Add or Edit dialog pushes a newer
-    // receiver over it and pops it again when it closes. The drop target
-    // lives on the main overlay and on each dialog sheet, all through
-    // `crate::drop::install_target`, and every layer shares the same overlay
-    // state.
+    // receiver over it and pops it again when it closes. The single GTK
+    // drop target lives on the toplevel window itself, so a drag over the
+    // dimmed area behind a modal sheet is caught too; every layer shares the
+    // same overlay state.
     {
         let refs_for_window_drop = refs.clone();
         drop::push_receiver(Rc::new(move |path: PathBuf| {
@@ -1257,15 +1276,13 @@ fn show_shortcuts(refs: &UiRefs) {
     item(&artwork, &tr("Zoom in"), shortcut_accel("plus"), None);
     item(&artwork, &tr("Zoom out"), shortcut_accel("minus"), None);
     item(&artwork, &tr("Reset zoom"), shortcut_accel("0"), None);
+    item(
+        &artwork,
+        &tr("Reset zoom (1)"),
+        "1".to_string(),
+        Some(&tr("Single-key alternative to the standard zoom reset.")),
+    );
     if refs.keyboard_sk {
-        // Slovak layout has + unshifted and 1 shifted on its top-left key,
-        // so both single-key resets only make sense to advertise here.
-        item(
-            &artwork,
-            &tr("Reset zoom (1)"),
-            "1".to_string(),
-            Some(&tr("Single-key alternative to the standard zoom reset.")),
-        );
         item(
             &artwork,
             &tr("Reset zoom (Shift++)"),

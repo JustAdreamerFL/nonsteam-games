@@ -294,7 +294,6 @@ pub(crate) fn open_preview_dialog(
     }
 
     if len > 0 {
-        on_view_change(start_index);
         update_caption(start_index);
         load_page(start_index);
         if start_index + 1 < len {
@@ -305,22 +304,24 @@ pub(crate) fn open_preview_dialog(
         }
     }
     if len > 0 {
-        // Adw.Carousel always starts at page 0. Sync its scroll position to
-        // the clicked variant once it has an allocation, the same way
-        // Bazaar's screenshot page does on map; otherwise the caption says
-        // e.g. 2 / 34 while page 1 is on screen, and Use would apply the
-        // wrong variant.
-        if let Some(page) = pages.get(start_index) {
-            carousel.scroll_to(&page.overlay, false);
-        }
+        // Adw.Carousel always starts at page 0. Delay the initial scroll_to
+        // and the picker sync until the preview dialog is actually mapped
+        // and visible; no scroll happens while the dialog is still hidden.
         let start_page = pages[start_index].overlay.clone();
         let carousel_for_map = carousel.clone();
-        carousel.add_tick_callback(move |widget, _| {
-            if widget.width() == 0 {
-                return glib::ControlFlow::Continue;
-            }
+        let on_view_change_for_map = on_view_change.clone();
+        dialog.connect_map(move |_| {
+            on_view_change_for_map(start_index);
             carousel_for_map.scroll_to(&start_page, false);
-            glib::ControlFlow::Break
+            let start_page = start_page.clone();
+            let carousel_for_tick = carousel_for_map.clone();
+            carousel_for_tick.add_tick_callback(move |widget, _| {
+                if widget.width() == 0 {
+                    return glib::ControlFlow::Continue;
+                }
+                widget.scroll_to(&start_page, false);
+                glib::ControlFlow::Break
+            });
         });
     }
     navigation_controls.set_visible(len > 1);

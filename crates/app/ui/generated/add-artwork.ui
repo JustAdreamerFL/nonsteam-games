@@ -40,10 +40,8 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   </object>
                 </child>
                 <child>
-                  <object class="AdwWrapBox" id="slots_grid">
-                    <property name="align">0.5</property>
-                    <property name="child-spacing">10</property>
-                    <property name="line-spacing">10</property>
+                  <object class="GtkBox" id="slots_host">
+                    <property name="orientation">1</property>
                     <property name="margin-top">6</property>
                     <property name="halign">0</property>
                   </object>

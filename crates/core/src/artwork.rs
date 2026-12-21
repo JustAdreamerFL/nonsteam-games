@@ -1482,28 +1482,42 @@ pub fn install_artwork(
             record_placeholder(grid, name, false);
         }
     }
-    remember_artwork_sources(game.appid, &results);
+    remember_artwork_tags(game.appid, &results);
     InstallOutcome {
         results,
         status: "done".to_string(),
     }
 }
 
-const SOURCE_MAP_FILE: &str = "artwork-sources.json";
+const TAG_MAP_FILE: &str = "artwork-tags.json";
+const LEGACY_SOURCE_MAP_FILE: &str = "artwork-sources.json";
 
-/// Remember which source URL produced each grid image for a shortcut. The
-/// picker uses this to mark the currently applied variant the next time it
-/// opens, instead of forgetting the choice after the edit dialog closes.
-pub fn remember_artwork_sources(appid: u32, results: &[AssetResult]) {
-    let fresh: BTreeMap<String, String> = results
+/// A cheap stable tag for an artwork source URL. FNV-1a over the URL bytes is
+/// all the picker needs: it is computed once when an artwork is applied and
+/// again for every item as SteamGridDB results are listed, so the previously
+/// chosen artwork stays marked even when new results shift its position.
+pub fn artwork_tag(url: &str) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in url.trim().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Remember the tag of each applied artwork per shortcut. The exact source
+/// URL does not need to be kept: a 64-bit tag identifies the variant in any
+/// later SteamGridDB listing, regardless of order or new entries.
+pub fn remember_artwork_tags(appid: u32, results: &[AssetResult]) {
+    let fresh: BTreeMap<String, u64> = results
         .iter()
         .filter(|result| result.ok() && !result.source_url.is_empty())
-        .map(|result| (result.key.clone(), result.source_url.clone()))
+        .map(|result| (result.key.clone(), artwork_tag(&result.source_url)))
         .collect();
     if fresh.is_empty() {
         return;
     }
-    let mut all: serde_json::Map<String, Value> = crate::config::read_text(SOURCE_MAP_FILE)
+    let mut all: serde_json::Map<String, Value> = crate::config::read_text(TAG_MAP_FILE)
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.as_object().cloned())
         .unwrap_or_default();
@@ -1512,27 +1526,37 @@ pub fn remember_artwork_sources(appid: u32, results: &[AssetResult]) {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    for (key, url) in fresh {
-        entry.insert(key, Value::String(url));
+    for (key, tag) in fresh {
+        entry.insert(key, Value::Number(tag.into()));
     }
     all.insert(appid.to_string(), Value::Object(entry));
     if let Ok(text) = serde_json::to_string_pretty(&Value::Object(all)) {
-        let _ = crate::config::write_config(SOURCE_MAP_FILE, &format!("{text}\n"));
+        let _ = crate::config::write_config(TAG_MAP_FILE, &format!("{text}\n"));
     }
 }
 
-pub fn load_artwork_sources(appid: u32) -> BTreeMap<String, String> {
-    let Some(text) = crate::config::read_text(SOURCE_MAP_FILE) else {
-        return BTreeMap::new();
+pub fn load_artwork_tags(appid: u32) -> BTreeMap<String, u64> {
+    let read_map = |file: &str| -> Option<serde_json::Map<String, Value>> {
+        let text = crate::config::read_text(file)?;
+        let value = serde_json::from_str::<Value>(&text).ok()?;
+        value
+            .get(appid.to_string())
+            .and_then(Value::as_object)
+            .cloned()
     };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return BTreeMap::new();
-    };
-    let Some(map) = value.get(appid.to_string()).and_then(Value::as_object) else {
+    if let Some(map) = read_map(TAG_MAP_FILE) {
+        return map
+            .iter()
+            .filter_map(|(key, value)| Some((key.clone(), value.as_u64()?)))
+            .collect();
+    }
+    // Files saved before tags were introduced only have source URLs; hash
+    // those once so the picker can still mark the active artwork.
+    let Some(map) = read_map(LEGACY_SOURCE_MAP_FILE) else {
         return BTreeMap::new();
     };
     map.iter()
-        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+        .filter_map(|(key, value)| Some((key.clone(), artwork_tag(value.as_str()?))))
         .collect()
 }
 
@@ -1874,5 +1898,15 @@ mod tests {
         let ordered = prioritize_results("DOOM", items);
         let ids: Vec<u64> = ordered.iter().map(|item| item.id).collect();
         assert_eq!(ids, vec![1, 2, 4, 5, 3]);
+    }
+
+    #[test]
+    fn artwork_tag_is_stable_and_distinguishes_urls() {
+        let url = "https://cdn2.steamgriddb.com/grid/example.png";
+        assert_eq!(super::artwork_tag(url), super::artwork_tag(url));
+        assert_ne!(
+            super::artwork_tag(url),
+            super::artwork_tag("https://cdn2.steamgriddb.com/grid/other.png")
+        );
     }
 }

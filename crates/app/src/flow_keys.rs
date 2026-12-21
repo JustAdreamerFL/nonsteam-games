@@ -5,6 +5,7 @@
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
+use libadwaita::prelude::NavigationPageExt;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -30,60 +31,111 @@ pub(crate) fn is_return(key: gdk::Key) -> bool {
 /// focus after the first request. This is what makes Enter flow through the
 /// wizard without a click: the next card or button already owns focus when
 /// the page settles.
+/// Run `callback` when `widget` can actually take focus or be scrolled:
+/// once it is mapped, and again when its containing AdwNavigationPage has
+/// finished its push transition (`shown`), because the transition itself
+/// resets focus to the page. No polling timer is needed. A capture-phase
+/// pointer press cancels the pending callback, so a scrollbar drag is never
+/// interrupted by a late focus grab.
+pub(crate) fn when_widget_ready(widget: &gtk::Widget, callback: Rc<dyn Fn()>) {
+    let cancelled = Rc::new(Cell::new(false));
+    let attached = Rc::new(Cell::new(false));
+    let widget_weak = widget.downgrade();
+    let attach_cancel = {
+        let widget_weak = widget_weak.clone();
+        let cancelled = cancelled.clone();
+        let attached = attached.clone();
+        move || {
+            if attached.get() {
+                return;
+            }
+            let Some(widget) = widget_weak.upgrade() else {
+                return;
+            };
+            let Some(root) = widget.root() else {
+                return;
+            };
+            attached.set(true);
+            let press = gtk::GestureClick::new();
+            press.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let cancelled = cancelled.clone();
+            press.connect_pressed(move |gesture, _, _, _| {
+                cancelled.set(true);
+                gesture.set_state(gtk::EventSequenceState::Denied);
+            });
+            root.add_controller(press);
+        }
+    };
+    let fire: Rc<dyn Fn()> = {
+        let widget_weak = widget_weak.clone();
+        let cancelled = cancelled.clone();
+        let attach_cancel = attach_cancel.clone();
+        Rc::new(move || {
+            let Some(widget_for_fire) = widget_weak.upgrade() else {
+                return;
+            };
+            if cancelled.get() || widget_for_fire.root().is_none() {
+                return;
+            }
+            attach_cancel();
+            if widget_for_fire.is_mapped() && widget_for_fire.is_sensitive() {
+                callback();
+            }
+        })
+    };
+    widget.connect_map({
+        let fire = fire.clone();
+        move |_| {
+            let fire = fire.clone();
+            glib::idle_add_local_once(move || fire());
+        }
+    });
+    // The page push animation can move focus back to the page after the
+    // widget was already mapped; its `shown` signal fires when the slide is
+    // done, which is the right moment for the focus or scroll to land.
+    if let Some(page) = widget
+        .ancestor(libadwaita::NavigationPage::static_type())
+        .and_then(|ancestor| ancestor.downcast::<libadwaita::NavigationPage>().ok())
+    {
+        page.connect_shown({
+            let fire = fire.clone();
+            move |_| {
+                let fire = fire.clone();
+                glib::idle_add_local_once(move || fire());
+            }
+        });
+    }
+    if widget.is_mapped() {
+        let fire = fire.clone();
+        glib::idle_add_local_once(move || fire());
+    }
+}
+
 pub(crate) fn focus_when_ready(widget: gtk::Widget, label: &'static str) {
     #[cfg(not(debug_assertions))]
     let _ = label;
-    let attempts = Rc::new(Cell::new(0u32));
-    // If the user presses the pointer while the retry is still pending, stop
-    // trying: grabbing focus after that would scroll the just-touched
-    // scrollbar or control under their cursor.
-    let cancelled = Rc::new(Cell::new(false));
-    if let Some(root) = widget.root() {
-        let press = gtk::GestureClick::new();
-        press.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let cancelled = cancelled.clone();
-        press.connect_pressed(move |gesture, _, _, _| {
-            cancelled.set(true);
-            gesture.set_state(gtk::EventSequenceState::Denied);
-        });
-        root.add_controller(press);
-    }
-    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-        if cancelled.get() {
-            #[cfg(debug_assertions)]
-            trace(&format!("focus {label} cancelled by pointer"));
-            return glib::ControlFlow::Break;
-        }
-        if widget.root().is_none() {
+    let widget_weak = widget.downgrade();
+    let callback: Rc<dyn Fn()> = Rc::new(move || {
+        let Some(widget_for_focus) = widget_weak.upgrade() else {
+            return;
+        };
+        if widget_for_focus.root().is_none() {
             #[cfg(debug_assertions)]
             trace(&format!("focus {label} gone"));
-            return glib::ControlFlow::Break;
+            return;
         }
-        if widget.has_focus() {
+        if widget_for_focus.has_focus() {
             #[cfg(debug_assertions)]
             trace(&format!("focus {label} ok"));
-            return glib::ControlFlow::Break;
+            return;
         }
-        if widget.is_mapped() && widget.is_sensitive() {
-            widget.grab_focus();
-        }
-        attempts.set(attempts.get() + 1);
-        if widget.has_focus() {
+        if widget_for_focus.is_mapped() && widget_for_focus.is_sensitive() {
+            widget_for_focus.grab_focus();
             #[cfg(debug_assertions)]
-            trace(&format!("focus {label} ok in {} ticks", attempts.get()));
-            return glib::ControlFlow::Break;
+            trace(&format!("focus {label} ok"));
         }
-        if attempts.get() >= 40 {
-            #[cfg(debug_assertions)]
-            trace(&format!(
-                "focus {label} FAILED mapped={} sensitive={}",
-                widget.is_mapped(),
-                widget.is_sensitive()
-            ));
-            return glib::ControlFlow::Break;
-        }
-        glib::ControlFlow::Continue
     });
+    when_widget_ready(&widget, callback);
 }
 
 pub(crate) fn arrow_direction(key: gdk::Key) -> Option<Direction> {

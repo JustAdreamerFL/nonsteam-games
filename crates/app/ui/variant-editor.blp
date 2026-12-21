@@ -36,10 +36,8 @@ Adw.Dialog variant_dialog {
           description: "This is what Steam uses now. Click a card to change only that artwork.";
         }
 
-        Adw.WrapBox slots_grid {
-          align: 0.5;
-          child-spacing: 10;
-          line-spacing: 10;
+        Gtk.Box slots_host {
+          orientation: vertical;
           margin-top: 6;
           halign: fill;
         }

@@ -1195,6 +1195,32 @@ fn expander_revealer_animating(dialog: &adw::Dialog) -> bool {
     animating_expander_revealer(dialog).is_some()
 }
 
+/// Run `callback` when the expander reveal animation in `dialog` has
+/// finished, driven by GtkRevealer's own `child-revealed` signal rather than
+/// a guessed timeout. If no revealer is animating once the current property
+/// change has settled, the callback runs immediately.
+pub fn when_expander_settled(dialog: &adw::Dialog, callback: impl FnOnce() + 'static) {
+    let dialog = dialog.clone();
+    let callback: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(Some(Box::new(callback)));
+    glib::idle_add_local_once(move || {
+        let Some(revealer) = animating_expander_revealer(&dialog) else {
+            if let Some(callback) = callback.borrow_mut().take() {
+                callback();
+            }
+            return;
+        };
+        revealer.connect_child_revealed_notify(move |revealer| {
+            let target = revealer.property::<bool>("reveal-child");
+            if target == revealer.is_child_revealed()
+                && let Some(callback) = callback.borrow_mut().take()
+            {
+                callback();
+            }
+        });
+    });
+}
+
 /// How much taller than its viewport the tallest scroller inside the dialog
 /// reports its content to be. Zero while nothing is allocated yet, which
 /// keeps the pre-present fit on the plain measured height.

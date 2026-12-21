@@ -50,13 +50,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     let dialog_builder = ui_builder("add-dialog");
     let dialog: adw::Dialog = dialog_builder.object("add_dialog").expect("add dialog");
     let add_toast: adw::ToastOverlay = dialog_builder.object("add_toast").expect("add toast");
-    let content_overlay: gtk::Overlay = dialog_builder
-        .object("content_overlay")
-        .expect("content overlay");
     let navigation: adw::NavigationView = dialog_builder.object("navigation").expect("navigation");
     // While a drag hovers, the sheet becomes transparent so the single
-    // main-window drop overlay shows through the whole app window.
+    // main-window drop overlay shows through the whole app window. The
+    // AdwDialog widget spans the full window (including the dim backdrop),
+    // so its drop target catches a drag anywhere over the open app.
     crate::drop::register_veil(&dialog);
+    #[cfg(not(windows))]
+    crate::drop::install_target(&dialog);
 
     let builder = ui_builder("add-select");
     let select_page: adw::NavigationPage = builder.object("select_page").expect("select page");
@@ -680,18 +681,10 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         }
     }
 
-    // Drag and drop: the whole sheet is the drop area, on every page of the
-    // navigation. The overlay layer covers the content while a drag hovers.
-    // One drop area for the whole sheet, on every page of the navigation.
     if let Some(root) = dialog.child() {
         crate::flow_keys::install_enter_activates_button(&root);
     }
     install_add_escape(&dialog, &navigation);
-    // One shared drop target covers every page and sees the drop even while
-    // the overlay layer is shown above it; the overlay itself has no
-    // controller, so it cannot steal or reject the release.
-    #[cfg(not(windows))]
-    crate::drop::install_target(&content_overlay);
     #[cfg(debug_assertions)]
     if let Ok(path) = std::env::var("NONSTEAM_TEST_DROP_IN_ADD") {
         let drop_path = drop_path.clone();
@@ -817,7 +810,9 @@ fn build_review_page(
     let page: adw::NavigationPage = builder.object("artwork_page").expect("artwork page");
     let artwork_title: adw::WindowTitle = builder.object("artwork_title").expect("artwork title");
     let group: adw::PreferencesGroup = builder.object("artwork_group").expect("artwork group");
-    let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
+    let slots_host: gtk::Box = builder.object("slots_host").expect("slots host");
+    let slots_grid = artwork_ui::SlotGrid::new();
+    slots_host.append(&slots_grid);
     let install: gtk::Button = builder.object("install_button").expect("install button");
     let add_another: gtk::Switch = builder.object("add_another").expect("add another");
     let add_another_label: gtk::Label = builder
@@ -999,7 +994,10 @@ fn build_review_page(
                                 let Some(catalog_value) = catalog.borrow().clone() else {
                                     return;
                                 };
-                                let current = choices.borrow().get(&key).cloned();
+                                let current = choices
+                                    .borrow()
+                                    .get(&key)
+                                    .map(|url| artwork::artwork_tag(url));
                                 let holder_for_pick = holder.clone();
                                 let choices_for_pick = choices.clone();
                                 let key_for_pick = key.clone();
@@ -1043,7 +1041,7 @@ fn build_review_page(
                                     &parent,
                                     &key,
                                     Some(&catalog_value),
-                                    current.as_deref(),
+                                    current,
                                     on_pick,
                                     on_preview_change,
                                     true,
@@ -1062,7 +1060,7 @@ fn build_review_page(
                         handles.iter().map(|card| card.button()).collect();
                     *slot_cards.borrow_mut() = buttons.clone();
                     for button in &buttons {
-                        slots_grid.append(button);
+                        slots_grid.add_card(button);
                     }
                 } else {
                     for card in handles.iter() {
@@ -1264,7 +1262,7 @@ fn build_review_page(
                     Some(&catalog_value.native),
                     true,
                 );
-                artwork::remember_artwork_sources(appid, &results);
+                artwork::remember_artwork_tags(appid, &results);
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| result.path.is_none() && !result.error.is_empty())

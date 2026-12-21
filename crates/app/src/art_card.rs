@@ -98,6 +98,7 @@ impl ArtCard {
         match text {
             Some(text) => {
                 self.caption_label.set_label(text);
+                self.caption_label.set_tooltip_text(Some(text));
                 self.caption.set_visible(true);
                 self.caption.set_opacity(0.0);
             }

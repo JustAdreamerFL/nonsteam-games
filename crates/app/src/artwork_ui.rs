@@ -156,8 +156,11 @@ pub fn load_catalog(
     })
 }
 
-pub fn slot_specs() -> &'static [AssetSpec] {
-    &ASSET_SPECS
+/// Visual order in the artwork dialog: the two landscape types first, then
+/// the square and portrait ones side by side.
+pub fn slot_specs() -> [&'static AssetSpec; 5] {
+    ["wide", "hero", "icon", "portrait", "logo"]
+        .map(|key| artwork::spec(key).expect("known artwork slot"))
 }
 
 fn picker_tile_size(key: &str) -> (i32, i32, i32, i32) {
@@ -206,7 +209,6 @@ pub struct SlotWellImp {
     overlays: RefCell<Vec<gtk::Widget>>,
 }
 
-const SLOT_WELL_WIDTH: i32 = 174;
 const SLOT_WELL_HEIGHT: i32 = 154;
 
 #[glib::object_subclass]
@@ -231,17 +233,17 @@ impl WidgetImpl for SlotWellImp {
     fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
         let (request_width, request_height) = self.obj().size_request();
         match orientation {
-            // An unset dimension measures at zero so the parent allocates
-            // it freely (the edit dialog preview well fixes only its
-            // height and fills the row width); a set dimension is exact.
-            gtk::Orientation::Horizontal => (request_width.max(0), request_width.max(0), 0, 0),
+            // The slot grid gives every card its exact allocation from the
+            // artwork type's aspect ratio, so the well's minimum is zero and
+            // its natural height is only a fallback for a standalone probe.
+            gtk::Orientation::Horizontal => (0, request_width.max(0), 0, 0),
             gtk::Orientation::Vertical => {
-                let height = if request_height > 0 {
+                let natural = if request_height > 0 {
                     request_height
                 } else {
                     SLOT_WELL_HEIGHT
                 };
-                (height, height, 0, 0)
+                (0, natural, 0, 0)
             }
             _ => (0, 0, 0, 0),
         }
@@ -294,6 +296,154 @@ impl SlotWell {
         let child = child.clone().upcast::<gtk::Widget>();
         self.imp().overlays.borrow_mut().push(child.clone());
         child.set_parent(self);
+    }
+}
+
+const SLOT_GRID_DESIGN_WIDTH: i32 = 600;
+const SLOT_GRID_MIN_WIDTH: i32 = 300;
+const SLOT_CARD_CHROME_HEIGHT: i32 = 56;
+const SLOT_GRID_GAP: i32 = 10;
+
+/// Layout rectangles for the five slot cards in visual order: Library card
+/// (wide) and Hero banner full-width and stacked first, then Shortcut icon,
+/// Portrait capsule and Logo side by side. Every type keeps its own aspect
+/// ratio and therefore its own height; widths only shrink when the sheet is
+/// narrower than the 600 px design, never grow past it, so extra horizontal
+/// space no longer stretches the cards taller.
+fn slot_rects(width: i32, count: usize) -> Vec<(i32, i32, i32, i32)> {
+    let available = width.max(1);
+    let used = available.min(SLOT_GRID_DESIGN_WIDTH);
+    let x0 = (available - used) / 2;
+    let scale = used as f64 / f64::from(SLOT_GRID_DESIGN_WIDTH);
+    let full_well_w = (used - 16).max(1);
+    let wide_h =
+        ((f64::from(full_well_w) * 430.0 / 920.0).round() as i32).max(1) + SLOT_CARD_CHROME_HEIGHT;
+    let hero_h =
+        ((f64::from(full_well_w) * 620.0 / 1920.0).round() as i32).max(1) + SLOT_CARD_CHROME_HEIGHT;
+    let mut rects = Vec::with_capacity(count.min(5));
+    let mut y = 0;
+    if count > 0 {
+        rects.push((x0, y, used, wide_h));
+        y += wide_h;
+        if count > 1 {
+            y += SLOT_GRID_GAP;
+        }
+    }
+    if count > 1 {
+        rects.push((x0, y, used, hero_h));
+        y += hero_h;
+        if count > 2 {
+            y += SLOT_GRID_GAP;
+        }
+    }
+    if count > 2 {
+        let gap = ((SLOT_GRID_GAP as f64) * scale).floor().max(1.0) as i32;
+        // Shortcut icon 1:1, Portrait capsule 2:3, Logo 5:3.
+        let base_widths = [150.0, 190.0, 240.0];
+        let widths: Vec<i32> = base_widths
+            .iter()
+            .map(|base| ((base * scale).floor() as i32).max(24))
+            .collect();
+        let total_w = widths.iter().sum::<i32>() + gap * 2;
+        let mut x = x0 + ((used - total_w) / 2).max(0);
+        for (index, card_w) in widths.iter().enumerate() {
+            if index + 2 >= count {
+                break;
+            }
+            let well_w = (card_w - 16).max(1);
+            let well_h = match index {
+                0 => well_w,
+                1 => ((f64::from(well_w) * 900.0 / 600.0).round() as i32).max(1),
+                _ => ((f64::from(well_w) * 134.0 / 224.0).round() as i32).max(1),
+            };
+            let card_h = well_h + SLOT_CARD_CHROME_HEIGHT;
+            rects.push((x, y, *card_w, card_h));
+            x += card_w + gap;
+        }
+    }
+    rects
+}
+
+fn slot_grid_height(width: i32, count: usize) -> i32 {
+    let rects = slot_rects(width, count);
+    rects.iter().map(|(_, y, _, h)| *y + *h).max().unwrap_or(0)
+}
+
+/// The artwork dialog's slot layout: a custom measuring widget rather than
+/// a homogeneous WrapBox so each artwork type gets its real shape.
+#[derive(Default)]
+pub struct SlotGridImp {
+    cards: RefCell<Vec<gtk::Widget>>,
+}
+
+#[glib::object_subclass]
+impl ObjectSubclass for SlotGridImp {
+    const NAME: &'static str = "NsgSlotGrid";
+    type Type = SlotGrid;
+    type ParentType = gtk::Widget;
+}
+
+impl ObjectImpl for SlotGridImp {
+    fn dispose(&self) {
+        for card in self.cards.borrow_mut().drain(..) {
+            card.unparent();
+        }
+    }
+}
+
+impl WidgetImpl for SlotGridImp {
+    fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+        let count = self.cards.borrow().len();
+        match orientation {
+            gtk::Orientation::Horizontal => (SLOT_GRID_MIN_WIDTH, SLOT_GRID_DESIGN_WIDTH, 0, 0),
+            gtk::Orientation::Vertical => {
+                let width = if for_size > 0 {
+                    for_size
+                } else {
+                    SLOT_GRID_DESIGN_WIDTH
+                };
+                let height = slot_grid_height(width, count);
+                (height, height, 0, 0)
+            }
+            _ => (0, 0, 0, 0),
+        }
+    }
+
+    fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+        self.parent_size_allocate(width, height, baseline);
+        let cards: Vec<gtk::Widget> = self.cards.borrow().clone();
+        let rects = slot_rects(width, cards.len());
+        for (card, (x, y, card_w, card_h)) in cards.iter().zip(rects.iter()) {
+            card.size_allocate(
+                &gtk::Allocation::new(*x, *y, (*card_w).max(0), (*card_h).max(0)),
+                -1,
+            );
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct SlotGrid(ObjectSubclass<SlotGridImp>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Default for SlotGrid {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SlotGrid {
+    pub fn new() -> Self {
+        glib::Object::new()
+    }
+
+    pub fn add_card(&self, card: &impl IsA<gtk::Widget>) {
+        let card: gtk::Widget = card.clone().upcast();
+        card.set_parent(self);
+        self.imp().cards.borrow_mut().push(card);
+        self.queue_resize();
     }
 }
 
@@ -437,8 +587,13 @@ where
     // be the fixed-measure SlotWell above, which a template cannot name.
     let button = gtk::Button::new();
     button.add_css_class("card");
-    button.set_size_request(190, 210);
-    button.set_tooltip_text(Some(&tr("Change artwork")));
+    button.add_css_class("slot-card");
+    button.set_halign(gtk::Align::Fill);
+    button.set_valign(gtk::Align::Fill);
+    let label_text = slot_label(spec.key);
+    // The slot grid allocates this card at the size of its artwork type;
+    // the tooltip keeps the full layer name visible if the caption is cut.
+    button.set_tooltip_text(Some(&label_text));
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.set_margin_top(8);
@@ -448,9 +603,9 @@ where
     content.set_valign(gtk::Align::Fill);
 
     let well = SlotWell::new();
-    well.set_size_request(SLOT_WELL_WIDTH, SLOT_WELL_HEIGHT);
-    well.set_valign(gtk::Align::Fill);
+    well.set_hexpand(true);
     well.set_vexpand(true);
+    well.set_valign(gtk::Align::Fill);
     well.set_overflow(gtk::Overflow::Hidden);
     well.add_css_class("rounded-art");
 
@@ -480,23 +635,128 @@ where
     empty_label.set_visible(false);
     well.add_overlay(&empty_label);
 
-    content.append(&well);
+    // Same hover veil and hint pill as the library's artwork card, with a
+    // pill that says what clicking a slot does here instead of editing.
+    let hover_layer = gtk::Overlay::new();
+    hover_layer.set_halign(gtk::Align::Fill);
+    hover_layer.set_valign(gtk::Align::Fill);
+    hover_layer.set_can_target(false);
+    hover_layer.set_opacity(0.0);
+    let scrim = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    scrim.set_halign(gtk::Align::Fill);
+    scrim.set_valign(gtk::Align::Fill);
+    scrim.set_hexpand(true);
+    scrim.set_vexpand(true);
+    scrim.set_can_target(false);
+    scrim.add_css_class("card-scrim");
+    hover_layer.set_child(Some(&scrim));
+    let hint = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    hint.set_halign(gtk::Align::Center);
+    hint.set_valign(gtk::Align::Center);
+    hint.set_can_target(false);
+    hint.add_css_class("card-hint");
+    let hint_icon = gtk::Image::from_icon_name("view-grid-symbolic");
+    hint.append(&hint_icon);
+    let hint_label = gtk::Label::new(Some(&tr("Show variants")));
+    hint.append(&hint_label);
+    hover_layer.add_overlay(&hint);
+
+    let art = gtk::Overlay::new();
+    art.set_hexpand(true);
+    art.set_vexpand(true);
+    art.set_overflow(gtk::Overflow::Hidden);
+    art.add_css_class("rounded-art");
+    art.set_child(Some(&well));
+    art.add_overlay(&hover_layer);
+    content.append(&art);
 
     let label = gtk::Label::new(None);
     label.set_xalign(0.0);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label.set_single_line_mode(true);
-    // Cap the label's natural measure so the card's natural width is its
-    // designed width; the WrapBox allocates each card at its natural size,
-    // so a long slot name would otherwise widen the whole card.
     label.set_max_width_chars(1);
     label.set_size_request(-1, 34);
     label.set_valign(gtk::Align::Start);
     label.add_css_class("caption");
-    label.set_label(&slot_label(spec.key));
+    label.set_label(&label_text);
+    label.set_tooltip_text(Some(&label_text));
     content.append(&label);
 
     button.set_child(Some(&content));
+
+    {
+        let pointer_in = Rc::new(Cell::new(false));
+        let focus_in = Rc::new(Cell::new(false));
+        let focus_expired = Rc::new(Cell::new(false));
+        let focus_generation = Rc::new(Cell::new(0u32));
+        let update: Rc<dyn Fn()> = {
+            let pointer_in = pointer_in.clone();
+            let focus_in = focus_in.clone();
+            let focus_expired = focus_expired.clone();
+            let hover_layer = hover_layer.clone();
+            Rc::new(move || {
+                let active = pointer_in.get() || (focus_in.get() && !focus_expired.get());
+                crate::animate_card_opacity(
+                    hover_layer.upcast_ref(),
+                    if active { 1.0 } else { 0.0 },
+                );
+            })
+        };
+        let motion = gtk::EventControllerMotion::new();
+        {
+            let pointer_in = pointer_in.clone();
+            let update = update.clone();
+            motion.connect_enter(move |_, _, _| {
+                pointer_in.set(true);
+                update();
+            });
+        }
+        {
+            let pointer_in = pointer_in.clone();
+            let update = update.clone();
+            motion.connect_leave(move |_| {
+                pointer_in.set(false);
+                update();
+            });
+        }
+        button.add_controller(motion);
+        let focus = gtk::EventControllerFocus::new();
+        {
+            let focus_in = focus_in.clone();
+            let focus_expired = focus_expired.clone();
+            let focus_generation = focus_generation.clone();
+            let update = update.clone();
+            focus.connect_enter(move |_| {
+                focus_in.set(true);
+                focus_expired.set(false);
+                let generation = focus_generation.get() + 1;
+                focus_generation.set(generation);
+                update();
+                let focus_in = focus_in.clone();
+                let focus_expired = focus_expired.clone();
+                let focus_generation = focus_generation.clone();
+                let update = update.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(3000),
+                    move || {
+                        if focus_generation.get() == generation && focus_in.get() {
+                            focus_expired.set(true);
+                            update();
+                        }
+                    },
+                );
+            });
+        }
+        {
+            let focus_in = focus_in.clone();
+            let update = update.clone();
+            focus.connect_leave(move |_| {
+                focus_in.set(false);
+                update();
+            });
+        }
+        button.add_controller(focus);
+    }
 
     let card = SlotCard {
         button: button.clone(),
@@ -590,27 +850,19 @@ fn scroll_tile_when_ready(
     scroller: &gtk::ScrolledWindow,
     index: usize,
 ) {
+    let Some(tile) = tiles.borrow().get(index).cloned() else {
+        return;
+    };
     let tiles = tiles.clone();
     let scroller = scroller.clone();
-    let attempts = Rc::new(Cell::new(0u32));
-    glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
-        let Some(tile) = tiles.borrow().get(index).cloned() else {
-            return glib::ControlFlow::Break;
-        };
-        if tile.root().is_none() {
-            return glib::ControlFlow::Break;
-        }
-        if scroller.is_mapped() && scroller.height() > 0 {
-            scroll_tile_to_index(&tiles, &scroller, index);
-            return glib::ControlFlow::Break;
-        }
-        attempts.set(attempts.get() + 1);
-        if attempts.get() >= 40 {
-            glib::ControlFlow::Break
-        } else {
-            glib::ControlFlow::Continue
-        }
-    });
+    crate::flow_keys::when_widget_ready(
+        tile.upcast_ref(),
+        Rc::new(move || {
+            if scroller.is_mapped() && scroller.height() > 0 {
+                scroll_tile_to_index(&tiles, &scroller, index);
+            }
+        }),
+    );
 }
 
 fn scroll_tile_bounds_into_view(scroller: &gtk::ScrolledWindow, bounds: gtk::graphene::Rect) {
@@ -636,7 +888,7 @@ fn build_picker_inner(
     builder: &gtk::Builder,
     parent: &adw::Dialog,
     key: &str,
-    current: Option<&str>,
+    current: Option<u64>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
     close: Rc<dyn Fn()>,
@@ -666,7 +918,6 @@ fn build_picker_inner(
     // was opened on; keeping the viewed index apart lets the scroll and
     // focus land on the variant the user actually left on.
     let viewed_index = Rc::new(Cell::new(0usize));
-    let current = current.map(|value| value.to_string());
     let populated = Rc::new(Cell::new(false));
     let fill: Rc<dyn Fn(&ArtworkCatalog)> = {
         let parent = parent.clone();
@@ -679,30 +930,12 @@ fn build_picker_inner(
         let viewed_index = viewed_index.clone();
         let on_use_with_close = on_use_with_close.clone();
         let on_preview_change = on_preview_change.clone();
-        let current = current.clone();
         let populated = populated.clone();
         Rc::new(move |catalog: &ArtworkCatalog| {
             if populated.replace(true) {
                 return;
             }
-            let mut items = picker_items(&key, catalog);
-            if let Some(current_url) = current.as_deref()
-                && !current_url.starts_with("http")
-                && std::path::Path::new(current_url).is_file()
-                && !items.iter().any(|item| item.url == current_url)
-            {
-                // Saved artwork from before source URLs were recorded still
-                // shows as the checked, focused current tile.
-                items.insert(
-                    0,
-                    PreviewItem {
-                        url: current_url.to_string(),
-                        thumb: current_url.to_string(),
-                        title: tr("Current artwork"),
-                        dimensions: String::new(),
-                    },
-                );
-            }
+            let items = picker_items(&key, catalog);
             while let Some(child) = wrap.first_child() {
                 child.unparent();
             }
@@ -722,7 +955,7 @@ fn build_picker_inner(
                 current.is_some()
             ));
             for (index, item) in items.iter().enumerate() {
-                let button = picker_tile(item, current.as_deref() == Some(item.url.as_str()), &key);
+                let button = picker_tile(item, current == Some(item.tag), &key);
                 tiles
                     .borrow_mut()
                     .push(button.clone().upcast::<gtk::Button>());
@@ -863,11 +1096,15 @@ fn build_picker_inner(
                             );
                         })
                     };
+                    let start = std::env::var("NONSTEAM_TEST_PREVIEW_START")
+                        .ok()
+                        .and_then(|value| value.parse::<usize>().ok())
+                        .unwrap_or(0);
                     let preview = open_preview_dialog(
                         &parent,
                         &key,
                         items,
-                        0,
+                        start,
                         on_use_tracked,
                         on_view_change,
                     );
@@ -882,12 +1119,23 @@ fn build_picker_inner(
             // Enter work as soon as the tiles appear.
             let focus_index = items
                 .iter()
-                .position(|item| current.as_deref() == Some(item.url.as_str()))
+                .position(|item| current == Some(item.tag))
                 .unwrap_or(0);
             focused_index.set(focus_index);
             viewed_index.set(focus_index);
             if let Some(tile) = tiles.borrow().get(focus_index).cloned() {
-                crate::flow_keys::focus_when_ready(tile.upcast(), "picker tile");
+                let tile_widget: gtk::Widget = tile.upcast();
+                let tiles_for_ready = tiles.clone();
+                let scroller_for_ready = scroller.clone();
+                crate::flow_keys::when_widget_ready(
+                    &tile_widget,
+                    Rc::new(move || {
+                        if let Some(tile) = tiles_for_ready.borrow().get(focus_index).cloned() {
+                            tile.grab_focus();
+                        }
+                        scroll_tile_to_index(&tiles_for_ready, &scroller_for_ready, focus_index);
+                    }),
+                );
             }
         })
     };
@@ -898,7 +1146,7 @@ pub fn open_picker_dialog(
     parent: &adw::Dialog,
     key: &str,
     catalog: Option<&ArtworkCatalog>,
-    current: Option<&str>,
+    current: Option<u64>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
 ) -> PickerHandle {
@@ -962,7 +1210,7 @@ pub fn open_picker_page(
     parent: &adw::Dialog,
     key: &str,
     catalog: Option<&ArtworkCatalog>,
-    current: Option<&str>,
+    current: Option<u64>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
     refit_dialog: bool,
@@ -1032,6 +1280,9 @@ pub(crate) struct PreviewItem {
     pub(crate) thumb: String,
     pub(crate) title: String,
     pub(crate) dimensions: String,
+    /// Cheap identity of the source URL, matched against the saved tag of
+    /// the applied artwork even when SteamGridDB inserts new variants.
+    pub(crate) tag: u64,
 }
 
 /// Live-preview report from the picker to the background slot card:
@@ -1057,6 +1308,7 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
             thumb: official.thumb.clone(),
             title: tr("Steam official"),
             dimensions: dimension_text(official.width, official.height),
+            tag: artwork::artwork_tag(&official.url),
         });
     }
     for asset in catalog.assets.get(key).cloned().unwrap_or_default() {
@@ -1069,6 +1321,7 @@ fn picker_items(key: &str, catalog: &ArtworkCatalog) -> Vec<PreviewItem> {
             },
             title: tr(&artwork::style_label(&asset.style)),
             dimensions: dimension_text(asset.width, asset.height),
+            tag: artwork::artwork_tag(&asset.url),
         });
     }
     items
@@ -1191,6 +1444,14 @@ fn picker_placeholder_tile(key: &str) -> gtk::Widget {
 fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButton {
     let shell = picker_tile_shell(key);
     let button = shell.button;
+    // Hovering a card (including its number/dimensions row) shows the full
+    // label in a stock Adwaita tooltip when the caption is ellipsized.
+    let tooltip = if item.dimensions.is_empty() {
+        item.title.clone()
+    } else {
+        format!("{} · {}", item.title, item.dimensions)
+    };
+    button.set_tooltip_text(Some(&tooltip));
     // A toggle in its checked state is how Adwaita marks the current choice,
     // so the tile needs no style class of its own. The checked mark belongs
     // only to that confirmed choice: a click or Enter on a tile opens the

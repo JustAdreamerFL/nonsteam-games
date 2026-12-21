@@ -50,6 +50,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let remove_row: adw::ActionRow = builder.object("remove_row").expect("remove row");
     let remove: gtk::Button = builder.object("remove_button").expect("remove button");
     let edit_toast: adw::ToastOverlay = builder.object("edit_toast").expect("edit toast");
+    let name_prompt_toast: Rc<RefCell<Option<adw::Toast>>> = Rc::new(RefCell::new(None));
 
     let title = tr_args("Edit {name}", &[("name", &game.name)]);
     dialog.set_title(&title);
@@ -144,6 +145,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let match_busy = match_busy.clone();
         let match_button = match_button.clone();
         let banner = banner.clone();
+        let toast_prompt = edit_toast.clone();
+        let name_prompt_entry = name_entry.clone();
+        let name_prompt_slot = name_prompt_toast.clone();
         Rc::new(move |query: String| {
             let previous_subtitle = match_row
                 .subtitle()
@@ -158,6 +162,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             let match_busy_pick = match_busy.clone();
             let match_button_pick = match_button.clone();
             let banner_pick = banner.clone();
+            let toast_prompt_pick = toast_prompt.clone();
+            let name_prompt_entry_pick = name_prompt_entry.clone();
+            let name_prompt_slot_pick = name_prompt_slot.clone();
             let confirm_dialog = dialog.clone();
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
                 if previous_id == Some(picked.id) {
@@ -172,6 +179,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     let match_busy_apply = match_busy_pick.clone();
                     let match_button_apply = match_button_pick.clone();
                     let banner_apply = banner_pick.clone();
+                    let toast_prompt_apply = toast_prompt_pick.clone();
+                    let name_prompt_entry_apply = name_prompt_entry_pick.clone();
+                    let name_prompt_slot_apply = name_prompt_slot_pick.clone();
                     let previous_subtitle_apply = previous_subtitle.clone();
                     Rc::new(move |picked: artwork::SearchResult| {
                         let label = picked.display_label();
@@ -189,6 +199,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         let match_busy_done = match_busy_apply.clone();
                         let match_button_done = match_button_apply.clone();
                         let banner_done = banner_apply.clone();
+                        let toast_prompt_done = toast_prompt_apply.clone();
+                        let name_prompt_entry_done = name_prompt_entry_apply.clone();
+                        let name_prompt_slot_done = name_prompt_slot_apply.clone();
                         let label_done = label.clone();
                         let previous_subtitle_done = previous_subtitle_apply.clone();
                         ui_common::run_async(
@@ -260,6 +273,11 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                                         refresh_edit_banner(&banner_done, &game_done);
                                         library::refresh(&refs_done);
                                         crate::toast_in_context(&refs_done, &text);
+                                        show_name_prompt(
+                                            &toast_prompt_done,
+                                            &name_prompt_entry_done,
+                                            &name_prompt_slot_done,
+                                        );
                                     }
                                     Err(error) => {
                                         match_row_done.set_subtitle(&previous_subtitle_done);
@@ -428,9 +446,8 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         };
         let drop_token = crate::drop::push_receiver(drop_exe);
         crate::drop::register_veil(&dialog);
-        if let Some(root) = dialog.child() {
-            crate::drop::install_target(&root);
-        }
+        #[cfg(not(windows))]
+        crate::drop::install_target(&dialog);
         let edit_toast_for_close = edit_toast_for_drop;
         let veil = dialog.clone();
         dialog.connect_closed(move |_| {
@@ -467,6 +484,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     let game_for_save = game.clone();
     let edit_toast_for_save = edit_toast.clone();
     let chosen_exe = chosen_exe.clone();
+    let name_entry_for_prompt = name_entry.clone();
     let name_entry = name_entry.clone();
     let save_busy_for_click = save_busy.clone();
     let set_busy_for_save = set_edit_busy.clone();
@@ -639,6 +657,15 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let edit_toast = edit_toast.clone();
         gtk::glib::timeout_add_seconds_local_once(2, move || {
             edit_toast.add_toast(ui_common::new_toast("Toast inside the sheet"));
+        });
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_NAME_PROMPT").is_some() {
+        let edit_toast = edit_toast.clone();
+        let name_entry = name_entry_for_prompt.clone();
+        let name_prompt_toast = name_prompt_toast.clone();
+        gtk::glib::timeout_add_seconds_local_once(2, move || {
+            show_name_prompt(&edit_toast, &name_entry, &name_prompt_toast);
         });
     }
 }
@@ -928,6 +955,31 @@ fn confirm_remove(
     alert.present(Some(parent));
 }
 
+/// Ask about the name after the Steam match changed. Stock AdwBanner has a
+/// single action and no dismiss button, so this uses a persistent stock
+/// AdwToast inside the Edit dialog instead: its action button changes the
+/// name and its built-in close button dismisses the prompt.
+fn show_name_prompt(
+    toast: &adw::ToastOverlay,
+    name_entry: &adw::EntryRow,
+    slot: &Rc<RefCell<Option<adw::Toast>>>,
+) {
+    if let Some(previous) = slot.borrow_mut().take() {
+        previous.dismiss();
+    }
+    let prompt = adw::Toast::new(&tr("Game changed. Change the name too?"));
+    prompt.set_button_label(Some(&tr("Change name")));
+    prompt.set_timeout(0);
+    prompt.set_priority(adw::ToastPriority::High);
+    let entry = name_entry.clone();
+    prompt.connect_button_clicked(move |toast| {
+        entry.grab_focus();
+        toast.dismiss();
+    });
+    slot.borrow_mut().replace(prompt.clone());
+    toast.add_toast(prompt);
+}
+
 fn open_variant_editor(
     refs: &Rc<UiRefs>,
     game: &steam::LibraryGame,
@@ -941,7 +993,9 @@ fn open_variant_editor(
         builder.object("variant_nav").expect("variant navigation");
     let variant_title: adw::WindowTitle = builder.object("variant_title").expect("variant title");
     let intro_group: adw::PreferencesGroup = builder.object("intro_group").expect("intro group");
-    let slots_grid: adw::WrapBox = builder.object("slots_grid").expect("slots grid");
+    let slots_host: gtk::Box = builder.object("slots_host").expect("slots host");
+    let slots_grid = artwork_ui::SlotGrid::new();
+    slots_host.append(&slots_grid);
     let status: gtk::Label = builder.object("status_label").expect("status label");
     let apply: gtk::Button = builder.object("apply_button").expect("apply button");
 
@@ -1000,20 +1054,18 @@ fn open_variant_editor(
                 let game_for_picker = game.clone();
                 let pending_picker = pending_picker.clone();
                 move || {
-                    // A pick made in this session wins; otherwise the recorded
-                    // source of the saved grid file marks the applied variant,
-                    // and for older files without a record the local image is
-                    // offered as the current tile.
+                    // A pick made in this session wins; otherwise the saved
+                    // tag of the applied grid file identifies its variant in
+                    // the catalog by hash, regardless of listing order.
                     let current = choices
                         .borrow()
                         .get(&key)
-                        .cloned()
+                        .map(|url| artwork::artwork_tag(url))
                         .or_else(|| {
-                            artwork::load_artwork_sources(game_for_picker.appid)
+                            artwork::load_artwork_tags(game_for_picker.appid)
                                 .get(&key)
-                                .cloned()
-                        })
-                        .or_else(|| existing_artwork_urls(&game_for_picker).get(&key).cloned());
+                                .copied()
+                        });
                     let catalog_snapshot = catalog.borrow().clone();
                     let on_pick: Rc<dyn Fn(String)> = {
                         let choices = choices.clone();
@@ -1067,7 +1119,7 @@ fn open_variant_editor(
                         &parent,
                         &key,
                         catalog_snapshot.as_ref(),
-                        current.as_deref(),
+                        current,
                         on_pick,
                         on_preview_change,
                         false,
@@ -1082,7 +1134,7 @@ fn open_variant_editor(
         let buttons: Vec<gtk::Button> = built.iter().map(|card| card.button()).collect();
         *slot_cards.borrow_mut() = buttons.clone();
         for button in &buttons {
-            slots_grid.append(button);
+            slots_grid.add_card(button);
         }
         *card_handles.borrow_mut() = built;
     };
@@ -1211,7 +1263,7 @@ fn open_variant_editor(
                     Some(&catalog_for_work.native),
                     true,
                 );
-                artwork::remember_artwork_sources(game.appid, &results);
+                artwork::remember_artwork_tags(game.appid, &results);
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| !result.error.is_empty())
