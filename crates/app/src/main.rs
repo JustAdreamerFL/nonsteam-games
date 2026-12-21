@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use gtk::gdk::prelude::*;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
@@ -56,6 +57,9 @@ pub(crate) struct UiRefs {
     pub empty_page: adw::StatusPage,
     pub empty_button: gtk::Button,
     pub cef_banner: adw::Banner,
+    /// True when the app was started with a Slovak keyboard layout: digits
+    /// are on Shift and `?` is Shift+`,` (see `slovak_keyboard_layout`).
+    pub keyboard_sk: bool,
 }
 
 pub(crate) fn ui_builder(name: &str) -> gtk::Builder {
@@ -467,6 +471,9 @@ pub(crate) fn present_dialog(
     }
     push_dialog(Some(kind), dialog);
     arm_dialog_shortcuts(dialog);
+    if kind != "artwork-preview" {
+        install_mouse_back(dialog);
+    }
     dialog.present(Some(parent));
     ui_common::mark_dialog_presented(dialog);
     true
@@ -478,6 +485,7 @@ pub(crate) fn present_dialog(
 pub(crate) fn track_dialog(dialog: &adw::Dialog) {
     push_dialog(None, dialog);
     arm_dialog_shortcuts(dialog);
+    install_mouse_back(dialog);
 }
 
 /// Give a dialog its own close chord.
@@ -495,10 +503,21 @@ fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
     });
 }
 
-/// Mouse back button on Windows: go back one page in the topmost dialog's
-/// navigation stack, the same as the native button-8 handling on Linux. It
-/// never closes the dialog. Called from the window procedure before GTK
-/// translates the XBUTTON1 event.
+/// Go back one page in a dialog's navigation stack, or close the dialog when
+/// it has no page to pop: the gesture behind a mouse back button and the
+/// native Windows XBUTTON1 hook both land here.
+fn dialog_go_back(dialog: &adw::Dialog) {
+    if let Some(navigation) = find_navigation_view(dialog)
+        && navigation.pop()
+    {
+        return;
+    }
+    dialog.close();
+}
+
+/// Mouse back button on Windows, called from the window procedure before GTK
+/// translates the XBUTTON1 event. Linux/macOS dialogs get the same gesture
+/// controller from `install_mouse_back`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn mouse_back() {
     let target = DIALOG_STACK.with(|stack| {
@@ -508,12 +527,29 @@ pub(crate) fn mouse_back() {
             .rev()
             .find_map(|entry| entry.handle.upgrade())
     });
-    let Some(dialog) = target else {
-        return;
-    };
-    if let Some(navigation) = find_navigation_view(&dialog) {
-        let _ = navigation.pop();
+    if let Some(dialog) = target {
+        dialog_go_back(&dialog);
     }
+}
+
+/// Button 8 is the X11 mouse back button, the same one the preview viewer
+/// already listens to. Every other dialog gets it centrally so Back works
+/// with the mouse wherever a keyboard has Escape or Alt+Left.
+fn install_mouse_back(dialog: &adw::Dialog) {
+    let target: gtk::Widget = dialog
+        .child()
+        .unwrap_or_else(|| dialog.clone().upcast::<gtk::Widget>());
+    let dialog_weak = dialog.downgrade();
+    let back = gtk::GestureClick::new();
+    back.set_button(8);
+    back.connect_pressed(move |_, _, _, _| {
+        if let Some(dialog) = dialog_weak.upgrade()
+            && dialog_is_top(&dialog)
+        {
+            dialog_go_back(&dialog);
+        }
+    });
+    target.add_controller(back);
 }
 
 /// Close the topmost dialog that is still open. Returns false when no dialog is
@@ -663,6 +699,7 @@ fn build_ui(app: &adw::Application) {
         empty_page,
         empty_button: empty_button.clone(),
         cef_banner,
+        keyboard_sk: slovak_keyboard_layout(),
     });
 
     // Main-window file drops: dropping a file anywhere on the library opens
@@ -1137,6 +1174,32 @@ fn find_navigation_view(dialog: &adw::Dialog) -> Option<adw::NavigationView> {
     None
 }
 
+/// True when the current keyboard map puts `1` on Shift and `?` on
+/// Shift+comma, the Slovak layout's shape. Read once after the display exists
+/// so the shortcuts dialog matches the layout the app was started with.
+fn slovak_keyboard_layout() -> bool {
+    let Some(display) = gtk::gdk::Display::default() else {
+        return false;
+    };
+    let one_shifted = display
+        .map_keyval(gtk::gdk::Key::_1)
+        .unwrap_or_default()
+        .iter()
+        .any(|key| key.level() == 1);
+    let comma_codes: Vec<u32> = display
+        .map_keyval(gtk::gdk::Key::comma)
+        .unwrap_or_default()
+        .iter()
+        .map(|key| key.keycode())
+        .collect();
+    let question_shift_comma = display
+        .map_keyval(gtk::gdk::Key::question)
+        .unwrap_or_default()
+        .iter()
+        .any(|key| key.level() == 1 && comma_codes.contains(&key.keycode()));
+    one_shifted && question_shift_comma
+}
+
 fn show_shortcuts(refs: &UiRefs) {
     // Stock libadwaita shortcuts dialog: the same widget every GNOME app
     // uses, with the app's accelerator section and every keyboard flow the
@@ -1160,11 +1223,20 @@ fn show_shortcuts(refs: &UiRefs) {
         (tr("Add Game…"), shortcut_accel("n")),
         (tr("Refresh library"), shortcut_accel("r")),
         (tr("Preferences"), shortcut_accel("comma")),
-        (tr("Keyboard Shortcuts…"), shortcut_accel("question")),
+        (
+            tr("Keyboard Shortcuts…"),
+            if refs.keyboard_sk {
+                "<Shift><Control>comma".to_string()
+            } else {
+                shortcut_accel("question")
+            },
+        ),
         (tr("Help"), "F1".to_string()),
         (tr("Quit"), shortcut_accel("q")),
     ] {
-        item(&general, &title, accel, None);
+        let subtitle =
+            (title == tr("Keyboard Shortcuts…") && refs.keyboard_sk).then(|| tr("Also Ctrl+?."));
+        item(&general, &title, accel, subtitle.as_deref());
     }
     item(
         &general,
@@ -1179,6 +1251,12 @@ fn show_shortcuts(refs: &UiRefs) {
         Some(&tr(
             "Goes back one page in Add Game, otherwise closes the dialog.",
         )),
+    );
+    item(
+        &general,
+        &tr("Go back (mouse back button)"),
+        "Mouse Back".to_string(),
+        Some(&tr("Goes back one page, otherwise closes the dialog.")),
     );
     dialog.add(general);
 
@@ -1226,7 +1304,22 @@ fn show_shortcuts(refs: &UiRefs) {
     item(&artwork, &tr("Zoom in"), shortcut_accel("plus"), None);
     item(&artwork, &tr("Zoom out"), shortcut_accel("minus"), None);
     item(&artwork, &tr("Reset zoom"), shortcut_accel("0"), None);
-    item(&artwork, &tr("Reset zoom (1)"), "1".to_string(), None);
+    if refs.keyboard_sk {
+        // Slovak layout has + unshifted and 1 shifted on its top-left key,
+        // so both single-key resets only make sense to advertise here.
+        item(
+            &artwork,
+            &tr("Reset zoom (1)"),
+            "1".to_string(),
+            Some(&tr("Single-key alternative to the standard zoom reset.")),
+        );
+        item(
+            &artwork,
+            &tr("Reset zoom (Shift++)"),
+            "<Shift>plus".to_string(),
+            None,
+        );
+    }
     item(&artwork, &tr("Copy image"), shortcut_accel("c"), None);
     item(
         &artwork,

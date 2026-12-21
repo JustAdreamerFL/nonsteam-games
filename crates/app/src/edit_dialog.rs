@@ -377,12 +377,19 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
     });
     {
         let apply_exe = apply_exe.clone();
+        let edit_toast_for_drop = edit_toast.clone();
+        let drop_exe: Rc<dyn Fn(PathBuf)> = {
+            let edit_toast = edit_toast.clone();
+            Rc::new(move |path| {
+                apply_exe(path);
+                add_dialog::note_drop_hint(&edit_toast);
+            })
+        };
         let drop_overlay = gtk::Box::new(gtk::Orientation::Vertical, 0);
         drop_overlay.set_visible(false);
-        add_dialog::set_external_drop(Some(apply_exe.clone()));
+        add_dialog::set_external_drop(Some(drop_exe.clone()));
         add_dialog::set_active_drop_overlay(Some(drop_overlay.clone()));
-        let edit_toast_for_drop = edit_toast.clone();
-        add_dialog::install_drop_targets(&edit_toast_for_drop, &apply_exe, &drop_overlay, true);
+        add_dialog::install_drop_targets(&edit_toast_for_drop, &drop_exe, &drop_overlay, true);
         let edit_toast_for_close = edit_toast.clone();
         dialog.connect_closed(move |_| {
             add_dialog::set_external_drop(None);

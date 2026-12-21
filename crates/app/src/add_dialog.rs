@@ -54,6 +54,20 @@ pub(crate) fn set_active_drop_overlay(overlay: Option<gtk::Box>) {
     ACTIVE_DROP_OVERLAY.with(|slot| *slot.borrow_mut() = overlay);
 }
 
+/// After the first drop inside a dialog, tell the user once that dropping a
+/// game file on the main window works too. Persisted in the app config so
+/// the tip is not repeated in later runs.
+pub(crate) fn note_drop_hint(toast: &adw::ToastOverlay) {
+    if nonsteam_core::config::exists_in_config("main-drop-hint") {
+        return;
+    }
+    let _ = nonsteam_core::config::write_config("main-drop-hint", "1\n");
+    ui_common::toast(
+        toast,
+        &tr("Tip: you can also drop a game file onto the main window."),
+    );
+}
+
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::{tr, tr_args};
 use crate::ui_common;
@@ -474,7 +488,17 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         })
     };
 
-    set_external_drop(Some(apply_path.clone()));
+    // Dropping into the dialog applies the file like before and shows the
+    // one-time tip that the main window accepts drops as well.
+    let drop_path: Rc<dyn Fn(PathBuf)> = {
+        let apply_path = apply_path.clone();
+        let add_toast = add_toast.clone();
+        Rc::new(move |path| {
+            apply_path(path);
+            note_drop_hint(&add_toast);
+        })
+    };
+    set_external_drop(Some(drop_path.clone()));
     dialog.connect_closed(|_| {
         set_external_drop(None);
         set_active_drop_overlay(None);
@@ -715,7 +739,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // drop even while the visual drop hint is shown above it; the hint itself
     // has no controller, so it cannot steal or reject the release.
     #[cfg(not(windows))]
-    install_drop_targets(&content_overlay, &apply_path, &drop_overlay, true);
+    install_drop_targets(&content_overlay, &drop_path, &drop_overlay, true);
+    #[cfg(debug_assertions)]
+    if let Ok(path) = std::env::var("NONSTEAM_TEST_DROP_IN_ADD") {
+        let drop_path = drop_path.clone();
+        glib::timeout_add_seconds_local_once(2, move || drop_path(PathBuf::from(path)));
+    }
     #[cfg(windows)]
     let _ = (&content_overlay, &drop_overlay);
 
