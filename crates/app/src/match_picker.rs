@@ -115,12 +115,17 @@ pub fn open_match_picker(
                                 "Direct matches come first. Pick the game that matches this shortcut.",
                             )));
                             let ordered = artwork::prioritize_results(&query_for_result, items);
+                            #[cfg(debug_assertions)]
+                            let grid_started = std::time::Instant::now();
+                            #[cfg(debug_assertions)]
+                            let grid_count = ordered.len();
                             for item in ordered {
                                 let label = item.card_label();
                                 let card =
                                     crate::art_card::ArtCard::new(Some(&label), &tr("Choose"));
                                 card.pin_caption();
                                 card.set_portrait_size(160, 240);
+                                card.show_spinner();
                                 card.button().set_visible(true);
                                 if Some(item.id) == current_id {
                                     card.button().set_tooltip_text(Some(&tr("Current match")));
@@ -136,6 +141,13 @@ pub fn open_match_picker(
                                 cards_box.append(&card.button());
                             }
                             cards_box.set_visible(true);
+                            #[cfg(debug_assertions)]
+                            if std::env::var_os("NONSTEAM_TRACE_FLOW").is_some() {
+                                eprintln!(
+                                    "TRACE match picker built {grid_count} cards in {:?}",
+                                    grid_started.elapsed()
+                                );
+                            }
                         }
                         Err(error) => {
                             results_group.set_description(Some(&glib::markup_escape_text(
@@ -181,7 +193,7 @@ fn load_card_art(
     generation: Rc<Cell<u64>>,
     token: u64,
 ) {
-    let url = artwork::steam_portrait_url(store_id);
+    let url = artwork::steam_portrait_card_url(store_id);
     if url.is_empty() {
         card.show_placeholder(name);
         return;

@@ -4,6 +4,7 @@
 //! and the bold caption fade in to advertise that the artwork can be changed.
 
 use gtk::prelude::*;
+use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -156,6 +157,21 @@ impl ArtCard {
             }
             None => false,
         }
+    }
+
+    /// The loading state: a centered spinner in the artwork well, so a card
+    /// never shows an empty grey block while its picture downloads.
+    pub fn show_spinner(&self) {
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        holder.set_valign(gtk::Align::Center);
+        holder.set_halign(gtk::Align::Center);
+        holder.set_hexpand(true);
+        holder.set_vexpand(true);
+        let spinner = adw::Spinner::new();
+        spinner.set_width_request(32);
+        spinner.set_height_request(32);
+        holder.append(&spinner);
+        self.replace_art(holder.upcast());
     }
 
     /// The no-artwork state: a stock icon above the game's initials.

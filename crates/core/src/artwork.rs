@@ -736,6 +736,13 @@ pub fn steam_portrait_url(store_appid: u64) -> String {
     format!("{CDN_BASE}/{store_appid}/library_600x900_2x.jpg")
 }
 
+/// The 1x library portrait for small match and picker cards: 600x900 is still
+/// larger than a 160x240 card on a HiDPI screen while a fraction of the 2x
+/// download and texture memory, so grids fill in faster.
+pub fn steam_portrait_card_url(store_appid: u64) -> String {
+    format!("{CDN_BASE}/{store_appid}/library_600x900.jpg")
+}
+
 pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     if url.is_empty() {
         bail!("empty image URL");

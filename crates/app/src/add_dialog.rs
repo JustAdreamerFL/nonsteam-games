@@ -119,8 +119,11 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // The match cards live in their own vertical box of centered rows. One
     // clear winner gets the full 220x330 card; a tie between same-named
     // releases shows one smaller card per version so the user can pick.
-    let match_cards_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    match_cards_box.set_halign(gtk::Align::Center);
+    let match_cards_box = adw::WrapBox::new();
+    match_cards_box.set_align(0.5);
+    match_cards_box.set_child_spacing(10);
+    match_cards_box.set_line_spacing(10);
+    match_cards_box.set_halign(gtk::Align::Fill);
     match_cards_box.set_visible(false);
     let match_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
     match_box.set_margin_top(8);
@@ -175,12 +178,18 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         Rc::new(move || choose_button.emit_clicked())
     });
 
+    // Where keyboard focus returns when a pushed page pops back to the
+    // select page: the card, button or field that was used to leave it, so
+    // returning from Artwork does not snatch focus to the name row at the top
+    // and scroll the sheet away from the card the user just picked.
+    let return_focus: Rc<RefCell<Option<gtk::Widget>>> = Rc::new(RefCell::new(None));
     navigation.push(&select_page);
     navigation.connect_popped({
         let dialog = dialog.clone();
         let nav_for_focus = navigation.clone();
         let name_row_for_focus = name_row.clone();
         let choose_for_focus = choose_button.clone();
+        let return_focus = return_focus.clone();
         move |_, page| {
             #[cfg(debug_assertions)]
             crate::flow_keys::trace(&format!("popped page {:?}", page.title()));
@@ -190,8 +199,16 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let nav = nav_for_focus.clone();
             let name_row = name_row_for_focus.clone();
             let choose = choose_for_focus.clone();
+            let return_focus = return_focus.clone();
             glib::timeout_add_local_once(std::time::Duration::from_millis(160), move || {
                 if nav.visible_page_tag().as_deref() != Some("add-select") {
+                    return;
+                }
+                if let Some(widget) = return_focus.borrow().clone()
+                    && widget.is_mapped()
+                    && widget.is_sensitive()
+                {
+                    widget.grab_focus();
                     return;
                 }
                 if name_row.is_visible() && name_row.is_sensitive() {
@@ -243,20 +260,28 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             while let Some(child) = match_cards_box.first_child() {
                 child.unparent();
             }
+            match_cards_box.set_opacity(1.0);
+            match_cards_box.set_can_target(true);
             match_cards_box.set_visible(false);
         })
     };
-    let show_matches: Rc<dyn Fn(Vec<artwork::SearchResult>)> = {
+    // Build the grid in the same tick as the answer, but keep it invisible
+    // until the sheet has finished animating to the height the cards need.
+    // Otherwise the first frames show clipped blank cards while the sheet
+    // grows and the scroller jumps to the new first row. `selected` is the
+    // card that represents the already-picked match, so focus knows where to
+    // return after the Artwork page pops back here.
+    let show_matches: Rc<dyn Fn(Vec<artwork::SearchResult>, Option<u64>)> = {
         let hide_match_ui = hide_match_ui.clone();
         let match_cards_box = match_cards_box.clone();
         let match_generation = match_generation.clone();
         let match_click = match_click.clone();
-        let navigation = navigation.clone();
-        Rc::new(move |results| {
+        let return_focus = return_focus.clone();
+        Rc::new(move |results, selected| {
             hide_match_ui();
             let token = match_generation.get();
             let single = results.len() == 1;
-            let (width, height, per_row) = if single { (220, 330, 1) } else { (160, 240, 3) };
+            let (width, height) = if single { (220, 330) } else { (160, 240) };
             let mut cards = Vec::new();
             for item in results {
                 let label = item.card_label();
@@ -267,10 +292,18 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 // cards; hovering the card shows the full label.
                 card.button().set_tooltip_text(Some(&label));
                 card.set_portrait_size(width, height);
+                card.show_spinner();
                 card.button().set_visible(true);
+                let card_button = card.button();
+                if selected == Some(item.id) {
+                    return_focus.replace(Some(card_button.clone().upcast()));
+                }
                 let item_for_click = item.clone();
                 let click = match_click.clone();
-                card.connect_clicked(move || {
+                let return_focus_for_click = return_focus.clone();
+                let button_for_click = card_button.clone();
+                card_button.connect_clicked(move |_| {
+                    return_focus_for_click.replace(Some(button_for_click.clone().upcast()));
                     if let Some(handler) = click.borrow().clone() {
                         handler(item_for_click.clone());
                     }
@@ -278,27 +311,21 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 load_match_art(&card, item.id, &label, match_generation.clone(), token);
                 cards.push(card);
             }
-            let first_card = cards.first().map(|card| card.button());
-            for row_cards in cards.chunks(per_row) {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-                row.set_halign(gtk::Align::Center);
-                for card in row_cards {
-                    row.append(&card.button());
-                }
-                match_cards_box.append(&row);
+            for card in &cards {
+                match_cards_box.append(&card.button());
             }
+            match_cards_box.set_opacity(0.0);
+            match_cards_box.set_can_target(false);
             match_cards_box.set_visible(true);
-            if let Some(card_for_scroll) = first_card {
-                let navigation = navigation.clone();
-                gtk::glib::timeout_add_local_once(
-                    std::time::Duration::from_millis(180),
-                    move || {
-                        if navigation.visible_page_tag().as_deref() == Some("add-select") {
-                            ui_common::reveal_widget_in_scroller(&card_for_scroll);
-                        }
-                    },
-                );
-            }
+            let cards_box = match_cards_box.clone();
+            let generation = match_generation.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                if generation.get() != token {
+                    return;
+                }
+                cards_box.set_opacity(1.0);
+                cards_box.set_can_target(true);
+            });
         })
     };
 
@@ -308,7 +335,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let state = state.clone();
         let show_matches = show_matches.clone();
         Rc::new(move |picked| {
-            show_matches(vec![picked.clone()]);
+            show_matches(vec![picked.clone()], Some(picked.id));
             let mut value = state.borrow_mut();
             value.results.clear();
             value.selected = Some(picked);
@@ -381,14 +408,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             artwork::AutoSuggestion::Match(first) => {
                                 match_status.set_label("");
                                 match_status.set_tooltip_text(None);
-                                show_matches(vec![first.clone()]);
+                                show_matches(vec![first.clone()], Some(first.id));
                                 let mut value = state.borrow_mut();
                                 value.selected = Some(first);
                                 value.results = results;
                                 drop(value);
                             }
                             artwork::AutoSuggestion::Ambiguous(candidates) => {
-                                show_matches(candidates.clone());
+                                show_matches(candidates.clone(), None);
                                 let mut value = state.borrow_mut();
                                 value.selected = None;
                                 value.results = candidates;
@@ -581,10 +608,13 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let name_row = name_row.clone();
         let display_match = display_match.clone();
         let go_to_artwork = go_to_artwork.clone();
+        let return_focus = return_focus.clone();
+        let search_button = search_button.clone();
         Rc::new(move || {
             if navigation.visible_page_tag().as_deref() == Some("add-search") {
                 return;
             }
+            return_focus.replace(Some(search_button.clone().upcast()));
             let query = name_row.text().trim().to_string();
             let display_match = display_match.clone();
             let go_to_artwork = go_to_artwork.clone();
@@ -622,12 +652,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     // artwork page. Searching Steam stays on its own button.
     let continue_for_name = continue_button.clone();
     let go_to_artwork_for_name = go_to_artwork.clone();
+    let return_focus_for_name = return_focus.clone();
+    let name_row_for_return = name_row.clone();
     crate::flow_keys::install_return_action(
         &name_row,
         Rc::new(move || {
             #[cfg(debug_assertions)]
             crate::flow_keys::trace("name row return action");
             if continue_for_name.is_sensitive() {
+                return_focus_for_name.replace(Some(name_row_for_return.clone().upcast()));
                 go_to_artwork_for_name();
             }
         }),
@@ -635,7 +668,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
 
     continue_button.connect_clicked({
         let go_to_artwork = go_to_artwork.clone();
-        move |_| go_to_artwork()
+        let continue_button = continue_button.clone();
+        let return_focus = return_focus.clone();
+        move |_| {
+            return_focus.replace(Some(continue_button.clone().upcast()));
+            go_to_artwork();
+        }
     });
 
     // Clicking a match card (the single winner or one card out of a tie)
@@ -1382,7 +1420,7 @@ fn load_match_art(
     let card_for_url = card.clone();
     let name_for_url = name.to_string();
     ui_common::run_async(
-        move || artwork::steam_portrait_url(store_id),
+        move || artwork::steam_portrait_card_url(store_id),
         move |url| {
             if generation.get() != token {
                 return;

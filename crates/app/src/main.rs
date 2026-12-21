@@ -334,6 +334,20 @@ fn forget_dialog(closed: &glib::WeakRef<adw::Dialog>) {
     });
 }
 
+/// True when `dialog` is the newest open dialog in the tracked stack. A
+/// capture-phase Escape handler on a shared surface uses this so it only
+/// closes its own sheet and lets a child dialog above it handle the key.
+pub(crate) fn dialog_is_top(dialog: &adw::Dialog) -> bool {
+    DIALOG_STACK.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|entry| entry.handle.upgrade())
+            .is_some_and(|top| top == *dialog)
+    })
+}
+
 /// True when a dialog of `kind` is already open.
 ///
 /// A fast double click delivers both clicks before the first dialog has taken

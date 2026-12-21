@@ -142,6 +142,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let current_match_id = current_match_id.clone();
         let set_edit_busy = set_edit_busy.clone();
         let match_busy = match_busy.clone();
+        let match_button = match_button.clone();
         let banner = banner.clone();
         Rc::new(move |query: String| {
             let previous_subtitle = match_row
@@ -155,6 +156,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             let current_pick = current_match_id.clone();
             let set_busy_pick = set_edit_busy.clone();
             let match_busy_pick = match_busy.clone();
+            let match_button_pick = match_button.clone();
             let banner_pick = banner.clone();
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
                 let label = picked.display_label();
@@ -170,6 +172,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 let current_done = current_pick.clone();
                 let set_busy_done = set_busy_pick.clone();
                 let match_busy_done = match_busy_pick.clone();
+                let match_button_done = match_button_pick.clone();
                 let banner_done = banner_pick.clone();
                 let label_done = label.clone();
                 let previous_subtitle_done = previous_subtitle.clone();
@@ -195,6 +198,13 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     move |result| {
                         match_busy_done.set_busy(false);
                         set_busy_done(false);
+                        // The clicked Change button was disabled while the
+                        // apply ran, which dropped focus out of the sheet and
+                        // with it the stock Escape shortcut. Hand focus back
+                        // once the controls are usable again.
+                        if match_button_done.is_mapped() {
+                            match_button_done.grab_focus();
+                        }
                         match result {
                             Ok((messages, live)) => {
                                 let fatal = messages
@@ -541,6 +551,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         gtk::glib::timeout_add_seconds_local_once(1, move || open(query));
     }
 
+    install_edit_escape(&dialog, &refs.window);
     crate::present_dialog("edit", &dialog, &refs.window);
     ui_common::fit_dialog_to_content_later(&dialog);
     // Start on the artwork banner so its Edit hover overlay is visible from
@@ -703,6 +714,55 @@ fn existing_artwork_urls(game: &steam::LibraryGame) -> BTreeMap<String, String> 
         }
     }
     out
+}
+
+/// Escape closes the Edit sheet from anywhere while it is the top dialog,
+/// including after a child dialog (the match picker) closed while a busy
+/// operation had disabled the focused control. Child dialogs are tracked
+/// above this one, so the guard leaves Escape to them. The sheet is drawn in
+/// the shared main window and can lose widget focus to it, so the controller
+/// is attached to both the sheet content and the window.
+fn install_edit_escape(dialog: &adw::Dialog, window: &adw::ApplicationWindow) {
+    let Some(root) = dialog.child() else {
+        return;
+    };
+    let targets: Vec<gtk::Widget> = vec![
+        root.upcast::<gtk::Widget>(),
+        window.clone().upcast::<gtk::Widget>(),
+    ];
+    let attached: Rc<RefCell<Vec<(gtk::Widget, gtk::EventControllerKey)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    for target in targets {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let dialog_weak = dialog.downgrade();
+        keys.connect_key_pressed(move |_, key, _, state| {
+            if key != gtk::gdk::Key::Escape
+                || state.intersects(
+                    gtk::gdk::ModifierType::CONTROL_MASK
+                        | gtk::gdk::ModifierType::ALT_MASK
+                        | gtk::gdk::ModifierType::META_MASK,
+                )
+            {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let Some(dialog) = dialog_weak.upgrade() else {
+                return gtk::glib::Propagation::Proceed;
+            };
+            if !crate::dialog_is_top(&dialog) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            dialog.close();
+            gtk::glib::Propagation::Stop
+        });
+        target.add_controller(keys.clone());
+        attached.borrow_mut().push((target, keys));
+    }
+    dialog.connect_closed(move |_| {
+        for (target, keys) in attached.borrow_mut().drain(..) {
+            target.remove_controller(&keys);
+        }
+    });
 }
 
 fn confirm_reset(refs: &Rc<UiRefs>, game: &steam::LibraryGame, parent: &adw::Dialog) {
