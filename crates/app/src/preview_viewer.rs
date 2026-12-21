@@ -8,12 +8,12 @@
 //! navigation, zoom and copying the image.
 
 use adw::prelude::*;
+use gtk::gdk::prelude::*;
 use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::artwork_ui::{PreviewItem, slot_label};
@@ -22,9 +22,6 @@ use crate::ui_common;
 use crate::zoom_view::ZoomView;
 
 type LoadPageFn = Rc<dyn Fn(usize)>;
-
-/// The zoom hint is shown once per app run, not once per dialog.
-static ZOOM_HINT_SHOWN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone)]
 struct ViewerPage {
@@ -139,6 +136,10 @@ pub(crate) fn open_preview_dialog(
     }
     let pages = Rc::new(pages);
     let current = Rc::new(Cell::new(start_index));
+    // Adw.Carousel starts at page 0 and reports position 0 before the initial
+    // scroll_to lands. Ignore those early reports so opening the preview on
+    // a non-first variant does not flash focus back to the first tile.
+    let start_synced = Rc::new(Cell::new(start_index == 0));
     let sync_spinner: Rc<dyn Fn()> = {
         let pages = pages.clone();
         let current = current.clone();
@@ -264,17 +265,19 @@ pub(crate) fn open_preview_dialog(
             }
             // While zoomed the carousel stops switching variants: the wheel
             // and touchpad scroll pan the picture (or zoom it) instead. Tell
-            // the user once per run how to get scrolling back, whatever
-            // pointer they use.
+            // the user once per installation how to get scrolling back,
+            // whatever pointer or keyboard zoom they use.
             if zoomed
-                && multi
-                && !ZOOM_HINT_SHOWN.load(Ordering::Relaxed)
+                && !nonsteam_core::config::exists_in_config("preview-zoom-tip")
                 && let Some(toast_overlay) = toast_weak.upgrade()
             {
-                ZOOM_HINT_SHOWN.store(true, Ordering::Relaxed);
-                let message = adw::Toast::new(&tr(
-                    "Press 1 to reset the zoom and scroll to other images again.",
-                ));
+                let _ = nonsteam_core::config::write_config("preview-zoom-tip", "1\n");
+                let text = if multi {
+                    tr("Press 1 to reset the zoom and scroll to other images again.")
+                } else {
+                    tr("Press 1 to reset the zoom.")
+                };
+                let message = adw::Toast::new(&text);
                 message.set_timeout(6);
                 toast_overlay.add_toast(message);
             }
@@ -361,6 +364,7 @@ pub(crate) fn open_preview_dialog(
         let load_page = load_page.clone();
         let on_view_change = on_view_change.clone();
         let sync_spinner = sync_spinner.clone();
+        let start_synced = start_synced.clone();
         carousel.connect_position_notify(move |carousel| {
             if len == 0 {
                 return;
@@ -370,6 +374,13 @@ pub(crate) fn open_preview_dialog(
                 return;
             }
             let new_index = (raw as usize).min(len - 1);
+            if !start_synced.get() {
+                if new_index == start_index {
+                    start_synced.set(true);
+                } else {
+                    return;
+                }
+            }
             let old = current.get();
             if new_index == old {
                 return;
@@ -487,6 +498,12 @@ pub(crate) fn open_preview_dialog(
         // Keyboard shortcuts, following Bazaar's screenshot page: arrows
         // switch variants, Ctrl + plus / minus / 0 zoom and reset, Ctrl+C
         // copies the image.
+        let zero_codes: Vec<u32> = gtk::gdk::Display::default()
+            .and_then(|display| display.map_keyval(gtk::gdk::Key::_0))
+            .unwrap_or_default()
+            .iter()
+            .map(|key| key.keycode())
+            .collect();
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         {
@@ -494,7 +511,7 @@ pub(crate) fn open_preview_dialog(
             let pages = pages.clone();
             let current = current.clone();
             let copy_current = copy_current.clone();
-            keys.connect_key_pressed(move |_, key, _, state| {
+            keys.connect_key_pressed(move |_, key, code, state| {
                 let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK)
                     || state.contains(gtk::gdk::ModifierType::META_MASK);
                 if ctrl {
@@ -513,7 +530,16 @@ pub(crate) fn open_preview_dialog(
                             }
                             glib::Propagation::Stop
                         }
-                        gtk::gdk::Key::_0 | gtk::gdk::Key::KP_0 => {
+                        gtk::gdk::Key::KP_0 => {
+                            if let Some(page) = pages.get(current.get()) {
+                                page.zoom.reset();
+                            }
+                            glib::Propagation::Stop
+                        }
+                        _ if key == gtk::gdk::Key::_0 || zero_codes.contains(&code) => {
+                            // On the Slovak layout the 0 key needs Shift for
+                            // its digit level; matching its keycode keeps
+                            // Ctrl+0 working by physical key as well.
                             if let Some(page) = pages.get(current.get()) {
                                 page.zoom.reset();
                             }
@@ -550,19 +576,6 @@ pub(crate) fn open_preview_dialog(
             });
         }
         root.add_controller(keys);
-
-        // Mouse back button closes the viewer, like Bazaar's.
-        let back = gtk::GestureClick::new();
-        back.set_button(8);
-        {
-            let dialog_weak = dialog.downgrade();
-            back.connect_pressed(move |_, _, _, _| {
-                if let Some(dialog) = dialog_weak.upgrade() {
-                    dialog.close();
-                }
-            });
-        }
-        root.add_controller(back);
 
         // A downward touch swipe dismisses the viewer when the image is not
         // zoomed, the same gesture Bazaar's screenshot page accepts.

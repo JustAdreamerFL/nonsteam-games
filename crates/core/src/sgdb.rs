@@ -173,10 +173,41 @@ pub fn game_by_steam(steam_id: u64) -> Option<SgdbGame> {
     })
 }
 
+/// Fold the Latin diacritics store titles commonly carry ("Ragnarök",
+/// "Édition", "Č") to their base letter, so a typed "ragnarok" still matches
+/// the accented Steam title.
+pub fn fold_diacritic(ch: char) -> char {
+    match ch {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' | 'ð' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ğ' | 'ĝ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' | 'ħ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' | 'ŉ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' | 'ŧ' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        'æ' => 'a',
+        'œ' => 'o',
+        other => other,
+    }
+}
+
 /// Normalised key for comparing game names across Steam and SteamGridDB.
 pub fn name_key(value: &str) -> String {
     value
         .chars()
+        .map(fold_diacritic)
         .filter(|ch| ch.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
@@ -188,7 +219,12 @@ fn name_tokens(value: &str) -> Vec<String> {
     value
         .split(|ch: char| !ch.is_alphanumeric())
         .filter(|part| !part.is_empty())
-        .map(|part| part.chars().flat_map(char::to_lowercase).collect())
+        .map(|part| {
+            part.chars()
+                .map(fold_diacritic)
+                .flat_map(char::to_lowercase)
+                .collect()
+        })
         .collect()
 }
 

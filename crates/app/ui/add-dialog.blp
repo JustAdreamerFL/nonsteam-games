@@ -9,59 +9,6 @@ Adw.Dialog add_dialog {
     Gtk.Overlay content_overlay {
       Adw.NavigationView navigation {}
 
-      [overlay]
-      Gtk.Box drop_overlay {
-        visible: false;
-        orientation: vertical;
-        halign: fill;
-        valign: fill;
-        margin-top: 8;
-        margin-bottom: 8;
-        margin-start: 8;
-        margin-end: 8;
-        styles ["drop-overlay"]
-
-        Gtk.Box {
-          vexpand: true;
-        }
-
-        Gtk.Box {
-          orientation: vertical;
-          spacing: 8;
-          halign: center;
-          valign: center;
-          margin-start: 18;
-          margin-end: 18;
-
-          Gtk.Image {
-            icon-name: "document-send-symbolic";
-            pixel-size: 48;
-            halign: center;
-            styles ["accent"]
-          }
-
-          Gtk.Label drop_title {
-            label: "Drop the game .exe here";
-            halign: center;
-            justify: center;
-            wrap: true;
-            styles ["title-1"]
-          }
-
-          Gtk.Label drop_subtitle {
-            label: "It will be used exactly like a file chosen with Choose….";
-            halign: center;
-            justify: center;
-            wrap: true;
-            max-width-chars: 50;
-            styles ["dim-label"]
-          }
-        }
-
-        Gtk.Box {
-          vexpand: true;
-        }
-      }
     }
   }
 }

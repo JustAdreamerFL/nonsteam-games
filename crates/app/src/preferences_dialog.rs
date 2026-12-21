@@ -115,12 +115,18 @@ fn open_preferences_dialog_with(refs: &Rc<UiRefs>, check_now: bool, focus_live: 
             ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
             if expander.is_expanded() {
                 // The warnings push the Enable switch below the fold on
-                // shorter windows: bring it into view and focus it once the
-                // expansion and sheet animation have settled.
+                // shorter windows: bring it into view and focus it only after
+                // the expander reveal and the sheet growth have finished, so
+                // the scroll never overlaps the height animation.
                 let live_row = live_row.clone();
+                let expander = expander.clone();
                 gtk::glib::timeout_add_local_once(
-                    std::time::Duration::from_millis(110),
-                    move || ui_common::reveal_widget_in_scroller_and_focus(&live_row),
+                    std::time::Duration::from_millis(340),
+                    move || {
+                        if expander.is_expanded() {
+                            ui_common::reveal_widget_in_scroller_and_focus(&live_row);
+                        }
+                    },
                 );
             }
         }

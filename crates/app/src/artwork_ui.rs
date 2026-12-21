@@ -685,7 +685,24 @@ fn build_picker_inner(
             if populated.replace(true) {
                 return;
             }
-            let items = picker_items(&key, catalog);
+            let mut items = picker_items(&key, catalog);
+            if let Some(current_url) = current.as_deref()
+                && !current_url.starts_with("http")
+                && std::path::Path::new(current_url).is_file()
+                && !items.iter().any(|item| item.url == current_url)
+            {
+                // Saved artwork from before source URLs were recorded still
+                // shows as the checked, focused current tile.
+                items.insert(
+                    0,
+                    PreviewItem {
+                        url: current_url.to_string(),
+                        thumb: current_url.to_string(),
+                        title: tr("Current artwork"),
+                        dimensions: String::new(),
+                    },
+                );
+            }
             while let Some(child) = wrap.first_child() {
                 child.unparent();
             }

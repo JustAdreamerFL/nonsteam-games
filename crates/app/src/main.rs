@@ -20,6 +20,7 @@ mod add_dialog;
 mod add_search;
 mod art_card;
 mod artwork_ui;
+mod drop;
 mod edit_dialog;
 mod flow_keys;
 mod grid_keys;
@@ -471,9 +472,7 @@ pub(crate) fn present_dialog(
     }
     push_dialog(Some(kind), dialog);
     arm_dialog_shortcuts(dialog);
-    if kind != "artwork-preview" {
-        install_mouse_back(dialog);
-    }
+    install_mouse_back(dialog);
     dialog.present(Some(parent));
     ui_common::mark_dialog_presented(dialog);
     true
@@ -503,16 +502,11 @@ fn arm_dialog_shortcuts(dialog: &adw::Dialog) {
     });
 }
 
-/// Go back one page in a dialog's navigation stack, or close the dialog when
-/// it has no page to pop: the gesture behind a mouse back button and the
-/// native Windows XBUTTON1 hook both land here.
-fn dialog_go_back(dialog: &adw::Dialog) {
-    if let Some(navigation) = find_navigation_view(dialog)
-        && navigation.pop()
-    {
-        return;
-    }
-    dialog.close();
+/// Go back one page in a dialog's navigation stack. Stock libadwaita does
+/// not close a dialog for the mouse back button, so neither does this: a
+/// dialog without a page to pop simply ignores the button.
+fn dialog_go_back(dialog: &adw::Dialog) -> bool {
+    find_navigation_view(dialog).is_some_and(|navigation| navigation.pop())
 }
 
 /// Mouse back button on Windows, called from the window procedure before GTK
@@ -528,7 +522,7 @@ pub(crate) fn mouse_back() {
             .find_map(|entry| entry.handle.upgrade())
     });
     if let Some(dialog) = target {
-        dialog_go_back(&dialog);
+        let _ = dialog_go_back(&dialog);
     }
 }
 
@@ -546,7 +540,7 @@ fn install_mouse_back(dialog: &adw::Dialog) {
         if let Some(dialog) = dialog_weak.upgrade()
             && dialog_is_top(&dialog)
         {
-            dialog_go_back(&dialog);
+            let _ = dialog_go_back(&dialog);
         }
     });
     target.add_controller(back);
@@ -612,30 +606,11 @@ fn main() -> glib::ExitCode {
     app.run()
 }
 
-type WindowDropHandler = Rc<dyn Fn(PathBuf)>;
-
-thread_local! {
-    /// Runs when a dropped file should open Add Game with it, set while the
-    /// main window exists.
-    static WINDOW_DROP: RefCell<Option<WindowDropHandler>> = const { RefCell::new(None) };
-}
-
-/// Route a native file drop: an open Add Game dialog takes it first (the
-/// drop is applied to its form), otherwise Add Game opens with the dropped
-/// file already chosen.
+/// Route a native file drop through the shared drop receiver stack: an open
+/// dialog takes it first, otherwise Add Game opens with the file chosen.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn window_drop(path: PathBuf) -> bool {
-    if add_dialog::external_drop(path.clone()) {
-        return true;
-    }
-    let handler = WINDOW_DROP.with(|slot| slot.borrow().clone());
-    match handler {
-        Some(handler) => {
-            handler(path);
-            true
-        }
-        None => false,
-    }
+    drop::deliver(path)
 }
 
 fn build_ui(app: &adw::Application) {
@@ -656,15 +631,12 @@ fn build_ui(app: &adw::Application) {
     let window_title: adw::WindowTitle = builder.object("window_title").expect("window title");
     let cef_banner: adw::Banner = builder.object("cef_banner").expect("cef banner");
     let main_overlay: gtk::Overlay = builder.object("main_overlay").expect("main overlay");
-    let main_drop_overlay: gtk::Box = builder
-        .object("main_drop_overlay")
-        .expect("main drop overlay");
-    let main_drop_title: gtk::Label = builder.object("main_drop_title").expect("main drop title");
-    let main_drop_subtitle: gtk::Label = builder
-        .object("main_drop_subtitle")
-        .expect("main drop subtitle");
-    main_drop_title.set_label(&tr("Drop the game file here"));
-    main_drop_subtitle.set_label(&tr("Add Game opens with this file ready."));
+    let main_drop_overlay = drop::build_overlay(
+        &tr("Drop the game file here"),
+        &tr("It will be used for the game."),
+    );
+    main_overlay.add_overlay(&main_drop_overlay);
+    drop::register_overlay(&main_drop_overlay);
 
     window.set_title(Some(&tr("nonsteam games")));
     window_title.set_title(&tr("nonsteam games"));
@@ -702,32 +674,20 @@ fn build_ui(app: &adw::Application) {
         keyboard_sk: slovak_keyboard_layout(),
     });
 
-    // Main-window file drops: dropping a file anywhere on the library opens
-    // Add Game with it ready; the overlay shows while a drag hovers (the GTK
-    // target covers Linux and macOS, the native OLE target Windows).
+    // One drop stack for the whole window: this base receiver opens Add
+    // Game with the dropped file; an open Add or Edit dialog pushes a newer
+    // receiver over it and pops it again when it closes. The drop target
+    // lives on the main overlay and on each dialog sheet, all through
+    // `crate::drop::install_target`, and every layer shares the same overlay
+    // state.
     {
         let refs_for_window_drop = refs.clone();
-        WINDOW_DROP.with(|slot| {
-            *slot.borrow_mut() = Some(Rc::new(move |path: PathBuf| {
-                add_dialog::open_add_dialog_with(&refs_for_window_drop, Some(path));
-            }));
-        });
+        drop::push_receiver(Rc::new(move |path: PathBuf| {
+            add_dialog::open_add_dialog_with(&refs_for_window_drop, Some(path));
+        }));
     }
     #[cfg(not(windows))]
-    {
-        let refs_for_drop = refs.clone();
-        let drop_action: Rc<dyn Fn(PathBuf)> = Rc::new(move |path| {
-            if add_dialog::external_drop(path.clone()) {
-                return;
-            }
-            add_dialog::open_add_dialog_with(&refs_for_drop, Some(path));
-        });
-        add_dialog::install_drop_targets(&main_overlay, &drop_action, &main_drop_overlay, true);
-    }
-    #[cfg(not(windows))]
-    let _ = &main_overlay;
-    #[cfg(windows)]
-    let _ = &main_overlay;
+    drop::install_target(&main_overlay);
 
     grid_keys::install(&refs);
     library::install_reflow(&refs);
@@ -838,14 +798,7 @@ fn build_ui(app: &adw::Application) {
 
     window.present();
     #[cfg(windows)]
-    windows_drop::install(window.upcast_ref::<gtk::Window>(), {
-        let overlay = main_drop_overlay.clone();
-        Rc::new(move |visible: bool| {
-            if !add_dialog::external_drop_hover(visible) {
-                overlay.set_visible(visible);
-            }
-        })
-    });
+    windows_drop::install(window.upcast_ref::<gtk::Window>(), Rc::new(drop::set_hover));
     live_status::start_banner_watch(&refs);
 
     #[cfg(debug_assertions)]
@@ -1254,9 +1207,9 @@ fn show_shortcuts(refs: &UiRefs) {
     );
     item(
         &general,
-        &tr("Go back (mouse back button)"),
+        &tr("Go back one page (mouse back button)"),
         "Mouse Back".to_string(),
-        Some(&tr("Goes back one page, otherwise closes the dialog.")),
+        Some(&tr("In Add Game and the variant editor.")),
     );
     dialog.add(general);
 
@@ -1446,6 +1399,7 @@ pub(crate) fn install_css() {
             border-radius: 12px;
             background-color: alpha(black, 0.65);
             padding: 6px;
+            min-height: 34px;
             color: white;
         }
         .osd-box button {

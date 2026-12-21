@@ -396,6 +396,7 @@ Exec=$bin_home/$APP_SLUG
 Icon=$APP_SLUG
 Terminal=false
 Categories=Game;Utility;
+Keywords=nsg;nonsteam;steam;artwork;game;
 StartupNotify=true
 StartupWMClass=nonsteam-games
 DESKTOP

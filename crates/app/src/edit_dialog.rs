@@ -158,106 +158,147 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             let match_busy_pick = match_busy.clone();
             let match_button_pick = match_button.clone();
             let banner_pick = banner.clone();
+            let confirm_dialog = dialog.clone();
             let on_pick: Rc<dyn Fn(artwork::SearchResult)> = Rc::new(move |picked| {
-                let label = picked.display_label();
-                match_row_pick.set_subtitle(&label);
-                current_pick.replace(Some(picked.id));
-                set_busy_pick(true);
-                match_busy_pick.set_busy(true);
-                let work_game = game_pick.clone();
-                let game_done = game_pick.clone();
-                let work_id = picked.id;
-                let refs_done = refs_pick.clone();
-                let match_row_done = match_row_pick.clone();
-                let current_done = current_pick.clone();
-                let set_busy_done = set_busy_pick.clone();
-                let match_busy_done = match_busy_pick.clone();
-                let match_button_done = match_button_pick.clone();
-                let banner_done = banner_pick.clone();
-                let label_done = label.clone();
-                let previous_subtitle_done = previous_subtitle.clone();
-                ui_common::run_async(
-                    move || -> Result<(Vec<String>, Option<bool>), String> {
-                        steam::set_store_appid(work_game.appid, Some(work_id))
-                            .map_err(|error| error.to_string())?;
-                        steam::set_match_override(work_game.appid, Some(work_id))
-                            .map_err(|error| error.to_string())?;
-                        let messages = artwork::ensure_artwork(&work_game, true);
-                        let live =
-                            if live_artwork::enabled() && nonsteam_core::paths::steam_running() {
-                                match live_artwork::apply_game(&work_game) {
-                                    Ok(applied) if applied > 0 => Some(true),
-                                    Ok(_) => None,
-                                    Err(_) => Some(false),
-                                }
-                            } else {
-                                None
-                            };
-                        Ok((messages, live))
-                    },
-                    move |result| {
-                        match_busy_done.set_busy(false);
-                        set_busy_done(false);
-                        // The clicked Change button was disabled while the
-                        // apply ran, which dropped focus out of the sheet and
-                        // with it the stock Escape shortcut. Hand focus back
-                        // once the controls are usable again.
-                        if match_button_done.is_mapped() {
-                            match_button_done.grab_focus();
-                        }
-                        match result {
-                            Ok((messages, live)) => {
-                                let fatal = messages
-                                    .iter()
-                                    .find(|line| {
-                                        *line == "Steam installation not found"
-                                            || *line == "No Steam user config found"
-                                    })
-                                    .cloned();
-                                let failed = messages.iter().any(|line| {
-                                    line.contains(": FAIL") || line.ends_with(": no source")
-                                });
-                                let text = if let Some(fatal) = fatal {
-                                    tr(&fatal)
-                                } else if failed {
-                                    tr_args(
-                                        "Match changed to {name}, but some artwork couldn't be downloaded.",
-                                        &[("name", &label_done)],
-                                    )
-                                } else {
-                                    match live {
-                                        Some(true) => tr_args(
-                                            "Match changed to {name}. Artwork applied live.",
-                                            &[("name", &label_done)],
-                                        ),
-                                        Some(false) => tr_args(
-                                            "Match changed to {name}. Restart Steam to see the artwork.",
-                                            &[("name", &label_done)],
-                                        ),
-                                        None => tr_args(
-                                            "Match changed to {name}. Official artwork refreshed.",
-                                            &[("name", &label_done)],
-                                        ),
+                if previous_id == Some(picked.id) {
+                    return;
+                }
+                let apply_pick: Rc<dyn Fn(artwork::SearchResult)> = {
+                    let refs_apply = refs_pick.clone();
+                    let game_apply = game_pick.clone();
+                    let match_row_apply = match_row_pick.clone();
+                    let current_apply = current_pick.clone();
+                    let set_busy_apply = set_busy_pick.clone();
+                    let match_busy_apply = match_busy_pick.clone();
+                    let match_button_apply = match_button_pick.clone();
+                    let banner_apply = banner_pick.clone();
+                    let previous_subtitle_apply = previous_subtitle.clone();
+                    Rc::new(move |picked: artwork::SearchResult| {
+                        let label = picked.display_label();
+                        match_row_apply.set_subtitle(&label);
+                        current_apply.replace(Some(picked.id));
+                        set_busy_apply(true);
+                        match_busy_apply.set_busy(true);
+                        let work_game = game_apply.clone();
+                        let game_done = game_apply.clone();
+                        let work_id = picked.id;
+                        let refs_done = refs_apply.clone();
+                        let match_row_done = match_row_apply.clone();
+                        let current_done = current_apply.clone();
+                        let set_busy_done = set_busy_apply.clone();
+                        let match_busy_done = match_busy_apply.clone();
+                        let match_button_done = match_button_apply.clone();
+                        let banner_done = banner_apply.clone();
+                        let label_done = label.clone();
+                        let previous_subtitle_done = previous_subtitle_apply.clone();
+                        ui_common::run_async(
+                            move || -> Result<(Vec<String>, Option<bool>), String> {
+                                steam::set_store_appid(work_game.appid, Some(work_id))
+                                    .map_err(|error| error.to_string())?;
+                                steam::set_match_override(work_game.appid, Some(work_id))
+                                    .map_err(|error| error.to_string())?;
+                                let messages = artwork::ensure_artwork(&work_game, true);
+                                let live = if live_artwork::enabled()
+                                    && nonsteam_core::paths::steam_running()
+                                {
+                                    match live_artwork::apply_game(&work_game) {
+                                        Ok(applied) if applied > 0 => Some(true),
+                                        Ok(_) => None,
+                                        Err(_) => Some(false),
                                     }
+                                } else {
+                                    None
                                 };
-                                refresh_edit_banner(&banner_done, &game_done);
-                                library::refresh(&refs_done);
-                                crate::toast_in_context(&refs_done, &text);
-                            }
-                            Err(error) => {
-                                match_row_done.set_subtitle(&previous_subtitle_done);
-                                current_done.replace(previous_id);
-                                crate::toast_in_context(
-                                    &refs_done,
-                                    &tr_args(
-                                        "Couldn't change the match: {error}",
-                                        &[("error", &error)],
-                                    ),
-                                );
-                            }
-                        }
-                    },
-                );
+                                Ok((messages, live))
+                            },
+                            move |result| {
+                                match_busy_done.set_busy(false);
+                                set_busy_done(false);
+                                // The clicked Change button was disabled while
+                                // the apply ran, which dropped focus out of
+                                // the sheet and with it the stock Escape
+                                // shortcut. Hand focus back once the controls
+                                // are usable again.
+                                if match_button_done.is_mapped() {
+                                    match_button_done.grab_focus();
+                                }
+                                match result {
+                                    Ok((messages, live)) => {
+                                        let fatal = messages
+                                            .iter()
+                                            .find(|line| {
+                                                *line == "Steam installation not found"
+                                                    || *line == "No Steam user config found"
+                                            })
+                                            .cloned();
+                                        let failed = messages.iter().any(|line| {
+                                            line.contains(": FAIL") || line.ends_with(": no source")
+                                        });
+                                        let text = if let Some(fatal) = fatal {
+                                            tr(&fatal)
+                                        } else if failed {
+                                            tr_args(
+                                                "Match changed to {name}, but some artwork couldn't be downloaded.",
+                                                &[("name", &label_done)],
+                                            )
+                                        } else {
+                                            match live {
+                                                Some(true) => tr_args(
+                                                    "Match changed to {name}. Artwork applied live.",
+                                                    &[("name", &label_done)],
+                                                ),
+                                                Some(false) => tr_args(
+                                                    "Match changed to {name}. Restart Steam to see the artwork.",
+                                                    &[("name", &label_done)],
+                                                ),
+                                                None => tr_args(
+                                                    "Match changed to {name}. Official artwork refreshed.",
+                                                    &[("name", &label_done)],
+                                                ),
+                                            }
+                                        };
+                                        refresh_edit_banner(&banner_done, &game_done);
+                                        library::refresh(&refs_done);
+                                        crate::toast_in_context(&refs_done, &text);
+                                    }
+                                    Err(error) => {
+                                        match_row_done.set_subtitle(&previous_subtitle_done);
+                                        current_done.replace(previous_id);
+                                        crate::toast_in_context(
+                                            &refs_done,
+                                            &tr_args(
+                                                "Couldn't change the match: {error}",
+                                                &[("error", &error)],
+                                            ),
+                                        );
+                                    }
+                                }
+                            },
+                        );
+                    })
+                };
+                // Switching the matched game replaces all official artwork
+                // and discards the variants picked by hand, so ask first.
+                let picked_for_alert = picked.clone();
+                let alert = adw::AlertDialog::builder()
+                    .heading(tr("Change Steam match?"))
+                    .body(tr(
+                        "The new game's official artwork replaces the current artwork. Artwork you picked by hand is reset, and switching back will not restore it.",
+                    ))
+                    .build();
+                alert.add_response("cancel", &tr("Cancel"));
+                alert.add_response("change", &tr("Change"));
+                alert.set_response_appearance("change", adw::ResponseAppearance::Destructive);
+                alert.set_default_response(Some("cancel"));
+                alert.set_close_response("cancel");
+                let apply_for_response = apply_pick.clone();
+                alert.connect_response(None, move |_, response| {
+                    if response == "change" {
+                        (apply_for_response)(picked_for_alert.clone());
+                    }
+                });
+                crate::track_dialog(alert.upcast_ref());
+                alert.present(Some(&confirm_dialog));
             });
             crate::match_picker::open_match_picker(&refs, &dialog, &query, previous_id, on_pick);
         })
@@ -385,15 +426,16 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                 add_dialog::note_drop_hint(&edit_toast);
             })
         };
-        let drop_overlay = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        drop_overlay.set_visible(false);
-        add_dialog::set_external_drop(Some(drop_exe.clone()));
-        add_dialog::set_active_drop_overlay(Some(drop_overlay.clone()));
-        add_dialog::install_drop_targets(&edit_toast_for_drop, &drop_exe, &drop_overlay, true);
-        let edit_toast_for_close = edit_toast.clone();
+        let drop_token = crate::drop::push_receiver(drop_exe);
+        crate::drop::register_veil(&dialog);
+        if let Some(root) = dialog.child() {
+            crate::drop::install_target(&root);
+        }
+        let edit_toast_for_close = edit_toast_for_drop;
+        let veil = dialog.clone();
         dialog.connect_closed(move |_| {
-            add_dialog::set_external_drop(None);
-            add_dialog::set_active_drop_overlay(None);
+            crate::drop::pop_receiver(drop_token);
+            crate::drop::unregister_veil(&veil);
             let _ = &edit_toast_for_close;
         });
     }
@@ -955,9 +997,23 @@ fn open_variant_editor(
                 let handles = card_handles.clone();
                 let on_artwork_picked = on_artwork_picked.clone();
                 let game_for_preview = game.clone();
+                let game_for_picker = game.clone();
                 let pending_picker = pending_picker.clone();
                 move || {
-                    let current = choices.borrow().get(&key).cloned();
+                    // A pick made in this session wins; otherwise the recorded
+                    // source of the saved grid file marks the applied variant,
+                    // and for older files without a record the local image is
+                    // offered as the current tile.
+                    let current = choices
+                        .borrow()
+                        .get(&key)
+                        .cloned()
+                        .or_else(|| {
+                            artwork::load_artwork_sources(game_for_picker.appid)
+                                .get(&key)
+                                .cloned()
+                        })
+                        .or_else(|| existing_artwork_urls(&game_for_picker).get(&key).cloned());
                     let catalog_snapshot = catalog.borrow().clone();
                     let on_pick: Rc<dyn Fn(String)> = {
                         let choices = choices.clone();
@@ -1155,6 +1211,7 @@ fn open_variant_editor(
                     Some(&catalog_for_work.native),
                     true,
                 );
+                artwork::remember_artwork_sources(game.appid, &results);
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| !result.error.is_empty())

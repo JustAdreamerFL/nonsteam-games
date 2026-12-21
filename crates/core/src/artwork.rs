@@ -198,7 +198,12 @@ fn name_tokens(value: &str) -> Vec<String> {
     value
         .split(|ch: char| !ch.is_alphanumeric())
         .filter(|part| !part.is_empty())
-        .map(|part| part.chars().flat_map(char::to_lowercase).collect())
+        .map(|part| {
+            part.chars()
+                .map(sgdb::fold_diacritic)
+                .flat_map(char::to_lowercase)
+                .collect()
+        })
         .collect()
 }
 
@@ -746,6 +751,12 @@ pub fn steam_portrait_card_url(store_appid: u64) -> String {
 pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     if url.is_empty() {
         bail!("empty image URL");
+    }
+    // A local path is a valid source too: the picker can show the artwork
+    // already on disk as its current tile, and applying it again reads bytes
+    // straight from the grid directory.
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return fs::read(url).with_context(|| format!("read image file {url}"));
     }
     Ok(client()?
         .get(url)
@@ -1471,10 +1482,58 @@ pub fn install_artwork(
             record_placeholder(grid, name, false);
         }
     }
+    remember_artwork_sources(game.appid, &results);
     InstallOutcome {
         results,
         status: "done".to_string(),
     }
+}
+
+const SOURCE_MAP_FILE: &str = "artwork-sources.json";
+
+/// Remember which source URL produced each grid image for a shortcut. The
+/// picker uses this to mark the currently applied variant the next time it
+/// opens, instead of forgetting the choice after the edit dialog closes.
+pub fn remember_artwork_sources(appid: u32, results: &[AssetResult]) {
+    let fresh: BTreeMap<String, String> = results
+        .iter()
+        .filter(|result| result.ok() && !result.source_url.is_empty())
+        .map(|result| (result.key.clone(), result.source_url.clone()))
+        .collect();
+    if fresh.is_empty() {
+        return;
+    }
+    let mut all: serde_json::Map<String, Value> = crate::config::read_text(SOURCE_MAP_FILE)
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let mut entry: serde_json::Map<String, Value> = all
+        .get(&appid.to_string())
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (key, url) in fresh {
+        entry.insert(key, Value::String(url));
+    }
+    all.insert(appid.to_string(), Value::Object(entry));
+    if let Ok(text) = serde_json::to_string_pretty(&Value::Object(all)) {
+        let _ = crate::config::write_config(SOURCE_MAP_FILE, &format!("{text}\n"));
+    }
+}
+
+pub fn load_artwork_sources(appid: u32) -> BTreeMap<String, String> {
+    let Some(text) = crate::config::read_text(SOURCE_MAP_FILE) else {
+        return BTreeMap::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return BTreeMap::new();
+    };
+    let Some(map) = value.get(appid.to_string()).and_then(Value::as_object) else {
+        return BTreeMap::new();
+    };
+    map.iter()
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+        .collect()
 }
 
 pub fn ensure_artwork(game: &crate::steam::LibraryGame, force: bool) -> Vec<String> {

@@ -237,14 +237,65 @@ pub fn refresh(refs: &Rc<UiRefs>) {
 pub(crate) fn install_reflow(refs: &Rc<UiRefs>) {
     let grid_weak = refs.library_grid.downgrade();
     let scroller_weak = refs.scroller.downgrade();
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
-        let Some(grid) = grid_weak.upgrade() else {
-            return gtk::glib::ControlFlow::Break;
-        };
-        let Some(scroller) = scroller_weak.upgrade() else {
-            return gtk::glib::ControlFlow::Break;
-        };
-        relayout(&grid, scroller.width());
+    let pending = Rc::new(std::cell::Cell::new(false));
+    let schedule: Rc<dyn Fn()> = {
+        let pending = pending.clone();
+        let grid_weak = grid_weak.clone();
+        let scroller_weak = scroller_weak.clone();
+        Rc::new(move || {
+            if pending.replace(true) {
+                return;
+            }
+            let pending_done = pending.clone();
+            let grid_weak = grid_weak.clone();
+            let scroller_weak = scroller_weak.clone();
+            // Run after the layout pass that reported the new width, so the
+            // scroller already knows its allocation.
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1), move || {
+                pending_done.set(false);
+                let (Some(grid), Some(scroller)) = (grid_weak.upgrade(), scroller_weak.upgrade())
+                else {
+                    return;
+                };
+                relayout(&grid, scroller.width());
+            });
+        })
+    };
+    // Follow the surface layout signal instead of waiting for the old 120 ms
+    // poll: dragging the window edge now re-chunks the cards on the frame the
+    // width crosses a column breakpoint, with the timer kept only as a
+    // fallback for backends that report layout late.
+    let attached = Rc::new(std::cell::Cell::new(false));
+    let attach = {
+        let attached = attached.clone();
+        let schedule = schedule.clone();
+        move |window: &adw::ApplicationWindow| {
+            if attached.get() {
+                return;
+            }
+            let Some(surface) = window.surface() else {
+                return;
+            };
+            attached.set(true);
+            let schedule = schedule.clone();
+            let last_width = Rc::new(std::cell::Cell::new(surface.width()));
+            surface.connect_layout(move |_, width, _| {
+                if last_width.replace(width) != width {
+                    schedule();
+                }
+            });
+        }
+    };
+    refs.window.connect_realize({
+        let attach = attach.clone();
+        move |window| attach(window)
+    });
+    refs.window.connect_map({
+        let attach = attach.clone();
+        move |window| attach(window)
+    });
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+        schedule();
         gtk::glib::ControlFlow::Continue
     });
 }

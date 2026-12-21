@@ -30,6 +30,7 @@ Exec=nonsteam-games
 Icon=nonsteam-games
 Terminal=false
 Categories=Game;Utility;
+Keywords=nsg;nonsteam;steam;artwork;game;
 StartupNotify=true
 StartupWMClass=nonsteam-games
 DESKTOP

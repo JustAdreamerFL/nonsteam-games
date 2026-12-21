@@ -6,5 +6,6 @@ Exec=nonsteam-games
 Icon=io.github.justadreamerfl.NonSteamGamesRs
 Terminal=false
 Categories=Game;Utility;
+Keywords=nsg;nonsteam;steam;artwork;game;
 StartupNotify=true
 StartupWMClass=nonsteam-games

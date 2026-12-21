@@ -10,50 +10,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-type DropHandler = Rc<dyn Fn(PathBuf)>;
-
-thread_local! {
-    /// Set while the Add Game dialog is open so a native Windows file drop
-    /// (WM_DROPFILES/OLE) can feed the same path handler as the GTK drop target.
-    static EXTERNAL_DROP: RefCell<Option<DropHandler>> = const { RefCell::new(None) };
-    /// The open Add Game dialog's drop hint, so a native Windows drag-over
-    /// (which GTK's drop targets never see) can show the same overlay.
-    static ACTIVE_DROP_OVERLAY: RefCell<Option<gtk::Box>> = const { RefCell::new(None) };
-}
-
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn external_drop(path: PathBuf) -> bool {
-    let handler = EXTERNAL_DROP.with(|slot| slot.borrow().clone());
-    if let Some(handler) = handler {
-        handler(path);
-        true
-    } else {
-        false
-    }
-}
-
-/// Show or hide the open Add Game dialog's drop overlay for a native drag.
-/// Returns false when no Add Game dialog is open.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn external_drop_hover(show: bool) -> bool {
-    ACTIVE_DROP_OVERLAY.with(|slot| {
-        if let Some(overlay) = slot.borrow().as_ref() {
-            overlay.set_visible(show);
-            true
-        } else {
-            false
-        }
-    })
-}
-
-pub(crate) fn set_external_drop(handler: Option<DropHandler>) {
-    EXTERNAL_DROP.with(|slot| *slot.borrow_mut() = handler);
-}
-
-pub(crate) fn set_active_drop_overlay(overlay: Option<gtk::Box>) {
-    ACTIVE_DROP_OVERLAY.with(|slot| *slot.borrow_mut() = overlay);
-}
-
 /// After the first drop inside a dialog, tell the user once that dropping a
 /// game file on the main window works too. Persisted in the app config so
 /// the tip is not repeated in later runs.
@@ -98,12 +54,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         .object("content_overlay")
         .expect("content overlay");
     let navigation: adw::NavigationView = dialog_builder.object("navigation").expect("navigation");
-    let drop_overlay: gtk::Box = dialog_builder.object("drop_overlay").expect("drop overlay");
-    let drop_title: gtk::Label = dialog_builder.object("drop_title").expect("drop title");
-    let drop_subtitle: gtk::Label = dialog_builder
-        .object("drop_subtitle")
-        .expect("drop subtitle");
-    set_active_drop_overlay(Some(drop_overlay.clone()));
+    // While a drag hovers, the sheet becomes transparent so the single
+    // main-window drop overlay shows through the whole app window.
+    crate::drop::register_veil(&dialog);
 
     let builder = ui_builder("add-select");
     let select_page: adw::NavigationPage = builder.object("select_page").expect("select page");
@@ -163,10 +116,6 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         "You can also drop a game .exe here. It works the same as Choose…",
     ));
     choose_button.set_label(&tr("Choose…"));
-    drop_title.set_label(&tr("Drop the game .exe here"));
-    drop_subtitle.set_label(&tr(
-        "It will be used exactly like a file chosen with Choose….",
-    ));
     name_row.set_title(&tr("Game name"));
     // No name and no Steam search until an executable is loaded: the row
     // (with its Search Steam button) stays out of the form entirely and
@@ -498,11 +447,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             note_drop_hint(&add_toast);
         })
     };
-    set_external_drop(Some(drop_path.clone()));
-    dialog.connect_closed(|_| {
-        set_external_drop(None);
-        set_active_drop_overlay(None);
-    });
+    let drop_token = crate::drop::push_receiver(drop_path.clone());
+    {
+        let veil = dialog.clone();
+        dialog.connect_closed(move |_| {
+            crate::drop::pop_receiver(drop_token);
+            crate::drop::unregister_veil(&veil);
+        });
+    }
 
     choose_button.connect_clicked({
         let parent_window = refs.window.clone();
@@ -735,18 +687,16 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         crate::flow_keys::install_enter_activates_button(&root);
     }
     install_add_escape(&dialog, &navigation);
-    // One drop target on the content overlay covers every page and sees the
-    // drop even while the visual drop hint is shown above it; the hint itself
-    // has no controller, so it cannot steal or reject the release.
+    // One shared drop target covers every page and sees the drop even while
+    // the overlay layer is shown above it; the overlay itself has no
+    // controller, so it cannot steal or reject the release.
     #[cfg(not(windows))]
-    install_drop_targets(&content_overlay, &drop_path, &drop_overlay, true);
+    crate::drop::install_target(&content_overlay);
     #[cfg(debug_assertions)]
     if let Ok(path) = std::env::var("NONSTEAM_TEST_DROP_IN_ADD") {
         let drop_path = drop_path.clone();
         glib::timeout_add_seconds_local_once(2, move || drop_path(PathBuf::from(path)));
     }
-    #[cfg(windows)]
-    let _ = (&content_overlay, &drop_overlay);
 
     // Debug harness: take the executable path while the dialog is already on
     // screen, which is what choosing a file does interactively.
@@ -805,8 +755,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     ui_common::fit_dialog_to_content_later(&dialog);
     #[cfg(debug_assertions)]
     if std::env::var_os("NONSTEAM_TEST_SHOW_DROP").is_some() {
-        let overlay = drop_overlay.clone();
-        glib::timeout_add_seconds_local_once(2, move || overlay.set_visible(true));
+        glib::timeout_add_seconds_local_once(2, || crate::drop::set_hover(true));
     }
 }
 
@@ -1315,6 +1264,7 @@ fn build_review_page(
                     Some(&catalog_value.native),
                     true,
                 );
+                artwork::remember_artwork_sources(appid, &results);
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| result.path.is_none() && !result.error.is_empty())
@@ -1394,47 +1344,6 @@ fn build_review_page(
     page
 }
 
-#[cfg_attr(windows, allow(dead_code))]
-pub(crate) fn install_drop_targets(
-    widget: &impl IsA<gtk::Widget>,
-    apply_path: &Rc<dyn Fn(PathBuf)>,
-    overlay: &gtk::Box,
-    hide_on_leave: bool,
-) {
-    let actions = gdk::DragAction::COPY | gdk::DragAction::MOVE;
-    for content_type in [gdk::FileList::static_type(), glib::Type::STRING] {
-        let target = gtk::DropTarget::new(content_type, actions);
-        target.connect_enter({
-            let overlay = overlay.clone();
-            move |_, _, _| {
-                overlay.set_visible(true);
-                gdk::DragAction::COPY
-            }
-        });
-        if hide_on_leave {
-            target.connect_leave({
-                let overlay = overlay.clone();
-                move |_| overlay.set_visible(false)
-            });
-        }
-        target.connect_drop({
-            let overlay = overlay.clone();
-            let apply_path = apply_path.clone();
-            move |_, value, _, _| {
-                overlay.set_visible(false);
-                if let Some(path) = drop_path(value)
-                    && path.is_file()
-                {
-                    apply_path(path);
-                    return true;
-                }
-                false
-            }
-        });
-        widget.add_controller(target);
-    }
-}
-
 /// Fetch the matched game's official Steam portrait for one match card and
 /// show it there, or the shared placeholder when there is no picture. Every
 /// card of one result set shares `token`, so a slow answer for an older
@@ -1472,49 +1381,4 @@ fn load_match_art(
             });
         },
     );
-}
-
-fn drop_path(value: &glib::Value) -> Option<PathBuf> {
-    if let Ok(list) = value.get::<gdk::FileList>()
-        && let Some(file) = list.files().first()
-    {
-        return file.path();
-    }
-    if let Ok(text) = value.get::<String>() {
-        return path_from_uri_list(&text);
-    }
-    None
-}
-
-fn path_from_uri_list(text: &str) -> Option<PathBuf> {
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Ok((path, _)) = glib::filename_from_uri(line) {
-            return Some(path);
-        }
-        return Some(PathBuf::from(line));
-    }
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::path_from_uri_list;
-    use std::path::PathBuf;
-
-    #[test]
-    fn parses_uri_list_drops() {
-        assert_eq!(
-            path_from_uri_list("file:///tmp/game.exe\n"),
-            Some(PathBuf::from("/tmp/game.exe"))
-        );
-        assert_eq!(
-            path_from_uri_list("# comment\nfile:///tmp/other.exe"),
-            Some(PathBuf::from("/tmp/other.exe"))
-        );
-        assert_eq!(path_from_uri_list(""), None);
-    }
 }

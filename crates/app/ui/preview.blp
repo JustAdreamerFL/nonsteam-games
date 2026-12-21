@@ -97,9 +97,9 @@ Adw.Dialog preview_dialog {
             Gtk.Label caption_label {
               halign: center;
               justify: center;
-              wrap: true;
-              wrap-mode: word_char;
-              max-width-chars: 44;
+              wrap: false;
+              ellipsize: end;
+              max-width-chars: 64;
               styles ["heading"]
             }
           }

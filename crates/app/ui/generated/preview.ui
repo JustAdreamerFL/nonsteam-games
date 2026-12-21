@@ -131,9 +131,9 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                           <object class="GtkLabel" id="caption_label">
                             <property name="halign">3</property>
                             <property name="justify">2</property>
-                            <property name="wrap">true</property>
-                            <property name="wrap-mode">2</property>
-                            <property name="max-width-chars">44</property>
+                            <property name="wrap">false</property>
+                            <property name="ellipsize">3</property>
+                            <property name="max-width-chars">64</property>
                             <style>
                               <class name="heading"/>
                             </style>
