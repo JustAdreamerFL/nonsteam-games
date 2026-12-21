@@ -34,7 +34,26 @@ pub(crate) fn focus_when_ready(widget: gtk::Widget, label: &'static str) {
     #[cfg(not(debug_assertions))]
     let _ = label;
     let attempts = Rc::new(Cell::new(0u32));
+    // If the user presses the pointer while the retry is still pending, stop
+    // trying: grabbing focus after that would scroll the just-touched
+    // scrollbar or control under their cursor.
+    let cancelled = Rc::new(Cell::new(false));
+    if let Some(root) = widget.root() {
+        let press = gtk::GestureClick::new();
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let cancelled = cancelled.clone();
+        press.connect_pressed(move |gesture, _, _, _| {
+            cancelled.set(true);
+            gesture.set_state(gtk::EventSequenceState::Denied);
+        });
+        root.add_controller(press);
+    }
     glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        if cancelled.get() {
+            #[cfg(debug_assertions)]
+            trace(&format!("focus {label} cancelled by pointer"));
+            return glib::ControlFlow::Break;
+        }
         if widget.root().is_none() {
             #[cfg(debug_assertions)]
             trace(&format!("focus {label} gone"));
