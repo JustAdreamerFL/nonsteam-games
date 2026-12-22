@@ -292,6 +292,13 @@
       display: none;
     }
 
+    .menu.up {
+      top: auto;
+      bottom: calc(100% + 8px);
+      transform-origin: 20% 100%;
+      animation-name: menu-in-up;
+    }
+
     @keyframes menu-in {
       from {
         opacity: 0;
@@ -303,25 +310,26 @@
       }
     }
 
+    @keyframes menu-in-up {
+      from {
+        opacity: 0;
+        transform: translateY(4px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
     @media (max-width: 600px) {
-      .menu {
+      .menu,
+      .menu.up {
         top: auto;
         right: 0;
         bottom: calc(100% + 8px);
         left: auto;
         transform-origin: 80% 100%;
         animation-name: menu-in-up;
-      }
-
-      @keyframes menu-in-up {
-        from {
-          opacity: 0;
-          transform: translateY(4px) scale(0.98);
-        }
-        to {
-          opacity: 1;
-          transform: none;
-        }
       }
     }
 
@@ -349,6 +357,10 @@
     .menu-item:hover:not(:disabled),
     .menu-item:focus-visible {
       background: var(--menu-hover);
+    }
+
+    .menu-item[hidden] {
+      display: none;
     }
 
     .menu-item:focus-visible {
@@ -481,7 +493,7 @@
     }
   </style>
 </head>
-<body data-release="v0.3.72" data-release-source="fallback">
+<body data-release="v0.3.93" data-release-source="fallback">
   <main class="stage">
     <header class="identity">
       <h1 class="title">nonsteam games</h1>
@@ -509,14 +521,20 @@
             </svg>
           </button>
           <div class="menu" id="mode-menu" role="menu" aria-label="Download type" hidden>
-            <button class="menu-item" type="button" role="menuitemradio" aria-checked="true" data-mode="installer" tabindex="-1">
-              <span>Installer</span>
+            <button class="menu-item" type="button" role="menuitemradio" aria-checked="true" data-choice="installer" tabindex="-1">
+              <span class="menu-label">Installer</span>
               <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                 <path d="m3.5 8.25 3 3 6-6.5"/>
               </svg>
             </button>
-            <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-mode="portable" tabindex="-1">
-              <span>Portable</span>
+            <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-choice="portable-x86_64" tabindex="-1">
+              <span class="menu-label">Portable x86_64</span>
+              <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="m3.5 8.25 3 3 6-6.5"/>
+              </svg>
+            </button>
+            <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-choice="portable-aarch64" tabindex="-1">
+              <span class="menu-label">Portable ARM64</span>
               <svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                 <path d="m3.5 8.25 3 3 6-6.5"/>
               </svg>
@@ -544,28 +562,28 @@
       const RELEASES_URL = `https://github.com/${REPO}/releases`;
 
       const FALLBACK_RELEASE = {
-        tag_name: "v0.3.75",
-        html_url: `${RELEASES_URL}/tag/v0.3.75`,
+        tag_name: "v0.3.93",
+        html_url: `${RELEASES_URL}/tag/v0.3.93`,
         assets: [
           {
-            name: "NonSteamGames-0.3.75-linux-installer.run",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-linux-installer.run`
+            name: "NonSteamGames-0.3.93-linux-installer.run",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.93/NonSteamGames-0.3.93-linux-installer.run`
           },
           {
-            name: "NonSteamGames-0.3.75-linux-x86_64-portable.zip",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-linux-x86_64-portable.zip`
+            name: "NonSteamGames-0.3.93-linux-x86_64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.93/NonSteamGames-0.3.93-linux-x86_64-portable.zip`
           },
           {
-            name: "NonSteamGames-0.3.75-linux-aarch64-portable.zip",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-linux-aarch64-portable.zip`
+            name: "NonSteamGames-0.3.93-linux-aarch64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.93/NonSteamGames-0.3.93-linux-aarch64-portable.zip`
           },
           {
-            name: "NonSteamGames-0.3.75-win64-x86_64-installable.exe",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-win64-x86_64-installable.exe`
+            name: "NonSteamGames-0.3.93-win64-x86_64-installable.exe",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.93/NonSteamGames-0.3.93-win64-x86_64-installable.exe`
           },
           {
-            name: "NonSteamGames-0.3.75-win64-x86_64-portable.zip",
-            browser_download_url: `${RELEASES_URL}/download/v0.3.75/NonSteamGames-0.3.75-win64-x86_64-portable.zip`
+            name: "NonSteamGames-0.3.93-win64-x86_64-portable.zip",
+            browser_download_url: `${RELEASES_URL}/download/v0.3.93/NonSteamGames-0.3.93-win64-x86_64-portable.zip`
           }
         ]
       };
@@ -577,11 +595,6 @@
         android: "Android",
         ios: "iOS",
         chromeos: "ChromeOS"
-      };
-
-      const MODE_LABELS = {
-        installer: "Installer",
-        portable: "Portable"
       };
 
       function normalise(value) {
@@ -657,17 +670,24 @@
         const os = uaPlatform || osFromText(ua, platform);
         const arch = uaArch || archFromText(`${platform} ${ua}`);
         const osLabel = OS_LABELS[os] || "this device";
+        // Since Chrome 107 and Firefox 123 every Linux browser reports
+        // "Linux x86_64" in navigator.platform and the UA string on any CPU
+        // (Firefox never exposes the real arch), so the detection cannot be
+        // trusted to split Linux by architecture. The universal .run installer
+        // covers both Linux architectures, and the architecture for the
+        // portable ZIP is an explicit menu choice, so Linux is supported
+        // whatever the detected arch says. Only 32-bit userlands cannot run it.
         const supported =
-          (os === "linux" && (arch === "x86_64" || arch === "aarch64")) ||
+          (os === "linux" && arch !== "x86" && arch !== "arm32") ||
           (os === "windows" && arch === "x86_64");
 
         return {
           os,
           arch,
           osLabel,
-          key: supported ? `${os}-${arch}` : "",
+          key: supported ? os : "",
           supported,
-          label: supported ? `${osLabel} ${arch}` : osLabel,
+          label: osLabel,
           mobile
         };
       }
@@ -710,6 +730,32 @@
         };
       }
 
+      function buildChoices(release, device) {
+        if (!device || !device.supported) return [];
+        if (device.os === "linux") {
+          const x64 = release.targets["linux-x86_64"];
+          const arm = release.targets["linux-aarch64"];
+          return [
+            { id: "installer", label: "Installer", short: "Installer", word: "installer", downloadLabel: "Download for Linux", asset: x64.installer },
+            { id: "portable-x86_64", label: "Portable x86_64", short: "Portable", word: "portable x86_64", downloadLabel: "Download for Linux x86_64", asset: x64.portable },
+            { id: "portable-aarch64", label: "Portable ARM64", short: "Portable", word: "portable ARM64", downloadLabel: "Download for Linux ARM64", asset: arm.portable }
+          ];
+        }
+        if (device.os === "windows") {
+          const win = release.targets["windows-x86_64"];
+          return [
+            { id: "installer", label: "Installer", short: "Installer", word: "installer", downloadLabel: "Download for Windows x86_64", asset: win.installer },
+            { id: "portable-x86_64", label: "Portable", short: "Portable", word: "portable", downloadLabel: "Download for Windows x86_64", asset: win.portable }
+          ];
+        }
+        return [];
+      }
+
+      function preferredOrder(device) {
+        if (device && device.arch === "aarch64") return ["installer", "portable-aarch64", "portable-x86_64"];
+        return ["installer", "portable-x86_64", "portable-aarch64"];
+      }
+
       const elements = {
         split: document.getElementById("split"),
         download: document.getElementById("download"),
@@ -723,13 +769,13 @@
 
       const state = {
         device: null,
-        mode: "installer",
+        choice: "installer",
         release: buildReleaseIndex(FALLBACK_RELEASE),
         open: false
       };
 
       function enabledMenuItems() {
-        return elements.menuItems.filter((item) => !item.disabled);
+        return elements.menuItems.filter((item) => !item.disabled && !item.hidden);
       }
 
       function focusMenuItem(item) {
@@ -739,6 +785,10 @@
       function openMenu() {
         if (state.open || elements.modeButton.hidden) return;
         state.open = true;
+        const visibleCount = elements.menuItems.filter((item) => !item.hidden).length;
+        const needed = visibleCount * 36 + 12 + 8;
+        const below = window.innerHeight - elements.modeButton.getBoundingClientRect().bottom;
+        elements.menu.classList.toggle("up", below < needed);
         elements.menu.hidden = false;
         elements.modeButton.setAttribute("aria-expanded", "true");
         const items = enabledMenuItems();
@@ -756,35 +806,37 @@
         }
       }
 
-      function assetFor(target, mode) {
-        const asset = target && target[mode];
-        return asset && typeof asset.browser_download_url === "string" ? asset : null;
+      function pickChoice(choices, device) {
+        const available = choices.filter((entry) => entry.asset);
+        if (!available.length) return null;
+        const chosen = available.find((entry) => entry.id === state.choice);
+        if (chosen) return chosen;
+        for (const id of preferredOrder(device)) {
+          const entry = available.find((candidate) => candidate.id === id);
+          if (entry) return entry;
+        }
+        return available[0];
       }
 
       function render() {
         const device = state.device;
-        const target = device && device.supported ? state.release.targets[device.key] : null;
-        const targetHasAsset = Boolean(target && (target.installer || target.portable));
-
-        if (target && targetHasAsset && !target[state.mode]) {
-          const otherMode = state.mode === "installer" ? "portable" : "installer";
-          if (target[otherMode]) state.mode = otherMode;
-        }
-
-        const asset = assetFor(target, state.mode);
-        const canDownload = Boolean(device && device.supported && asset);
-        const showSplit = Boolean(device && device.supported && targetHasAsset);
+        const choices = buildChoices(state.release, device);
+        const available = choices.filter((entry) => entry.asset);
+        const choice = pickChoice(choices, device);
+        if (choice) state.choice = choice.id;
+        const canDownload = Boolean(device && device.supported && choice && choice.asset);
+        const showSplit = Boolean(device && device.supported && available.length > 0);
 
         if (canDownload) {
-          elements.download.setAttribute("href", asset.browser_download_url);
+          elements.download.setAttribute("href", choice.asset.browser_download_url);
           elements.download.removeAttribute("aria-disabled");
           elements.download.removeAttribute("tabindex");
-          elements.download.title = `${asset.name} (${state.release.tag})`;
+          elements.download.title = `${choice.asset.name} (${state.release.tag})`;
           elements.download.setAttribute(
             "aria-label",
-            `Download ${state.mode} for ${device.label}, version ${state.release.version}`
+            `Download ${choice.word} for ${device.osLabel}, version ${state.release.version}`
           );
-          elements.downloadLabel.textContent = `Download for ${device.label}`;
+          elements.downloadLabel.textContent = choice.downloadLabel;
         } else {
           elements.download.removeAttribute("href");
           elements.download.setAttribute("aria-disabled", "true");
@@ -802,24 +854,26 @@
           closeMenu(false);
         }
 
-        const modeLabel = MODE_LABELS[state.mode];
-        elements.modeLabel.textContent = modeLabel;
-        elements.modeButton.setAttribute("aria-label", `Download type: ${modeLabel}`);
+        const suffix = choice ? choice.short : "Installer";
+        elements.modeLabel.textContent = suffix;
+        elements.modeButton.setAttribute("aria-label", `Download type: ${suffix}`);
 
         for (const item of elements.menuItems) {
-          const mode = item.dataset.mode;
-          const available = showSplit && Boolean(target && target[mode]);
-          item.setAttribute("aria-checked", mode === state.mode ? "true" : "false");
-          item.disabled = !available;
+          const id = item.dataset.choice;
+          const entry = choices.find((candidate) => candidate.id === id) || null;
+          item.hidden = !entry;
+          item.disabled = !entry || !entry.asset;
+          item.querySelector(".menu-label").textContent = entry ? entry.label : "";
+          item.setAttribute("aria-checked", choice && choice.id === id ? "true" : "false");
           item.tabIndex = -1;
         }
       }
 
-      function chooseMode(mode) {
-        if (!MODE_LABELS[mode]) return;
-        const item = elements.menuItems.find((entry) => entry.dataset.mode === mode);
-        if (item && item.disabled) return;
-        state.mode = mode;
+      function chooseChoice(id) {
+        const choices = buildChoices(state.release, state.device);
+        const entry = choices.find((candidate) => candidate.id === id);
+        if (!entry || !entry.asset) return;
+        state.choice = id;
         render();
         closeMenu(true);
       }
@@ -832,7 +886,7 @@
       elements.menu.addEventListener("click", (event) => {
         const item = event.target.closest(".menu-item");
         if (!item || item.disabled) return;
-        chooseMode(item.dataset.mode);
+        chooseChoice(item.dataset.choice);
       });
 
       elements.modeButton.addEventListener("keydown", (event) => {
@@ -917,7 +971,8 @@
         RELEASES_URL,
         FALLBACK_RELEASE,
         detectDevice,
-        buildReleaseIndex
+        buildReleaseIndex,
+        buildChoices
       });
 
       async function init() {
