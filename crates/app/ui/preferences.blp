@@ -101,6 +101,10 @@ Adw.PreferencesDialog preferences_dialog {
           visible: false;
         }
 
+        Adw.SwitchRow live_row {
+          title: "Enable live artwork";
+        }
+
         Adw.ActionRow warning_local {
           title: "Local process access";
           subtitle: "While enabled, another program running as you can control Steam and read your session.";
@@ -116,9 +120,6 @@ Adw.PreferencesDialog preferences_dialog {
           subtitle: "Leave this off on a shared PC or Steam Deck. Anyone who can reach the debug port can drive Steam.";
         }
 
-        Adw.SwitchRow live_row {
-          title: "Enable live artwork";
-        }
       }
     }
   }

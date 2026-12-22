@@ -272,9 +272,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                                         };
                                         refresh_edit_banner(&banner_done, &game_done);
                                         library::refresh(&refs_done);
-                                        crate::toast_in_context(&refs_done, &text);
-                                        show_name_prompt(
+                                        show_result_then_name_prompt(
                                             &toast_prompt_done,
+                                            &text,
                                             &name_prompt_entry_done,
                                             &name_prompt_slot_done,
                                         );
@@ -665,7 +665,12 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let name_entry = name_entry_for_prompt.clone();
         let name_prompt_toast = name_prompt_toast.clone();
         gtk::glib::timeout_add_seconds_local_once(2, move || {
-            show_name_prompt(&edit_toast, &name_entry, &name_prompt_toast);
+            show_result_then_name_prompt(
+                &edit_toast,
+                "Steam match changed.",
+                &name_entry,
+                &name_prompt_toast,
+            );
         });
     }
 }
@@ -955,6 +960,26 @@ fn confirm_remove(
     alert.present(Some(parent));
 }
 
+/// Show the match result first, then the rename prompt after that toast has
+/// been dismissed by its normal timeout or by the user. AdwToastOverlay
+/// stacks new toasts at once, so chaining on `dismissed` is what keeps the
+/// two messages sequential instead of appearing together.
+fn show_result_then_name_prompt(
+    toast: &adw::ToastOverlay,
+    text: &str,
+    name_entry: &adw::EntryRow,
+    slot: &Rc<RefCell<Option<adw::Toast>>>,
+) {
+    let result = ui_common::new_toast(text);
+    let toast_for_done = toast.clone();
+    let entry_for_done = name_entry.clone();
+    let slot_for_done = slot.clone();
+    result.connect_dismissed(move |_| {
+        show_name_prompt(&toast_for_done, &entry_for_done, &slot_for_done);
+    });
+    toast.add_toast(result);
+}
+
 /// Ask about the name after the Steam match changed. Stock AdwBanner has a
 /// single action and no dismiss button, so this uses a persistent stock
 /// AdwToast inside the Edit dialog instead: its action button changes the
@@ -1057,15 +1082,23 @@ fn open_variant_editor(
                     // A pick made in this session wins; otherwise the saved
                     // tag of the applied grid file identifies its variant in
                     // the catalog by hash, regardless of listing order.
-                    let current = choices
-                        .borrow()
-                        .get(&key)
-                        .map(|url| artwork::artwork_tag(url))
-                        .or_else(|| {
-                            artwork::load_artwork_tags(game_for_picker.appid)
-                                .get(&key)
-                                .copied()
-                        });
+                    let current = if let Some(url) = choices.borrow().get(&key) {
+                        Some(artwork_ui::PickerCurrent::from_url(url))
+                    } else {
+                        let mut saved = artwork_ui::PickerCurrent::default();
+                        if let Some(tag) = artwork::load_artwork_tags(game_for_picker.appid)
+                            .get(&key)
+                            .copied()
+                        {
+                            saved.add_tag(tag);
+                        }
+                        if let Some(url) =
+                            artwork::load_artwork_sources(game_for_picker.appid).get(&key)
+                        {
+                            saved.add_url(url);
+                        }
+                        (!saved.is_empty()).then_some(saved)
+                    };
                     let catalog_snapshot = catalog.borrow().clone();
                     let on_pick: Rc<dyn Fn(String)> = {
                         let choices = choices.clone();
@@ -1203,6 +1236,19 @@ fn open_variant_editor(
                     picker.set_catalog(&catalog_value);
                 }
                 #[cfg(debug_assertions)]
+                if let Ok(slot_key) = std::env::var("NONSTEAM_TEST_CLICK_SLOT") {
+                    let handles = handles.clone();
+                    gtk::glib::timeout_add_seconds_local_once(1, move || {
+                        if let Some(index) = artwork_ui::slot_specs()
+                            .iter()
+                            .position(|spec| spec.key == slot_key)
+                            && let Some(card) = handles.borrow().get(index)
+                        {
+                            card.button().emit_clicked();
+                        }
+                    });
+                }
+                #[cfg(debug_assertions)]
                 if std::env::var_os("NONSTEAM_TEST_OPEN_PICKER_IN_EDITOR").is_some() {
                     let parent = parent.clone();
                     let catalog_value = catalog_value.clone();
@@ -1263,7 +1309,7 @@ fn open_variant_editor(
                     Some(&catalog_for_work.native),
                     true,
                 );
-                artwork::remember_artwork_tags(game.appid, &results);
+                artwork::remember_artwork_tags(game.appid, &results, &choices_for_work);
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| !result.error.is_empty())

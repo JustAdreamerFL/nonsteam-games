@@ -23,6 +23,49 @@ pub struct ArtworkOption {
     pub is_official: bool,
 }
 
+/// Identity of the artwork that is currently applied to a slot. The hash is
+/// the primary check so a SteamGridDB reorder cannot move it, while the raw
+/// URLs keep older saves (and artwork replaced by a sharper download) marked
+/// by exact match.
+#[derive(Clone, Default)]
+pub struct PickerCurrent {
+    tags: Vec<u64>,
+    urls: Vec<String>,
+}
+
+impl PickerCurrent {
+    pub fn from_url(url: &str) -> Self {
+        let mut current = Self::default();
+        current.add_url(url);
+        current
+    }
+
+    pub fn add_tag(&mut self, tag: u64) {
+        if !self.tags.contains(&tag) {
+            self.tags.push(tag);
+        }
+    }
+
+    pub fn add_url(&mut self, url: &str) {
+        let url = url.trim();
+        if url.is_empty() {
+            return;
+        }
+        self.add_tag(artwork::artwork_tag(url));
+        if !self.urls.iter().any(|known| known == url) {
+            self.urls.push(url.to_string());
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tags.is_empty() && self.urls.is_empty()
+    }
+
+    pub fn matches(&self, item: &PreviewItem) -> bool {
+        self.tags.contains(&item.tag) || self.urls.iter().any(|url| url == &item.url)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 #[allow(dead_code)]
 pub struct ArtworkCatalog {
@@ -163,12 +206,22 @@ pub fn slot_specs() -> [&'static AssetSpec; 5] {
         .map(|key| artwork::spec(key).expect("known artwork slot"))
 }
 
+fn experimental_layout() -> bool {
+    std::env::var("NONSTEAM_ARTWORK_LAYOUT").is_ok_and(|value| value.trim() == "experiment")
+}
+
 fn picker_tile_size(key: &str) -> (i32, i32, i32, i32) {
-    match key {
-        "wide" | "hero" => (300, 220, 284, 150),
-        "portrait" => (180, 300, 153, 225),
-        _ => (220, 210, 204, 140),
-    }
+    // Tile and artwork well both follow the real aspect ratio of the layer:
+    // wide 920x430, hero 1920x620, portrait 600x900, logo 224x134, icon 1:1.
+    let (tile_width, well_width, well_height) = match key {
+        "wide" => (300, 284, 132),
+        "hero" => (300, 284, 92),
+        "icon" => (156, 140, 140),
+        "portrait" => (170, 154, 230),
+        "logo" => (240, 224, 134),
+        _ => (220, 204, 140),
+    };
+    (tile_width, well_height + 16, well_width, well_height)
 }
 
 pub fn slot_label(key: &str) -> String {
@@ -301,7 +354,7 @@ impl SlotWell {
 
 const SLOT_GRID_DESIGN_WIDTH: i32 = 600;
 const SLOT_GRID_MIN_WIDTH: i32 = 300;
-const SLOT_CARD_CHROME_HEIGHT: i32 = 56;
+const SLOT_CARD_CHROME_HEIGHT: i32 = 16;
 const SLOT_GRID_GAP: i32 = 10;
 
 /// Layout rectangles for the five slot cards in visual order: Library card
@@ -310,8 +363,63 @@ const SLOT_GRID_GAP: i32 = 10;
 /// ratio and therefore its own height; widths only shrink when the sheet is
 /// narrower than the 600 px design, never grow past it, so extra horizontal
 /// space no longer stretches the cards taller.
+fn slot_card_height_for(card_w: i32, ratio_w: f64, ratio_h: f64) -> i32 {
+    let well_w = (card_w - 16).max(1);
+    ((f64::from(well_w) * ratio_h / ratio_w).round() as i32).max(1) + SLOT_CARD_CHROME_HEIGHT
+}
+
+/// Experimental layout, enabled only with NONSTEAM_ARTWORK_LAYOUT=experiment:
+/// a large portrait column on the left (portrait capsule with the shortcut
+/// icon under it) next to a right column carrying library card, hero banner
+/// and logo. All five slots fit on a standard screen without scrolling.
+fn experiment_slot_rects(
+    available: i32,
+    used: i32,
+    x0: i32,
+    count: usize,
+) -> Vec<(i32, i32, i32, i32)> {
+    if count != 5 {
+        return Vec::new();
+    }
+    let scale = f64::from(used) / f64::from(SLOT_GRID_DESIGN_WIDTH);
+    let gap = ((12.0 * scale).round() as i32).max(1);
+    let left_w = ((240.0 * scale).floor() as i32).max(40);
+    let right_w = (used - gap - left_w).max(1);
+    let right_x = x0 + left_w + gap;
+    let portrait_h = slot_card_height_for(left_w, 600.0, 900.0);
+    let icon_w = (((f64::from(left_w) * 0.56).round() as i32).max(48)).min(left_w);
+    let icon_h = slot_card_height_for(icon_w, 1.0, 1.0);
+    let wide_h = slot_card_height_for(right_w, 920.0, 430.0);
+    let hero_h = slot_card_height_for(right_w, 1920.0, 620.0);
+    let logo_h = slot_card_height_for(right_w, 224.0, 134.0);
+    let mut rects = vec![(0, 0, 0, 0); 5];
+    let right_y = 0;
+    rects[0] = (right_x, right_y, right_w, wide_h);
+    rects[1] = (right_x, right_y + wide_h + gap, right_w, hero_h);
+    rects[2] = (x0, portrait_h + gap, icon_w, icon_h);
+    rects[3] = (x0, 0, left_w, portrait_h);
+    rects[4] = (
+        right_x,
+        right_y + wide_h + gap + hero_h + gap,
+        right_w,
+        logo_h,
+    );
+    let _ = available;
+    rects
+}
+
 fn slot_rects(width: i32, count: usize) -> Vec<(i32, i32, i32, i32)> {
     let available = width.max(1);
+    if experimental_layout() {
+        // Slightly narrower than the default grid so the whole compact
+        // arrangement fits a standard 750 px sheet without a scrollbar.
+        let used = available.min(540);
+        let x0 = (available - used) / 2;
+        let rects = experiment_slot_rects(available, used, x0, count);
+        if !rects.is_empty() {
+            return rects;
+        }
+    }
     let used = available.min(SLOT_GRID_DESIGN_WIDTH);
     let x0 = (available - used) / 2;
     let scale = used as f64 / f64::from(SLOT_GRID_DESIGN_WIDTH);
@@ -668,19 +776,27 @@ where
     art.add_css_class("rounded-art");
     art.set_child(Some(&well));
     art.add_overlay(&hover_layer);
-    content.append(&art);
 
+    // The slot name lives in the card's black bottom bar over the picture,
+    // the same treatment as the library artwork cards and the individual
+    // variant tiles, instead of a separate line under the image.
+    let caption_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    caption_bar.set_halign(gtk::Align::Fill);
+    caption_bar.set_valign(gtk::Align::End);
+    caption_bar.set_can_target(false);
+    caption_bar.add_css_class("media-caption");
     let label = gtk::Label::new(None);
     label.set_xalign(0.0);
+    label.set_hexpand(true);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label.set_single_line_mode(true);
     label.set_max_width_chars(1);
-    label.set_size_request(-1, 34);
-    label.set_valign(gtk::Align::Start);
     label.add_css_class("caption");
     label.set_label(&label_text);
     label.set_tooltip_text(Some(&label_text));
-    content.append(&label);
+    caption_bar.append(&label);
+    art.add_overlay(&caption_bar);
+    content.append(&art);
 
     button.set_child(Some(&content));
 
@@ -888,7 +1004,7 @@ fn build_picker_inner(
     builder: &gtk::Builder,
     parent: &adw::Dialog,
     key: &str,
-    current: Option<u64>,
+    current: Option<PickerCurrent>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
     close: Rc<dyn Fn()>,
@@ -955,7 +1071,10 @@ fn build_picker_inner(
                 current.is_some()
             ));
             for (index, item) in items.iter().enumerate() {
-                let button = picker_tile(item, current == Some(item.tag), &key);
+                let is_current = current
+                    .as_ref()
+                    .is_some_and(|current| current.matches(item));
+                let button = picker_tile(item, is_current, &key);
                 tiles
                     .borrow_mut()
                     .push(button.clone().upcast::<gtk::Button>());
@@ -1046,8 +1165,8 @@ fn build_picker_inner(
                 let apply_button = gtk::Button::with_label(&tr("Apply"));
                 apply_button.add_css_class("suggested-action");
                 apply_button.set_halign(gtk::Align::End);
-                apply_button.set_valign(gtk::Align::End);
-                apply_button.set_margin_bottom(6);
+                apply_button.set_valign(gtk::Align::Start);
+                apply_button.set_margin_top(6);
                 apply_button.set_margin_end(6);
                 {
                     let on_use_for_apply = on_use_with_close.clone();
@@ -1119,7 +1238,11 @@ fn build_picker_inner(
             // Enter work as soon as the tiles appear.
             let focus_index = items
                 .iter()
-                .position(|item| current == Some(item.tag))
+                .position(|item| {
+                    current
+                        .as_ref()
+                        .is_some_and(|current| current.matches(item))
+                })
                 .unwrap_or(0);
             focused_index.set(focus_index);
             viewed_index.set(focus_index);
@@ -1146,7 +1269,7 @@ pub fn open_picker_dialog(
     parent: &adw::Dialog,
     key: &str,
     catalog: Option<&ArtworkCatalog>,
-    current: Option<u64>,
+    current: Option<PickerCurrent>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
 ) -> PickerHandle {
@@ -1210,7 +1333,7 @@ pub fn open_picker_page(
     parent: &adw::Dialog,
     key: &str,
     catalog: Option<&ArtworkCatalog>,
-    current: Option<u64>,
+    current: Option<PickerCurrent>,
     on_pick: Rc<dyn Fn(String)>,
     on_preview_change: PreviewChangeFn,
     refit_dialog: bool,
@@ -1358,13 +1481,15 @@ fn open_preview_dialog(
 
 struct PickerTileShell {
     button: gtk::ToggleButton,
-    content: gtk::Box,
+    overlay: gtk::Overlay,
     picture: gtk::Picture,
     spinner: adw::Spinner,
+    caption: gtk::Label,
 }
 
 /// The card and art well every picker tile shares, so the catalog-loading
-/// placeholders and the real tiles have exactly the same layout.
+/// placeholders and the real tiles have exactly the same layout. The image
+/// fills the tile and the label sits in a black bottom bar over it.
 fn picker_tile_shell(key: &str) -> PickerTileShell {
     // Built in code with the fixed-measure SlotWell, like slot cards: a
     // plain box well measures at the picture's texture size, which made
@@ -1373,19 +1498,26 @@ fn picker_tile_shell(key: &str) -> PickerTileShell {
     let (tile_width, tile_height, well_width, well_height) = picker_tile_size(key);
     let button = gtk::ToggleButton::new();
     button.add_css_class("card");
+    button.add_css_class("picker-tile");
+    button.set_overflow(gtk::Overflow::Hidden);
     // The WrapBox lays every child out at its natural size, so the tile pins
     // its exact width and height with a size request.
     button.set_size_request(tile_width, tile_height);
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    content.set_margin_top(8);
-    content.set_margin_bottom(8);
-    content.set_margin_start(8);
-    content.set_margin_end(8);
+    let overlay = gtk::Overlay::new();
+    overlay.set_margin_top(8);
+    overlay.set_margin_bottom(8);
+    overlay.set_margin_start(8);
+    overlay.set_margin_end(8);
+    overlay.set_overflow(gtk::Overflow::Hidden);
+    overlay.add_css_class("rounded-art");
 
     let well = SlotWell::new();
     well.set_size_request(well_width, well_height);
-    well.set_halign(gtk::Align::Center);
+    well.set_hexpand(true);
+    well.set_vexpand(true);
+    well.set_halign(gtk::Align::Fill);
+    well.set_valign(gtk::Align::Fill);
     well.set_overflow(gtk::Overflow::Hidden);
     well.add_css_class("rounded-art");
 
@@ -1406,38 +1538,37 @@ fn picker_tile_shell(key: &str) -> PickerTileShell {
     spinner.set_valign(gtk::Align::Center);
     spinner.set_visible(true);
     well.add_overlay(&spinner);
-    content.append(&well);
-    button.set_child(Some(&content));
+    overlay.set_child(Some(&well));
+
+    let caption_bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    caption_bar.set_halign(gtk::Align::Fill);
+    caption_bar.set_valign(gtk::Align::End);
+    caption_bar.set_can_target(false);
+    caption_bar.add_css_class("media-caption");
+    let caption = gtk::Label::new(None);
+    caption.set_xalign(0.0);
+    caption.set_hexpand(true);
+    caption.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    caption.set_single_line_mode(true);
+    caption.set_max_width_chars(1);
+    caption.add_css_class("caption");
+    caption_bar.append(&caption);
+    overlay.add_overlay(&caption_bar);
+    button.set_child(Some(&overlay));
     PickerTileShell {
         button,
-        content,
+        overlay,
         picture,
         spinner,
+        caption,
     }
 }
 
 fn picker_placeholder_tile(key: &str) -> gtk::Widget {
     let shell = picker_tile_shell(key);
     shell.button.set_can_target(false);
-    // Invisible labels keep the footer height of a normal tile without
-    // showing any text while the catalog is on the way.
-    let title = gtk::Label::new(Some("Placeholder"));
-    title.set_xalign(0.0);
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.set_single_line_mode(true);
-    title.set_max_width_chars(1);
-    title.add_css_class("caption");
-    title.set_opacity(0.0);
-    shell.content.append(&title);
-    let dims = gtk::Label::new(Some("0×0"));
-    dims.set_xalign(0.0);
-    dims.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    dims.set_single_line_mode(true);
-    dims.set_max_width_chars(1);
-    dims.add_css_class("caption");
-    dims.add_css_class("dim-label");
-    dims.set_opacity(0.0);
-    shell.content.append(&dims);
+    // Keep the bottom bar in place without showing text while loading.
+    shell.caption.set_opacity(0.0);
     shell.button.upcast()
 }
 
@@ -1475,28 +1606,24 @@ fn picker_tile(item: &PreviewItem, selected: bool, key: &str) -> gtk::ToggleButt
         });
     }
 
-    let title = gtk::Label::new(None);
-    title.set_xalign(0.0);
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.set_single_line_mode(true);
-    // Ellipsizing labels still report their full text width as natural
-    // width; capping the measure keeps every tile at the designed width so
-    // the WrapBox lays out uniform tiles and the long text ellipsizes to fit.
-    title.set_max_width_chars(1);
-    title.add_css_class("caption");
-    title.set_label(&item.title);
-    shell.content.append(&title);
-
-    let dims = gtk::Label::new(None);
-    dims.set_xalign(0.0);
-    dims.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    dims.set_single_line_mode(true);
-    dims.set_max_width_chars(1);
-    dims.add_css_class("caption");
-    dims.add_css_class("dim-label");
-    dims.set_visible(!item.dimensions.is_empty());
-    dims.set_label(&item.dimensions);
-    shell.content.append(&dims);
+    // The title and dimensions share the black bottom bar over the art,
+    // with the full label still available from the tooltip when ellipsized.
+    let caption = if item.dimensions.is_empty() {
+        item.title.clone()
+    } else {
+        format!("{} · {}", item.title, item.dimensions)
+    };
+    shell.caption.set_label(&caption);
+    if selected {
+        let badge = gtk::Image::from_icon_name("object-select-symbolic");
+        badge.add_css_class("picker-current-badge");
+        badge.set_halign(gtk::Align::Start);
+        badge.set_valign(gtk::Align::Start);
+        badge.set_margin_top(6);
+        badge.set_margin_start(6);
+        badge.set_can_target(false);
+        shell.overlay.add_overlay(&badge);
+    }
 
     load_picture(
         &shell.picture,

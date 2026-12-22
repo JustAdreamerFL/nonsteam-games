@@ -1461,12 +1461,13 @@ pub fn install_artwork(
             }
         }
     }
+    let empty_choices = BTreeMap::new();
     let results = build_assets(
         &art,
         game.appid,
         grid,
         Some(store_appid),
-        &BTreeMap::new(),
+        &empty_choices,
         (!force).then_some(&only),
         Some(&native_map),
         force,
@@ -1482,7 +1483,7 @@ pub fn install_artwork(
             record_placeholder(grid, name, false);
         }
     }
-    remember_artwork_tags(game.appid, &results);
+    remember_artwork_tags(game.appid, &results, &empty_choices);
     InstallOutcome {
         results,
         status: "done".to_string(),
@@ -1505,15 +1506,32 @@ pub fn artwork_tag(url: &str) -> u64 {
     hash
 }
 
-/// Remember the tag of each applied artwork per shortcut. The exact source
-/// URL does not need to be kept: a 64-bit tag identifies the variant in any
-/// later SteamGridDB listing, regardless of order or new entries.
-pub fn remember_artwork_tags(appid: u32, results: &[AssetResult]) {
-    let fresh: BTreeMap<String, u64> = results
+/// Remember the tag (and fallback source URL) of each applied artwork per
+/// shortcut. The 64-bit tag identifies the variant in any later SteamGridDB
+/// listing regardless of order or new entries; the URL also keeps artwork
+/// saved by older builds or replaced during download matchable.
+pub fn remember_artwork_tags(
+    appid: u32,
+    results: &[AssetResult],
+    choices: &BTreeMap<String, String>,
+) {
+    // The picker identifies variants by the URL it offered, not by whatever
+    // replacement the download step may have chosen (an official thumbnail
+    // replaced by a sharper SteamGridDB asset), so remember that exact URL.
+    let mut fresh: BTreeMap<String, u64> = BTreeMap::new();
+    let mut fresh_urls: BTreeMap<String, String> = BTreeMap::new();
+    for result in results
         .iter()
         .filter(|result| result.ok() && !result.source_url.is_empty())
-        .map(|result| (result.key.clone(), artwork_tag(&result.source_url)))
-        .collect();
+    {
+        let url = choices
+            .get(&result.key)
+            .map(|url| url.trim())
+            .filter(|url| !url.is_empty())
+            .unwrap_or(result.source_url.trim());
+        fresh.insert(result.key.clone(), artwork_tag(url));
+        fresh_urls.insert(result.key.clone(), url.to_string());
+    }
     if fresh.is_empty() {
         return;
     }
@@ -1533,6 +1551,42 @@ pub fn remember_artwork_tags(appid: u32, results: &[AssetResult]) {
     if let Ok(text) = serde_json::to_string_pretty(&Value::Object(all)) {
         let _ = crate::config::write_config(TAG_MAP_FILE, &format!("{text}\n"));
     }
+    let mut sources: serde_json::Map<String, Value> =
+        crate::config::read_text(LEGACY_SOURCE_MAP_FILE)
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+    let mut source_entry: serde_json::Map<String, Value> = sources
+        .get(&appid.to_string())
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (key, url) in fresh_urls {
+        source_entry.insert(key, Value::String(url));
+    }
+    sources.insert(appid.to_string(), Value::Object(source_entry));
+    if let Ok(text) = serde_json::to_string_pretty(&Value::Object(sources)) {
+        let _ = crate::config::write_config(LEGACY_SOURCE_MAP_FILE, &format!("{text}\n"));
+    }
+}
+
+/// Raw source URLs remembered alongside the tags. They let the picker match
+/// artwork saved by older builds (or by a replacement download) by exact URL
+/// in addition to the hash, which stays the primary identity.
+pub fn load_artwork_sources(appid: u32) -> BTreeMap<String, String> {
+    crate::config::read_text(LEGACY_SOURCE_MAP_FILE)
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .get(appid.to_string())
+                .and_then(Value::as_object)
+                .map(|map| {
+                    map.iter()
+                        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+                        .collect()
+                })
+        })
+        .unwrap_or_default()
 }
 
 pub fn load_artwork_tags(appid: u32) -> BTreeMap<String, u64> {

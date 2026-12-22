@@ -114,7 +114,19 @@ pub fn open_match_picker(
                             results_group.set_description(Some(&tr(
                                 "Direct matches come first. Pick the game that matches this shortcut.",
                             )));
-                            let ordered = artwork::prioritize_results(&query_for_result, items);
+                            // The game already matched is not a change option,
+                            // so the picker only lists the other releases.
+                            let ordered: Vec<_> =
+                                artwork::prioritize_results(&query_for_result, items)
+                                    .into_iter()
+                                    .filter(|item| Some(item.id) != current_id)
+                                    .collect();
+                            let has_cards = !ordered.is_empty();
+                            if !has_cards {
+                                results_group.set_description(Some(&tr(
+                                    "No results. Try a different name.",
+                                )));
+                            }
                             #[cfg(debug_assertions)]
                             let grid_started = std::time::Instant::now();
                             #[cfg(debug_assertions)]
@@ -127,9 +139,6 @@ pub fn open_match_picker(
                                 card.set_portrait_size(160, 240);
                                 card.show_spinner();
                                 card.button().set_visible(true);
-                                if Some(item.id) == current_id {
-                                    card.button().set_tooltip_text(Some(&tr("Current match")));
-                                }
                                 let dialog_for_click = dialog.clone();
                                 let on_pick_for_click = on_pick.clone();
                                 let item_for_click = item.clone();
@@ -140,7 +149,7 @@ pub fn open_match_picker(
                                 load_card_art(&card, item.id, &label, generation.clone(), token);
                                 cards_box.append(&card.button());
                             }
-                            cards_box.set_visible(true);
+                            cards_box.set_visible(has_cards);
                             #[cfg(debug_assertions)]
                             if std::env::var_os("NONSTEAM_TRACE_FLOW").is_some() {
                                 eprintln!(

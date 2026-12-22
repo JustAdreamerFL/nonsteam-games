@@ -997,7 +997,7 @@ fn build_review_page(
                                 let current = choices
                                     .borrow()
                                     .get(&key)
-                                    .map(|url| artwork::artwork_tag(url));
+                                    .map(|url| artwork_ui::PickerCurrent::from_url(url));
                                 let holder_for_pick = holder.clone();
                                 let choices_for_pick = choices.clone();
                                 let key_for_pick = key.clone();
@@ -1262,7 +1262,7 @@ fn build_review_page(
                     Some(&catalog_value.native),
                     true,
                 );
-                artwork::remember_artwork_tags(appid, &results);
+                artwork::remember_artwork_tags(appid, &results, &choices);
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| result.path.is_none() && !result.error.is_empty())
