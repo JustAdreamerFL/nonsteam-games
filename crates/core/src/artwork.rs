@@ -752,9 +752,7 @@ pub fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
     if url.is_empty() {
         bail!("empty image URL");
     }
-    // A local path is a valid source too: the picker can show the artwork
-    // already on disk as its current tile, and applying it again reads bytes
-    // straight from the grid directory.
+    // A local path is also a valid source for identifying installed artwork.
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return fs::read(url).with_context(|| format!("read image file {url}"));
     }
@@ -773,6 +771,126 @@ fn fetch_image(url: &str) -> Result<DynamicImage> {
 
 fn cover(source: &DynamicImage, width: u32, height: u32) -> DynamicImage {
     source.resize_to_fill(width, height, FilterType::Lanczos3)
+}
+
+/// Locate an existing catalogue entry for artwork installed before source
+/// tracking. Thumbnails only shortlist candidates; a full image must also
+/// match. Similar alternatives are intentionally treated as ambiguous.
+pub fn find_catalog_image(key: &str, path: &str, candidates: &[(String, String)]) -> Option<usize> {
+    let disk = fetch_image(path).ok()?;
+    let (width, height) = (disk.width(), disk.height());
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let normalize = |image: &DynamicImage| {
+        let longest = width.max(height);
+        let w = (width as u64 * 32 / longest as u64).max(1) as u32;
+        let h = (height as u64 * 32 / longest as u64).max(1) as u32;
+        if key == "logo" {
+            image.resize_exact(w, h, FilterType::Triangle).to_rgba8()
+        } else {
+            image.resize_to_fill(w, h, FilterType::Triangle).to_rgba8()
+        }
+    };
+    let installed = normalize(&disk);
+    let disk_rgba = disk.to_rgba8();
+    let exact = |image: &DynamicImage| {
+        if image.width() == width && image.height() == height {
+            return image.to_rgba8() == disk_rgba;
+        }
+        if key == "logo" {
+            return false;
+        }
+        cover(image, width, height).to_rgba8() == disk_rgba
+    };
+    // The existing first tile is often Steam official. Check it before
+    // downloading thumbnails. Pixel-identical duplicates need only one mark.
+    if candidates
+        .first()
+        .and_then(|(_, url)| fetch_image(url).ok())
+        .as_ref()
+        .is_some_and(exact)
+    {
+        return Some(0);
+    }
+    let compare = |url: &str| {
+        fetch_image(url)
+            .ok()
+            .map(|image| artwork_distance(&installed, &normalize(&image)))
+    };
+    let mut ranked = std::thread::scope(|scope| {
+        let step = candidates.len().div_ceil(6).max(1);
+        let jobs = candidates
+            .chunks(step)
+            .enumerate()
+            .map(|(batch, chunk)| {
+                let compare = &compare;
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, (thumb, _))| Some((batch * step + i, compare(thumb)?)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Vec<_>>();
+        jobs.into_iter()
+            .flat_map(|job| job.join().unwrap_or_default())
+            .collect::<Vec<_>>()
+    });
+    ranked.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut verified = ranked
+        .into_iter()
+        .filter(|(_, score)| *score <= 12.0)
+        .take(4)
+        .filter_map(|(i, _)| {
+            let image = fetch_image(&candidates[i].1).ok()?;
+            Some((
+                i,
+                artwork_distance(&installed, &normalize(&image)),
+                exact(&image),
+            ))
+        })
+        .collect::<Vec<_>>();
+    if let Some(index) = verified
+        .iter()
+        .filter(|(_, _, exact)| *exact)
+        .map(|(index, _, _)| *index)
+        .min()
+    {
+        return Some(index);
+    }
+    let mut verified = verified
+        .drain(..)
+        .map(|(index, score, _)| (index, score))
+        .collect::<Vec<_>>();
+    verified.sort_by(|a, b| a.1.total_cmp(&b.1));
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TRACE_FLOW").is_some() {
+        eprintln!("FLOW artwork verified distances={verified:?}");
+    }
+    confident_artwork_match(&verified)
+}
+
+fn artwork_distance(left: &image::RgbaImage, right: &image::RgbaImage) -> f32 {
+    let difference: u64 = left
+        .pixels()
+        .zip(right.pixels())
+        .map(|(a, b)| {
+            let premultiply =
+                |p: &image::Rgba<u8>, i: usize| u16::from(p[i]) * u16::from(p[3]) / 255;
+            (0..3)
+                .map(|i| u64::from(premultiply(a, i).abs_diff(premultiply(b, i))))
+                .sum::<u64>()
+                + u64::from(a[3].abs_diff(b[3]))
+        })
+        .sum();
+    difference as f32 / (left.width() * left.height() * 4) as f32
+}
+
+fn confident_artwork_match(ranked: &[(usize, f32)]) -> Option<usize> {
+    let &(index, score) = ranked.first()?;
+    (score <= 3.0 && ranked.get(1).is_none_or(|(_, next)| *next - score >= 1.0)).then_some(index)
 }
 
 fn save_png(image: &DynamicImage, path: &Path) -> Result<()> {
@@ -1045,6 +1163,7 @@ pub fn build_assets(
         // blown up far past its native size, a SteamGridDB asset looks better.
         if let Some((width, height)) = spec.size
             && let Some(game_id) = sgdb_game
+            && !choices.contains_key(spec.key)
             && native_cover_scale(&image, width, height) < 0.75
         {
             let alt = sgdb_cached(spec, game_id, true, &mut sgdb_cache);
@@ -1815,6 +1934,46 @@ mod tests {
         assert!(
             hero.pixels().any(|pixel| *pixel != first),
             "placeholder hero is a flat colour, the initials were not drawn"
+        );
+    }
+
+    #[test]
+    fn visual_matching_rejects_near_ties_and_unrelated_art() {
+        assert_eq!(
+            super::confident_artwork_match(&[(9, 0.6), (0, 3.2)]),
+            Some(9)
+        );
+        assert_eq!(super::confident_artwork_match(&[(9, 0.6), (0, 1.0)]), None);
+        assert_eq!(super::confident_artwork_match(&[(9, 3.5)]), None);
+    }
+
+    #[test]
+    fn finds_original_catalogue_entry_after_cropping() {
+        let dir = tempfile::tempdir().unwrap();
+        let candidate =
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(160, 200, |x, y| {
+                image::Rgb([(x % 256) as u8, (y % 256) as u8, 160])
+            }));
+        let original = dir.path().join("original.png");
+        let installed = dir.path().join("installed.png");
+        let unrelated = dir.path().join("other.png");
+        candidate.save(&original).unwrap();
+        super::cover(&candidate, 80, 120).save(&installed).unwrap();
+        image::RgbImage::from_pixel(80, 120, image::Rgb([250, 230, 0]))
+            .save(&unrelated)
+            .unwrap();
+        let entry = |path: &std::path::Path| {
+            let url = path.to_str().unwrap().to_string();
+            (url.clone(), url)
+        };
+        let catalogue = [entry(&unrelated), entry(&original)];
+        assert_eq!(
+            super::find_catalog_image("portrait", installed.to_str().unwrap(), &catalogue),
+            Some(1)
+        );
+        assert_eq!(
+            super::find_catalog_image("portrait", installed.to_str().unwrap(), &catalogue[..1]),
+            None
         );
     }
 

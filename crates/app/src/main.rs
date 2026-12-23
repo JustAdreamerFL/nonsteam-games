@@ -1391,26 +1391,6 @@ pub(crate) fn install_css() {
         .rounded-art {
             border-radius: 12px;
         }
-        /* Black bar carrying the layer name over artwork cards and picker
-           tiles, same role as the library card caption but a solid readable
-           strip instead of a gradient. */
-        .media-caption {
-            background-color: alpha(black, 0.72);
-            color: white;
-            padding: 4px 10px;
-            min-height: 20px;
-        }
-        .media-caption label {
-            color: white;
-            font-weight: 600;
-        }
-        .picker-tile {
-            padding: 0;
-        }
-        .picker-tile:focus-visible {
-            outline: 2px solid alpha(@accent_color, 0.85);
-            outline-offset: 2px;
-        }
         .picker-current-badge {
             background-color: @accent_bg_color;
             color: @accent_fg_color;

@@ -60,6 +60,50 @@ impl ArtCard {
         card
     }
 
+    /// Use the same card shell and hover animation with an externally sized
+    /// well, rather than nesting an extra card and margins around the art.
+    pub(crate) fn for_artwork_slot(caption: &str, well: &impl IsA<gtk::Widget>) -> Self {
+        Self::for_image_well(caption, &tr("Show variants"), "view-grid-symbolic", well)
+    }
+
+    pub(crate) fn for_picker(caption: &str, well: &impl IsA<gtk::Widget>) -> Self {
+        Self::for_image_well(caption, &tr("Preview"), "view-reveal-symbolic", well)
+    }
+
+    pub(crate) fn add_decoration(&self, widget: &impl IsA<gtk::Widget>) {
+        self.button
+            .child()
+            .and_downcast::<gtk::Overlay>()
+            .expect("art card overlay")
+            .add_overlay(widget);
+    }
+
+    fn for_image_well(
+        caption: &str,
+        hint: &str,
+        icon_name: &str,
+        well: &impl IsA<gtk::Widget>,
+    ) -> Self {
+        let card = Self::new(Some(caption), hint);
+        card.button.set_size_request(-1, -1);
+        card.button.set_halign(gtk::Align::Fill);
+        card.button.set_valign(gtk::Align::Fill);
+        card.caption_label.set_max_width_chars(1);
+        card.caption_label.set_hexpand(true);
+        if let Some(icon) = card
+            .hover_layer
+            .last_child()
+            .and_then(|hint| hint.first_child())
+            .and_downcast::<gtk::Image>()
+        {
+            icon.set_icon_name(Some(icon_name));
+        }
+        card.art_slot.append(well);
+        card.pin_caption();
+        card.button.set_tooltip_text(Some(caption));
+        card
+    }
+
     /// The 2:3 library card.
     pub fn portraited(caption: &str, edit_label: &str) -> Self {
         let card = Self::new(Some(caption), edit_label);

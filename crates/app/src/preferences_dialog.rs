@@ -114,16 +114,33 @@ fn open_preferences_dialog_with(refs: &Rc<UiRefs>, check_now: bool, focus_live: 
         move |expander| {
             ui_common::fit_dialog_to_content_later(dialog.upcast_ref());
             if expander.is_expanded() {
-                // The warnings push the Enable switch below the fold on
-                // shorter windows: bring it into view and focus it when the
-                // expander's own reveal animation reports finished, so the
-                // scroll never starts after a guessed delay or overlaps the
-                // height animation.
-                let live_row = live_row.clone();
-                let expander = expander.clone();
-                ui_common::when_expander_settled(dialog.upcast_ref(), move || {
-                    if expander.is_expanded() {
-                        ui_common::reveal_widget_in_scroller_and_focus(&live_row);
+                let row = live_row.downgrade();
+                expander.add_tick_callback(move |expander, _| {
+                    use gtk::glib::ControlFlow::{Break, Continue};
+                    let Some(row) = row.upgrade() else {
+                        return Break;
+                    };
+                    if !expander.is_expanded() || !expander.is_mapped() {
+                        return Break;
+                    }
+                    if !row.is_mapped() || row.height() <= 1 {
+                        return Continue;
+                    }
+                    // The switch is first. Focus as soon as its own row is
+                    // exposed, not after the warning rows finish opening.
+                    if let Some(revealer) = row.ancestor(gtk::Revealer::static_type())
+                        && !row.compute_bounds(&revealer).is_some_and(|bounds| {
+                            bounds.y() >= -1.0
+                                && bounds.y() + bounds.height() <= revealer.height() as f32 + 1.0
+                        })
+                    {
+                        return Continue;
+                    }
+                    if row.grab_focus() {
+                        crate::flow_keys::trace("live artwork switch focused");
+                        Break
+                    } else {
+                        Continue
                     }
                 });
             }

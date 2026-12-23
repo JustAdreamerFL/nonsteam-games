@@ -111,19 +111,8 @@ fn animate_scroller_to(scroller: &gtk::ScrolledWindow, target: f64, done: Option
     animation.play();
 }
 
-/// Scroll the nearest ancestor `Gtk.ScrolledWindow` so `widget` is fully
-/// visible, then focus it. Retries briefly because the expansion and the
-/// dialog height animation change the viewport over a few frames.
-pub fn reveal_widget_in_scroller_and_focus(widget: &impl IsA<gtk::Widget>) {
-    reveal_widget_in_scroller_inner(widget, true);
-}
-
 /// Scroll `widget` fully into view with a margin without touching focus.
 pub fn reveal_widget_in_scroller(widget: &impl IsA<gtk::Widget>) {
-    reveal_widget_in_scroller_inner(widget, false);
-}
-
-fn reveal_widget_in_scroller_inner(widget: &impl IsA<gtk::Widget>, focus: bool) {
     let widget = widget.clone().upcast::<gtk::Widget>();
     let attempts = Rc::new(Cell::new(0u32));
     glib::timeout_add_local(Duration::from_millis(50), move || {
@@ -153,21 +142,13 @@ fn reveal_widget_in_scroller_inner(widget: &impl IsA<gtk::Widget>, focus: bool) 
             let visible_top = adjustment.value();
             let visible_bottom = visible_top + adjustment.page_size();
             let margin = 12.0;
-            let focus_widget = widget.clone();
-            let done: Option<Rc<dyn Fn()>> = focus.then(|| {
-                Rc::new(move || {
-                    focus_widget.grab_focus();
-                }) as Rc<dyn Fn()>
-            });
             if bottom + margin > visible_bottom {
                 let target = (bottom + margin - adjustment.page_size())
                     .min(adjustment.upper() - adjustment.page_size())
                     .max(0.0);
-                animate_scroller_to(&scroller, target, done);
+                animate_scroller_to(&scroller, target, None);
             } else if top - margin < visible_top {
-                animate_scroller_to(&scroller, (top - margin).max(0.0), done);
-            } else if let Some(done) = done {
-                done();
+                animate_scroller_to(&scroller, (top - margin).max(0.0), None);
             }
             return glib::ControlFlow::Break;
         }
@@ -1193,32 +1174,6 @@ fn animating_expander_revealer(dialog: &adw::Dialog) -> Option<gtk::Revealer> {
 
 fn expander_revealer_animating(dialog: &adw::Dialog) -> bool {
     animating_expander_revealer(dialog).is_some()
-}
-
-/// Run `callback` when the expander reveal animation in `dialog` has
-/// finished, driven by GtkRevealer's own `child-revealed` signal rather than
-/// a guessed timeout. If no revealer is animating once the current property
-/// change has settled, the callback runs immediately.
-pub fn when_expander_settled(dialog: &adw::Dialog, callback: impl FnOnce() + 'static) {
-    let dialog = dialog.clone();
-    let callback: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        std::cell::RefCell::new(Some(Box::new(callback)));
-    glib::idle_add_local_once(move || {
-        let Some(revealer) = animating_expander_revealer(&dialog) else {
-            if let Some(callback) = callback.borrow_mut().take() {
-                callback();
-            }
-            return;
-        };
-        revealer.connect_child_revealed_notify(move |revealer| {
-            let target = revealer.property::<bool>("reveal-child");
-            if target == revealer.is_child_revealed()
-                && let Some(callback) = callback.borrow_mut().take()
-            {
-                callback();
-            }
-        });
-    });
 }
 
 /// How much taller than its viewport the tallest scroller inside the dialog

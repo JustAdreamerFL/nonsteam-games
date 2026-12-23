@@ -185,6 +185,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                     let previous_subtitle_apply = previous_subtitle.clone();
                     Rc::new(move |picked: artwork::SearchResult| {
                         let label = picked.display_label();
+                        let picked_name = picked.name.clone();
                         match_row_apply.set_subtitle(&label);
                         current_apply.replace(Some(picked.id));
                         set_busy_apply(true);
@@ -202,7 +203,6 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                         let toast_prompt_done = toast_prompt_apply.clone();
                         let name_prompt_entry_done = name_prompt_entry_apply.clone();
                         let name_prompt_slot_done = name_prompt_slot_apply.clone();
-                        let label_done = label.clone();
                         let previous_subtitle_done = previous_subtitle_apply.clone();
                         ui_common::run_async(
                             move || -> Result<(Vec<String>, Option<bool>), String> {
@@ -250,31 +250,18 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
                                         let text = if let Some(fatal) = fatal {
                                             tr(&fatal)
                                         } else if failed {
-                                            tr_args(
-                                                "Match changed to {name}, but some artwork couldn't be downloaded.",
-                                                &[("name", &label_done)],
-                                            )
+                                            tr("Match changed. Artwork incomplete.")
+                                        } else if live == Some(false) {
+                                            tr("Match changed. Restart Steam.")
                                         } else {
-                                            match live {
-                                                Some(true) => tr_args(
-                                                    "Match changed to {name}. Artwork applied live.",
-                                                    &[("name", &label_done)],
-                                                ),
-                                                Some(false) => tr_args(
-                                                    "Match changed to {name}. Restart Steam to see the artwork.",
-                                                    &[("name", &label_done)],
-                                                ),
-                                                None => tr_args(
-                                                    "Match changed to {name}. Official artwork refreshed.",
-                                                    &[("name", &label_done)],
-                                                ),
-                                            }
+                                            tr("Steam match changed.")
                                         };
                                         refresh_edit_banner(&banner_done, &game_done);
                                         library::refresh(&refs_done);
                                         show_result_then_name_prompt(
                                             &toast_prompt_done,
                                             &text,
+                                            &picked_name,
                                             &name_prompt_entry_done,
                                             &name_prompt_slot_done,
                                         );
@@ -668,6 +655,7 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
             show_result_then_name_prompt(
                 &edit_toast,
                 "Steam match changed.",
+                "Super TECHPACK",
                 &name_entry,
                 &name_prompt_toast,
             );
@@ -960,45 +948,27 @@ fn confirm_remove(
     alert.present(Some(parent));
 }
 
-/// Show the match result first, then the rename prompt after that toast has
-/// been dismissed by its normal timeout or by the user. AdwToastOverlay
-/// stacks new toasts at once, so chaining on `dismissed` is what keeps the
-/// two messages sequential instead of appearing together.
+/// One persistent stock toast: outcome, rename action and built-in dismiss.
 fn show_result_then_name_prompt(
     toast: &adw::ToastOverlay,
     text: &str,
-    name_entry: &adw::EntryRow,
-    slot: &Rc<RefCell<Option<adw::Toast>>>,
-) {
-    let result = ui_common::new_toast(text);
-    let toast_for_done = toast.clone();
-    let entry_for_done = name_entry.clone();
-    let slot_for_done = slot.clone();
-    result.connect_dismissed(move |_| {
-        show_name_prompt(&toast_for_done, &entry_for_done, &slot_for_done);
-    });
-    toast.add_toast(result);
-}
-
-/// Ask about the name after the Steam match changed. Stock AdwBanner has a
-/// single action and no dismiss button, so this uses a persistent stock
-/// AdwToast inside the Edit dialog instead: its action button changes the
-/// name and its built-in close button dismisses the prompt.
-fn show_name_prompt(
-    toast: &adw::ToastOverlay,
+    picked_name: &str,
     name_entry: &adw::EntryRow,
     slot: &Rc<RefCell<Option<adw::Toast>>>,
 ) {
     if let Some(previous) = slot.borrow_mut().take() {
         previous.dismiss();
     }
-    let prompt = adw::Toast::new(&tr("Game changed. Change the name too?"));
+    let prompt = adw::Toast::new(text);
     prompt.set_button_label(Some(&tr("Change name")));
     prompt.set_timeout(0);
     prompt.set_priority(adw::ToastPriority::High);
     let entry = name_entry.clone();
+    let picked_name = picked_name.to_string();
     prompt.connect_button_clicked(move |toast| {
+        entry.set_text(&picked_name);
         entry.grab_focus();
+        entry.set_position(-1);
         toast.dismiss();
     });
     slot.borrow_mut().replace(prompt.clone());
@@ -1086,6 +1056,7 @@ fn open_variant_editor(
                         Some(artwork_ui::PickerCurrent::from_url(url))
                     } else {
                         let mut saved = artwork_ui::PickerCurrent::default();
+                        saved.local_path = existing_artwork_urls(&game_for_picker).remove(&key);
                         if let Some(tag) = artwork::load_artwork_tags(game_for_picker.appid)
                             .get(&key)
                             .copied()
