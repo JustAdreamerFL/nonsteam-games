@@ -61,6 +61,27 @@ Adw.NavigationPage select_page {
         title: "Steam match";
         visible: false;
       }
+
+      // The way in for a whole library at once: the import dialog sweeps the
+      // disk and writes every selected game to Steam in one batch. It sits
+      // under the single game form so the wizard stays the primary path.
+      Adw.PreferencesGroup import_group {
+        Adw.ActionRow import_hint {
+          title: "Import games from disk";
+          subtitle: "Finds games installed on this computer and adds them to Steam in one go.";
+
+          [prefix]
+          Gtk.Image {
+            icon-name: "folder-download-symbolic";
+          }
+
+          [suffix]
+          Gtk.Button import_button {
+            label: "Import…";
+            valign: center;
+          }
+        }
+      }
     };
 
     [bottom]

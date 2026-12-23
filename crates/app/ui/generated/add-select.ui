@@ -69,6 +69,27 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <property name="visible">false</property>
               </object>
             </child>
+            <child>
+              <object class="AdwPreferencesGroup" id="import_group">
+                <child>
+                  <object class="AdwActionRow" id="import_hint">
+                    <property name="title">Import games from disk</property>
+                    <property name="subtitle">Finds games installed on this computer and adds them to Steam in one go.</property>
+                    <child type="prefix">
+                      <object class="GtkImage">
+                        <property name="icon-name">folder-download-symbolic</property>
+                      </object>
+                    </child>
+                    <child type="suffix">
+                      <object class="GtkButton" id="import_button">
+                        <property name="label">Import…</property>
+                        <property name="valign">3</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
           </object>
         </property>
         <child type="bottom">

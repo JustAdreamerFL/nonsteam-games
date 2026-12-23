@@ -39,7 +39,7 @@ msgstr ""
 msgid "Activate focused button or row"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:107 crates/app/src/add_dialog.rs:108 crates/app/src/add_dialog.rs:111 crates/app/src/add_dialog.rs:160
+#: crates/app/src/add_dialog.rs:109 crates/app/src/add_dialog.rs:110 crates/app/src/add_dialog.rs:113 crates/app/src/add_dialog.rs:173
 msgid "Add Game"
 msgstr ""
 
@@ -51,11 +51,11 @@ msgstr ""
 msgid "Add a non-Steam game"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:856
+#: crates/app/src/add_dialog.rs:869
 msgid "Add another"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1364
+#: crates/app/src/add_dialog.rs:1377
 msgid "Added {name} to your library."
 msgstr ""
 
@@ -91,7 +91,7 @@ msgstr ""
 msgid "Apply"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:577 crates/app/src/add_dialog.rs:848 crates/app/src/add_dialog.rs:849 crates/app/src/edit_dialog.rs:1003 crates/app/src/edit_dialog.rs:1004 crates/app/src/help_dialog.rs:29 crates/app/src/main.rs:1290
+#: crates/app/src/add_dialog.rs:590 crates/app/src/add_dialog.rs:861 crates/app/src/add_dialog.rs:862 crates/app/src/edit_dialog.rs:1003 crates/app/src/edit_dialog.rs:1004 crates/app/src/help_dialog.rs:29 crates/app/src/main.rs:1290
 msgid "Artwork"
 msgstr ""
 
@@ -175,15 +175,15 @@ msgstr ""
 msgid "Choose"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1252
+#: crates/app/src/add_dialog.rs:1265
 msgid "Choose an executable first."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:114 crates/app/src/add_dialog.rs:500
+#: crates/app/src/add_dialog.rs:116 crates/app/src/add_dialog.rs:513
 msgid "Choose the game executable first."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:119 crates/app/src/edit_dialog.rs:64
+#: crates/app/src/add_dialog.rs:132 crates/app/src/edit_dialog.rs:64
 msgid "Choose…"
 msgstr ""
 
@@ -223,7 +223,7 @@ msgstr ""
 msgid "Confirms rows and buttons; runs a Steam search from its field."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:128
+#: crates/app/src/add_dialog.rs:141
 msgid "Continue"
 msgstr ""
 
@@ -235,11 +235,11 @@ msgstr ""
 msgid "Copy image"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1148 crates/app/src/edit_dialog.rs:1184
+#: crates/app/src/add_dialog.rs:1161 crates/app/src/edit_dialog.rs:1184
 msgid "Could not load the artwork: {error}"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1404
+#: crates/app/src/add_dialog.rs:1417
 msgid "Couldn't add {name}: {error}"
 msgstr ""
 
@@ -255,7 +255,7 @@ msgstr ""
 msgid "Couldn't save the artwork: {error}"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:854
+#: crates/app/src/add_dialog.rs:867
 msgid "Create Shortcut"
 msgstr ""
 
@@ -287,7 +287,7 @@ msgstr ""
 msgid "Direct matches come first. Pick the game that matches this shortcut."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:115
+#: crates/app/src/add_dialog.rs:117
 msgid "Drag and drop"
 msgstr ""
 
@@ -323,7 +323,7 @@ msgstr ""
 msgid "Enable live artwork"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:336
+#: crates/app/src/add_dialog.rs:349
 msgid "Enter a game name first."
 msgstr ""
 
@@ -339,6 +339,10 @@ msgstr ""
 msgid "Fetching artwork…"
 msgstr ""
 
+#: crates/app/src/add_dialog.rs:122
+msgid "Finds games installed on this computer and adds them to Steam in one go."
+msgstr ""
+
 #: crates/app/src/help_dialog.rs:108
 msgid "Flatpak builds are updated by your software manager or with flatpak update. The app cannot replace itself there."
 msgstr ""
@@ -351,15 +355,15 @@ msgstr ""
 msgid "Game details"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:112 crates/app/src/add_dialog.rs:113
+#: crates/app/src/add_dialog.rs:114 crates/app/src/add_dialog.rs:115
 msgid "Game executable"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:130
+#: crates/app/src/add_dialog.rs:143
 msgid "Game match"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:120 crates/app/src/add_search.rs:36 crates/app/src/edit_dialog.rs:60 crates/app/src/match_picker.rs:42
+#: crates/app/src/add_dialog.rs:133 crates/app/src/add_search.rs:36 crates/app/src/edit_dialog.rs:60 crates/app/src/match_picker.rs:42
 msgid "Game name"
 msgstr ""
 
@@ -371,7 +375,7 @@ msgstr ""
 msgid "Generated artwork"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:134
+#: crates/app/src/add_dialog.rs:147
 msgid "Generated artwork is used when there is no match. Use Search to pick a match."
 msgstr ""
 
@@ -403,7 +407,7 @@ msgstr ""
 msgid "Import failed."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:122 crates/app/src/main.rs:1014
+#: crates/app/src/add_dialog.rs:121 crates/app/src/import_dialog.rs:122 crates/app/src/main.rs:1014
 msgid "Import games from disk"
 msgstr ""
 
@@ -429,6 +433,10 @@ msgstr ""
 
 #: crates/app/src/import_dialog.rs:425
 msgid "Importing…"
+msgstr ""
+
+#: crates/app/src/add_dialog.rs:125
+msgid "Import…"
 msgstr ""
 
 #: crates/app/src/main.rs:1248
@@ -591,7 +599,7 @@ msgstr ""
 msgid "Next variant"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1255 crates/app/src/edit_dialog.rs:917 crates/app/src/edit_dialog.rs:1274
+#: crates/app/src/add_dialog.rs:1268 crates/app/src/edit_dialog.rs:917 crates/app/src/edit_dialog.rs:1274
 msgid "No Steam user config found"
 msgstr ""
 
@@ -607,7 +615,7 @@ msgstr ""
 msgid "No logo"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:369 crates/app/src/add_dialog.rs:398 crates/app/src/edit_dialog.rs:127
+#: crates/app/src/add_dialog.rs:382 crates/app/src/add_dialog.rs:411 crates/app/src/edit_dialog.rs:127
 msgid "No match"
 msgstr ""
 
@@ -691,7 +699,7 @@ msgstr ""
 msgid "Paste your API key first."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:388 crates/app/src/add_search.rs:41 crates/app/src/add_search.rs:78 crates/app/src/add_search.rs:105
+#: crates/app/src/add_dialog.rs:401 crates/app/src/add_search.rs:41 crates/app/src/add_search.rs:78 crates/app/src/add_search.rs:105
 msgid "Pick the game that matches your executable."
 msgstr ""
 
@@ -835,7 +843,7 @@ msgstr ""
 msgid "Scanning…"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:127 crates/app/src/add_search.rs:39 crates/app/src/match_picker.rs:43
+#: crates/app/src/add_dialog.rs:140 crates/app/src/add_search.rs:39 crates/app/src/match_picker.rs:43
 msgid "Search"
 msgstr ""
 
@@ -843,11 +851,11 @@ msgstr ""
 msgid "Search Steam"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:404 crates/app/src/add_search.rs:142 crates/app/src/match_picker.rs:163
+#: crates/app/src/add_dialog.rs:417 crates/app/src/add_search.rs:142 crates/app/src/match_picker.rs:163
 msgid "Search failed"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:618 crates/app/src/add_dialog.rs:751 crates/app/src/add_search.rs:30 crates/app/src/add_search.rs:31 crates/app/src/add_search.rs:32
+#: crates/app/src/add_dialog.rs:631 crates/app/src/add_dialog.rs:764 crates/app/src/add_search.rs:30 crates/app/src/add_search.rs:31 crates/app/src/add_search.rs:32
 msgid "Search games"
 msgstr ""
 
@@ -855,7 +863,7 @@ msgstr ""
 msgid "Search the typed game name"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:79 crates/app/src/add_dialog.rs:509
+#: crates/app/src/add_dialog.rs:81 crates/app/src/add_dialog.rs:522
 msgid "Search to find a match"
 msgstr ""
 
@@ -863,7 +871,7 @@ msgstr ""
 msgid "Searches this computer for games installed outside Steam. Only Steam games are skipped."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:342
+#: crates/app/src/add_dialog.rs:355
 msgid "Searching…"
 msgstr ""
 
@@ -871,7 +879,7 @@ msgstr ""
 msgid "Select all"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:468 crates/app/src/edit_dialog.rs:411
+#: crates/app/src/add_dialog.rs:481 crates/app/src/edit_dialog.rs:411
 msgid "Select the game executable"
 msgstr ""
 
@@ -879,7 +887,7 @@ msgstr ""
 msgid "Set up"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:391
+#: crates/app/src/add_dialog.rs:404
 msgid "Several games match this name. Pick the right one."
 msgstr ""
 
@@ -911,7 +919,7 @@ msgstr ""
 msgid "Steam"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1250 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:479 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
+#: crates/app/src/add_dialog.rs:1263 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:479 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
 msgid "Steam installation not found"
 msgstr ""
 
@@ -927,11 +935,11 @@ msgstr ""
 msgid "Steam is running without its debug port. Restart Steam to start applying artwork live."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1279 crates/app/src/edit_dialog.rs:528 crates/app/src/edit_dialog.rs:910
+#: crates/app/src/add_dialog.rs:1292 crates/app/src/edit_dialog.rs:528 crates/app/src/edit_dialog.rs:910
 msgid "Steam is running without live artwork. Restart Steam once or close it first."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1217 crates/app/src/add_dialog.rs:1274 crates/app/src/add_dialog.rs:1389 crates/app/src/edit_dialog.rs:505 crates/app/src/edit_dialog.rs:523 crates/app/src/edit_dialog.rs:905
+#: crates/app/src/add_dialog.rs:1230 crates/app/src/add_dialog.rs:1287 crates/app/src/add_dialog.rs:1402 crates/app/src/edit_dialog.rs:505 crates/app/src/edit_dialog.rs:523 crates/app/src/edit_dialog.rs:905
 msgid "Steam is running. Close it first or enable live artwork in Preferences."
 msgstr ""
 
@@ -1015,7 +1023,7 @@ msgstr ""
 msgid "The update feed is missing from this installation. Reinstalling restores updates."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:851
+#: crates/app/src/add_dialog.rs:864
 msgid "These images will be used for the game in your Steam library. Click an artwork to change its variant."
 msgstr ""
 
@@ -1111,7 +1119,7 @@ msgstr ""
 msgid "You are up to date"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:116
+#: crates/app/src/add_dialog.rs:118
 msgid "You can also drop a game .exe here. It works the same as Choose…"
 msgstr ""
 

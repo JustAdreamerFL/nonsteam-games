@@ -27,7 +27,7 @@ pub(crate) fn note_drop_hint(toast: &adw::ToastOverlay) {
 use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::{tr, tr_args};
 use crate::ui_common;
-use crate::{UiRefs, add_search, library, ui_builder};
+use crate::{UiRefs, add_search, import_dialog, library, ui_builder};
 
 type Rebuild = Rc<dyn Fn()>;
 type RebuildHolder = Rc<RefCell<Option<Rebuild>>>;
@@ -67,6 +67,8 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         .expect("executable group");
     let executable_row: adw::ActionRow = builder.object("executable_row").expect("executable row");
     let drop_hint: adw::ActionRow = builder.object("drop_hint").expect("drop hint");
+    let import_hint: adw::ActionRow = builder.object("import_hint").expect("import hint");
+    let import_button: gtk::Button = builder.object("import_button").expect("import button");
     let choose_button: gtk::Button = builder.object("choose_button").expect("choose button");
     let name_row: adw::EntryRow = builder.object("name_row").expect("name row");
     let match_group: adw::PreferencesGroup = builder.object("match_group").expect("match group");
@@ -116,6 +118,24 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     drop_hint.set_subtitle(&tr(
         "You can also drop a game .exe here. It works the same as Choose…",
     ));
+    import_hint.set_title(&tr("Import games from disk"));
+    import_hint.set_subtitle(&tr(
+        "Finds games installed on this computer and adds them to Steam in one go.",
+    ));
+    import_button.set_label(&tr("Import…"));
+    // The import sheet stacks over this one: its own dialog kind is separate
+    // from the add guard, and closing it returns to the wizard as it was.
+    import_button.connect_clicked({
+        let refs = refs.clone();
+        move |_| import_dialog::open_import_dialog(&refs)
+    });
+    // Rig hook: mouse input does not reach the SDK sandbox, so the stacked
+    // import sheet is captured by pressing the button from inside.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_IMPORT_FROM_ADD").is_some() {
+        let import_button = import_button.clone();
+        glib::timeout_add_seconds_local_once(2, move || import_button.emit_clicked());
+    }
     choose_button.set_label(&tr("Choose…"));
     name_row.set_title(&tr("Game name"));
     // No name and no Steam search until an executable is loaded: the row
