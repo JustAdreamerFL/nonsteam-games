@@ -151,6 +151,22 @@ body {
   -webkit-user-drag: none;
 }
 
+/* Show different content per colour scheme, e.g. a light and a dark
+ * screenshot: <img class="light-only" ...> <img class="dark-only" ...>. */
+.shot .dark-only {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .shot .light-only {
+    display: none;
+  }
+
+  .shot .dark-only {
+    display: block;
+  }
+}
+
 /* -------------------------------------------------- adwaita window chrome -- */
 .window {
   width: var(--shot-width);

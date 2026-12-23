@@ -13,7 +13,7 @@
   <meta property="og:title" content="nonsteam games">
   <meta property="og:description" content="Add non-Steam games to Steam with high-quality library artwork.">
   <meta property="og:url" content="https://justadreamerfl.github.io/nonsteam-games/">
-  <meta property="og:image" content="https://justadreamerfl.github.io/nonsteam-games/assets/screenshot.png">
+  <meta property="og:image" content="https://justadreamerfl.github.io/nonsteam-games/assets/screenshot-light.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
@@ -21,7 +21,7 @@
   <style>
     /* Page-specific additions on top of shared/adwaita.css. */
     :root {
-      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 368px) * 1.0602)));
+      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 368px) * 1.14)));
     }
   </style>
 </head>
@@ -36,7 +36,8 @@
       <h1 class="title">nonsteam games</h1>
     </header>
     <figure class="shot">
-      <img src="assets/screenshot.png" width="881" height="831" alt="nonsteam games library with six game artwork cards" draggable="false">
+      <img class="light-only" src="assets/screenshot-light.png" width="924" height="810" alt="nonsteam games library with six game artwork cards" draggable="false">
+      <img class="dark-only" src="assets/screenshot-dark.png" width="908" height="807" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
     </figure>
     <p class="tagline" data-i18n="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
     <div class="actions">
