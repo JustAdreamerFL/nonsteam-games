@@ -163,17 +163,17 @@ body {
 }
 
 /* Show different content per colour scheme, e.g. a light and a dark
- * screenshot: <img class="light-only" ...> <img class="dark-only" ...>. */
-.shot .dark-only {
+ * screenshot: <div class="scheme-swap"> <img class="light-only"> <img class="dark-only"> </div> */
+.scheme-swap img.dark-only {
   display: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  .shot .light-only {
+  .scheme-swap img.light-only {
     display: none;
   }
 
-  .shot .dark-only {
+  .scheme-swap img.dark-only {
     display: block;
   }
 }
