@@ -148,7 +148,8 @@ body {
   width: 100%;
   height: auto;
   border-radius: 14px;
-  box-shadow: 0 0 0 1px var(--ring), var(--shot-shadow);
+  box-shadow: 0 0 0 1px var(--ring);
+  filter: drop-shadow(var(--float-shadow));
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -185,7 +186,7 @@ body {
   border-radius: 12px;
   overflow: hidden;
   background: var(--window-bg);
-  box-shadow: var(--float-shadow);
+  filter: drop-shadow(var(--float-shadow));
 }
 
 .window-bar {
