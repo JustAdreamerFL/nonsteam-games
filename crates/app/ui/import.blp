@@ -5,89 +5,201 @@ Adw.Dialog import_dialog {
   title: "Import games from disk";
   content-width: 620;
 
-  Adw.ToolbarView {
-    [top]
-    Adw.HeaderBar {
-      title-widget: Adw.WindowTitle {
-        title: "Import games from disk";
-      };
-    }
+  Adw.NavigationView import_nav {
+    Adw.NavigationPage import_page {
+      title: "Import games from disk";
+      tag: "import-list";
 
-    Adw.ToastOverlay import_toast {
-      Adw.PreferencesPage {
-        Adw.PreferencesGroup progress_group {
-          title: "Scan";
-          description: "Searches this computer for games installed outside Steam. Only Steam games are skipped.";
+      Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          title-widget: Adw.WindowTitle import_title {
+            title: "Import games from disk";
+          };
+        }
 
-          Adw.ActionRow status_row {
-            title: "Waiting to start";
-          }
+        Adw.ToastOverlay import_toast {
+          Adw.PreferencesPage {
+            Adw.PreferencesGroup progress_group {
+              title: "Scan";
+              description: "Searches this computer for games installed outside Steam. Only Steam games are skipped.";
 
-          Adw.PreferencesRow progress_row {
-            Gtk.Revealer progress_revealer {
-              transition-type: slide_down;
-              transition-duration: 250;
+              Adw.ActionRow status_row {
+                title: "Waiting to start";
+              }
 
-              Gtk.Box {
-                margin-top: 6;
-                margin-bottom: 6;
-                margin-start: 12;
-                margin-end: 12;
+              Adw.PreferencesRow progress_row {
+                Gtk.Revealer progress_revealer {
+                  transition-type: slide_down;
+                  transition-duration: 250;
 
-                Gtk.ProgressBar import_bar {
-                  hexpand: true;
-                  valign: center;
-                  show-text: true;
+                  Gtk.Box {
+                    margin-top: 6;
+                    margin-bottom: 6;
+                    margin-start: 12;
+                    margin-end: 12;
+
+                    Gtk.ProgressBar import_bar {
+                      hexpand: true;
+                      valign: center;
+                      show-text: true;
+                    }
+                  }
                 }
               }
             }
-          }
-        }
 
-        Adw.PreferencesGroup results_group {
-          title: "Found games";
-          visible: false;
+            Adw.PreferencesGroup results_group {
+              title: "Found games";
+              visible: false;
 
-          Adw.ActionRow select_all_row {
-            title: "Select all";
-            activatable: true;
+              Adw.ActionRow select_all_row {
+                title: "Select all";
+                activatable: true;
 
-            [suffix]
-            Gtk.CheckButton select_all_check {
-              valign: center;
-              active: true;
+                [suffix]
+                Gtk.CheckButton select_all_check {
+                  valign: center;
+                  active: true;
+                }
+              }
+            }
+
+            Adw.PreferencesGroup summary_group {
+              visible: false;
             }
           }
         }
 
-        Adw.PreferencesGroup summary_group {
-          visible: false;
+        [bottom]
+        Gtk.Box {
+          halign: end;
+          spacing: 8;
+          margin-top: 10;
+          margin-bottom: 10;
+          margin-start: 18;
+          margin-end: 18;
+
+          Gtk.Button cancel_button {
+            label: "Cancel";
+          }
+
+          Gtk.Button rescan_button {
+            label: "Scan again";
+            visible: false;
+          }
+
+          Gtk.Button import_button {
+            label: "Import";
+            sensitive: false;
+            styles ["suggested-action"]
+          }
         }
       }
     }
 
-    [bottom]
-    Gtk.Box {
-      halign: end;
-      spacing: 8;
-      margin-top: 10;
-      margin-bottom: 10;
-      margin-start: 18;
-      margin-end: 18;
+    // The step between the scan and the write: the selected games as cards,
+    // with their artwork still changeable before the import really runs.
+    Adw.NavigationPage review_page {
+      title: "Artwork";
+      tag: "import-review";
 
-      Gtk.Button cancel_button {
-        label: "Cancel";
+      Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          title-widget: Adw.WindowTitle review_title {
+            title: "Artwork";
+          };
+        }
+
+        Gtk.ScrolledWindow {
+          vexpand: true;
+          hscrollbar-policy: never;
+
+          Gtk.Box review_content {
+            orientation: vertical;
+            spacing: 12;
+            margin-top: 12;
+            margin-bottom: 12;
+            margin-start: 18;
+            margin-end: 18;
+
+            Adw.PreferencesGroup review_group {
+              title: "Selected games";
+              description: "Click a game to change its artwork.";
+            }
+
+            Adw.WrapBox review_cards {
+              align: 0.5;
+              child-spacing: 10;
+              line-spacing: 10;
+              halign: fill;
+            }
+          }
+        }
+
+        [bottom]
+        Gtk.Box {
+          spacing: 8;
+          margin-top: 10;
+          margin-bottom: 10;
+          margin-start: 18;
+          margin-end: 18;
+
+          Gtk.Button review_back {
+            label: "Back";
+          }
+
+          Gtk.Box {
+            hexpand: true;
+          }
+
+          Gtk.Button review_import {
+            label: "Import";
+            styles ["suggested-action"]
+          }
+        }
       }
+    }
 
-      Gtk.Button rescan_button {
-        label: "Scan again";
-        visible: false;
-      }
+    // One game's artwork, pushed from its card on the review page. The variant
+    // picker opens on top of this page.
+    Adw.NavigationPage artwork_page {
+      title: "Artwork";
+      tag: "import-artwork";
 
-      Gtk.Button import_button {
-        label: "Import";
-        sensitive: false;
-        styles ["suggested-action"]
+      Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          title-widget: Adw.WindowTitle artwork_title {
+            title: "Artwork";
+          };
+        }
+
+        Gtk.ScrolledWindow artwork_scroller {
+          vexpand: true;
+          hscrollbar-policy: never;
+
+          Gtk.Box artwork_content {
+            orientation: vertical;
+            spacing: 12;
+            margin-top: 12;
+            margin-bottom: 12;
+            margin-start: 18;
+            margin-end: 18;
+
+            Adw.PreferencesGroup artwork_group {
+              title: "Artwork";
+              description: "These images will be used for the game in your Steam library. Click an artwork to change its variant.";
+            }
+
+            Gtk.Box slots_host {
+              orientation: vertical;
+              margin-top: 6;
+              halign: fill;
+            }
+          }
+        }
       }
     }
   }

@@ -63,7 +63,7 @@ msgstr ""
 msgid "Adding a game"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:706
+#: crates/app/src/import_dialog.rs:1057
 msgid "All selected games are already in Steam ({count})."
 msgstr ""
 
@@ -91,7 +91,7 @@ msgstr ""
 msgid "Apply"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:597 crates/app/src/add_dialog.rs:868 crates/app/src/add_dialog.rs:869 crates/app/src/edit_dialog.rs:1003 crates/app/src/edit_dialog.rs:1004 crates/app/src/help_dialog.rs:29 crates/app/src/main.rs:1290
+#: crates/app/src/add_dialog.rs:597 crates/app/src/add_dialog.rs:868 crates/app/src/add_dialog.rs:869 crates/app/src/edit_dialog.rs:1003 crates/app/src/edit_dialog.rs:1004 crates/app/src/help_dialog.rs:29 crates/app/src/import_dialog.rs:183 crates/app/src/import_dialog.rs:187 crates/app/src/import_dialog.rs:368 crates/app/src/main.rs:1290
 msgid "Artwork"
 msgstr ""
 
@@ -99,7 +99,7 @@ msgstr ""
 msgid "Artwork applied live."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:728
+#: crates/app/src/import_dialog.rs:1078
 msgid "Artwork failed for {count} games."
 msgstr ""
 
@@ -119,6 +119,10 @@ msgstr ""
 msgid "Auto update (on by default) checks once at every app start. When a newer version exists it is downloaded in the background and applied the next time you quit or restart the app. The old version files are deleted after the switch, so updates do not pile up on disk. Check now only looks for a version. Install and restart applies it."
 msgstr ""
 
+#: crates/app/src/import_dialog.rs:191
+msgid "Back"
+msgstr ""
+
 #: crates/core/src/artwork.rs:style_label
 msgid "Black"
 msgstr ""
@@ -127,7 +131,7 @@ msgstr ""
 msgid "Build: "
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:294 crates/app/src/edit_dialog.rs:850 crates/app/src/edit_dialog.rs:878 crates/app/src/import_dialog.rs:115 crates/app/src/live_status.rs:224 crates/app/src/preferences_dialog.rs:239
+#: crates/app/src/edit_dialog.rs:294 crates/app/src/edit_dialog.rs:850 crates/app/src/edit_dialog.rs:878 crates/app/src/import_dialog.rs:170 crates/app/src/live_status.rs:224 crates/app/src/preferences_dialog.rs:239
 msgid "Cancel"
 msgstr ""
 
@@ -163,7 +167,7 @@ msgstr ""
 msgid "Check now"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:344
+#: crates/app/src/import_dialog.rs:707
 msgid "Checking executables…"
 msgstr ""
 
@@ -189,6 +193,10 @@ msgstr ""
 
 #: crates/app/src/help_dialog.rs:43
 msgid "Click a card to rename the game, choose another executable or change artwork. Name and executable are saved with Save changes. Each artwork pick is saved when you confirm it. Reset replaces artwork with Steam's official images. Remove deletes the shortcut and its artwork."
+msgstr ""
+
+#: crates/app/src/import_dialog.rs:186
+msgid "Click a game to change its artwork."
 msgstr ""
 
 #: crates/app/src/help_dialog.rs:65
@@ -335,7 +343,7 @@ msgstr ""
 msgid "Executable changed."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:527
+#: crates/app/src/import_dialog.rs:895
 msgid "Fetching artwork…"
 msgstr ""
 
@@ -347,7 +355,7 @@ msgstr ""
 msgid "Flatpak builds are updated by your software manager or with flatpak update. The app cannot replace itself there."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:121
+#: crates/app/src/import_dialog.rs:176
 msgid "Found games"
 msgstr ""
 
@@ -399,31 +407,31 @@ msgstr ""
 msgid "Hero banner"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:262 crates/app/src/import_dialog.rs:447
+#: crates/app/src/import_dialog.rs:192 crates/app/src/import_dialog.rs:625 crates/app/src/import_dialog.rs:810
 msgid "Import"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:740
+#: crates/app/src/import_dialog.rs:1090
 msgid "Import failed."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:121 crates/app/src/import_dialog.rs:126 crates/app/src/main.rs:1014
+#: crates/app/src/add_dialog.rs:121 crates/app/src/import_dialog.rs:181 crates/app/src/import_dialog.rs:182 crates/app/src/main.rs:1014
 msgid "Import games from disk"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:449
+#: crates/app/src/import_dialog.rs:381 crates/app/src/import_dialog.rs:812
 msgid "Import selected games ({count})"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:718
+#: crates/app/src/import_dialog.rs:1068
 msgid "Imported games: {count}, already in Steam: {skipped}."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:710
+#: crates/app/src/import_dialog.rs:1062
 msgid "Imported games: {count}."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:714
+#: crates/app/src/import_dialog.rs:1064
 msgid "Imported games: {count}. Start Steam to see them."
 msgstr ""
 
@@ -431,11 +439,11 @@ msgstr ""
 msgid "Importing games from disk"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:498
+#: crates/app/src/import_dialog.rs:866
 msgid "Importing {count} games into Steam…"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:497
+#: crates/app/src/import_dialog.rs:865
 msgid "Importing…"
 msgstr ""
 
@@ -603,7 +611,7 @@ msgstr ""
 msgid "Next variant"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1275 crates/app/src/edit_dialog.rs:917 crates/app/src/edit_dialog.rs:1274 crates/app/src/import_dialog.rs:617
+#: crates/app/src/add_dialog.rs:1275 crates/app/src/edit_dialog.rs:917 crates/app/src/edit_dialog.rs:1274 crates/app/src/import_dialog.rs:981
 msgid "No Steam user config found"
 msgstr ""
 
@@ -611,7 +619,7 @@ msgstr ""
 msgid "No artwork"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:386
+#: crates/app/src/import_dialog.rs:749
 msgid "No games found."
 msgstr ""
 
@@ -827,19 +835,19 @@ msgstr ""
 msgid "Save key"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:122
+#: crates/app/src/import_dialog.rs:177
 msgid "Scan"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:116
+#: crates/app/src/import_dialog.rs:171
 msgid "Scan again"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:361
+#: crates/app/src/import_dialog.rs:724
 msgid "Scan cancelled."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:257 crates/app/src/import_dialog.rs:326
+#: crates/app/src/import_dialog.rs:620 crates/app/src/import_dialog.rs:689
 msgid "Scanning this computer…"
 msgstr ""
 
@@ -867,7 +875,7 @@ msgstr ""
 msgid "Search to find a match"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:123
+#: crates/app/src/import_dialog.rs:178
 msgid "Searches this computer for games installed outside Steam. Only Steam games are skipped."
 msgstr ""
 
@@ -875,12 +883,16 @@ msgstr ""
 msgid "Searching…"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:117
+#: crates/app/src/import_dialog.rs:172
 msgid "Select all"
 msgstr ""
 
 #: crates/app/src/add_dialog.rs:488 crates/app/src/edit_dialog.rs:411
 msgid "Select the game executable"
+msgstr ""
+
+#: crates/app/src/import_dialog.rs:184
+msgid "Selected games"
 msgstr ""
 
 #: crates/app/src/preferences_dialog.rs:57 crates/app/src/preferences_dialog.rs:300
@@ -919,7 +931,7 @@ msgstr ""
 msgid "Steam"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1270 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:556 crates/app/src/import_dialog.rs:614 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
+#: crates/app/src/add_dialog.rs:1270 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:925 crates/app/src/import_dialog.rs:978 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
 msgid "Steam installation not found"
 msgstr ""
 
@@ -935,11 +947,11 @@ msgstr ""
 msgid "Steam is running without its debug port. Restart Steam to start applying artwork live."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1299 crates/app/src/edit_dialog.rs:528 crates/app/src/edit_dialog.rs:910 crates/app/src/import_dialog.rs:484
+#: crates/app/src/add_dialog.rs:1299 crates/app/src/edit_dialog.rs:528 crates/app/src/edit_dialog.rs:910 crates/app/src/import_dialog.rs:852
 msgid "Steam is running without live artwork. Restart Steam once or close it first."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1237 crates/app/src/add_dialog.rs:1294 crates/app/src/add_dialog.rs:1409 crates/app/src/edit_dialog.rs:505 crates/app/src/edit_dialog.rs:523 crates/app/src/edit_dialog.rs:905 crates/app/src/import_dialog.rs:477
+#: crates/app/src/add_dialog.rs:1237 crates/app/src/add_dialog.rs:1294 crates/app/src/add_dialog.rs:1409 crates/app/src/edit_dialog.rs:505 crates/app/src/edit_dialog.rs:523 crates/app/src/edit_dialog.rs:905 crates/app/src/import_dialog.rs:845
 msgid "Steam is running. Close it first or enable live artwork in Preferences."
 msgstr ""
 
@@ -1019,7 +1031,7 @@ msgstr ""
 msgid "The update feed is missing from this installation. Reinstalling restores updates."
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:871
+#: crates/app/src/add_dialog.rs:871 crates/app/src/import_dialog.rs:188
 msgid "These images will be used for the game in your Steam library. Click an artwork to change its variant."
 msgstr ""
 
@@ -1131,22 +1143,22 @@ msgstr ""
 msgid "nonsteam games"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:336
+#: crates/app/src/import_dialog.rs:699
 msgid "{checked} / {total} executables, {found} game candidates"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:391
+#: crates/app/src/import_dialog.rs:754
 msgid "{count} games found"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:318
+#: crates/app/src/import_dialog.rs:681
 msgid "{dirs} folders, {files} files, {exes} executables"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:523
+#: crates/app/src/import_dialog.rs:891
 msgid "{done} / {total}"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:378
+#: crates/app/src/import_dialog.rs:741
 msgid "{exes} executables checked in {seconds} s"
 msgstr ""

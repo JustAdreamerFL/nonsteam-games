@@ -10,109 +10,243 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <property name="title">Import games from disk</property>
     <property name="content-width">620</property>
     <child>
-      <object class="AdwToolbarView">
-        <child type="top">
-          <object class="AdwHeaderBar">
-            <property name="title-widget">
-              <object class="AdwWindowTitle">
-                <property name="title">Import games from disk</property>
-              </object>
-            </property>
-          </object>
-        </child>
+      <object class="AdwNavigationView" id="import_nav">
         <child>
-          <object class="AdwToastOverlay" id="import_toast">
+          <object class="AdwNavigationPage" id="import_page">
+            <property name="title">Import games from disk</property>
+            <property name="tag">import-list</property>
             <child>
-              <object class="AdwPreferencesPage">
-                <child>
-                  <object class="AdwPreferencesGroup" id="progress_group">
-                    <property name="title">Scan</property>
-                    <property name="description">Searches this computer for games installed outside Steam. Only Steam games are skipped.</property>
-                    <child>
-                      <object class="AdwActionRow" id="status_row">
-                        <property name="title">Waiting to start</property>
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <property name="title-widget">
+                      <object class="AdwWindowTitle" id="import_title">
+                        <property name="title">Import games from disk</property>
                       </object>
-                    </child>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwToastOverlay" id="import_toast">
                     <child>
-                      <object class="AdwPreferencesRow" id="progress_row">
+                      <object class="AdwPreferencesPage">
                         <child>
-                          <object class="GtkRevealer" id="progress_revealer">
-                            <property name="transition-type">5</property>
-                            <property name="transition-duration">250</property>
+                          <object class="AdwPreferencesGroup" id="progress_group">
+                            <property name="title">Scan</property>
+                            <property name="description">Searches this computer for games installed outside Steam. Only Steam games are skipped.</property>
                             <child>
-                              <object class="GtkBox">
-                                <property name="margin-top">6</property>
-                                <property name="margin-bottom">6</property>
-                                <property name="margin-start">12</property>
-                                <property name="margin-end">12</property>
+                              <object class="AdwActionRow" id="status_row">
+                                <property name="title">Waiting to start</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPreferencesRow" id="progress_row">
                                 <child>
-                                  <object class="GtkProgressBar" id="import_bar">
-                                    <property name="hexpand">true</property>
-                                    <property name="valign">3</property>
-                                    <property name="show-text">true</property>
+                                  <object class="GtkRevealer" id="progress_revealer">
+                                    <property name="transition-type">5</property>
+                                    <property name="transition-duration">250</property>
+                                    <child>
+                                      <object class="GtkBox">
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <property name="margin-start">12</property>
+                                        <property name="margin-end">12</property>
+                                        <child>
+                                          <object class="GtkProgressBar" id="import_bar">
+                                            <property name="hexpand">true</property>
+                                            <property name="valign">3</property>
+                                            <property name="show-text">true</property>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
                                   </object>
                                 </child>
                               </object>
                             </child>
                           </object>
                         </child>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwPreferencesGroup" id="results_group">
-                    <property name="title">Found games</property>
-                    <property name="visible">false</property>
-                    <child>
-                      <object class="AdwActionRow" id="select_all_row">
-                        <property name="title">Select all</property>
-                        <property name="activatable">true</property>
-                        <child type="suffix">
-                          <object class="GtkCheckButton" id="select_all_check">
-                            <property name="valign">3</property>
-                            <property name="active">true</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="results_group">
+                            <property name="title">Found games</property>
+                            <property name="visible">false</property>
+                            <child>
+                              <object class="AdwActionRow" id="select_all_row">
+                                <property name="title">Select all</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkCheckButton" id="select_all_check">
+                                    <property name="valign">3</property>
+                                    <property name="active">true</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="summary_group">
+                            <property name="visible">false</property>
                           </object>
                         </child>
                       </object>
                     </child>
                   </object>
                 </child>
-                <child>
-                  <object class="AdwPreferencesGroup" id="summary_group">
-                    <property name="visible">false</property>
+                <child type="bottom">
+                  <object class="GtkBox">
+                    <property name="halign">2</property>
+                    <property name="spacing">8</property>
+                    <property name="margin-top">10</property>
+                    <property name="margin-bottom">10</property>
+                    <property name="margin-start">18</property>
+                    <property name="margin-end">18</property>
+                    <child>
+                      <object class="GtkButton" id="cancel_button">
+                        <property name="label">Cancel</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="rescan_button">
+                        <property name="label">Scan again</property>
+                        <property name="visible">false</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="import_button">
+                        <property name="label">Import</property>
+                        <property name="sensitive">false</property>
+                        <style>
+                          <class name="suggested-action"/>
+                        </style>
+                      </object>
+                    </child>
                   </object>
                 </child>
               </object>
             </child>
           </object>
         </child>
-        <child type="bottom">
-          <object class="GtkBox">
-            <property name="halign">2</property>
-            <property name="spacing">8</property>
-            <property name="margin-top">10</property>
-            <property name="margin-bottom">10</property>
-            <property name="margin-start">18</property>
-            <property name="margin-end">18</property>
+        <child>
+          <object class="AdwNavigationPage" id="review_page">
+            <property name="title">Artwork</property>
+            <property name="tag">import-review</property>
             <child>
-              <object class="GtkButton" id="cancel_button">
-                <property name="label">Cancel</property>
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <property name="title-widget">
+                      <object class="AdwWindowTitle" id="review_title">
+                        <property name="title">Artwork</property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkScrolledWindow">
+                    <property name="vexpand">true</property>
+                    <property name="hscrollbar-policy">2</property>
+                    <child>
+                      <object class="GtkBox" id="review_content">
+                        <property name="orientation">1</property>
+                        <property name="spacing">12</property>
+                        <property name="margin-top">12</property>
+                        <property name="margin-bottom">12</property>
+                        <property name="margin-start">18</property>
+                        <property name="margin-end">18</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="review_group">
+                            <property name="title">Selected games</property>
+                            <property name="description">Click a game to change its artwork.</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwWrapBox" id="review_cards">
+                            <property name="align">0.5</property>
+                            <property name="child-spacing">10</property>
+                            <property name="line-spacing">10</property>
+                            <property name="halign">0</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child type="bottom">
+                  <object class="GtkBox">
+                    <property name="spacing">8</property>
+                    <property name="margin-top">10</property>
+                    <property name="margin-bottom">10</property>
+                    <property name="margin-start">18</property>
+                    <property name="margin-end">18</property>
+                    <child>
+                      <object class="GtkButton" id="review_back">
+                        <property name="label">Back</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="hexpand">true</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="review_import">
+                        <property name="label">Import</property>
+                        <style>
+                          <class name="suggested-action"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
               </object>
             </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwNavigationPage" id="artwork_page">
+            <property name="title">Artwork</property>
+            <property name="tag">import-artwork</property>
             <child>
-              <object class="GtkButton" id="rescan_button">
-                <property name="label">Scan again</property>
-                <property name="visible">false</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkButton" id="import_button">
-                <property name="label">Import</property>
-                <property name="sensitive">false</property>
-                <style>
-                  <class name="suggested-action"/>
-                </style>
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <property name="title-widget">
+                      <object class="AdwWindowTitle" id="artwork_title">
+                        <property name="title">Artwork</property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkScrolledWindow" id="artwork_scroller">
+                    <property name="vexpand">true</property>
+                    <property name="hscrollbar-policy">2</property>
+                    <child>
+                      <object class="GtkBox" id="artwork_content">
+                        <property name="orientation">1</property>
+                        <property name="spacing">12</property>
+                        <property name="margin-top">12</property>
+                        <property name="margin-bottom">12</property>
+                        <property name="margin-start">18</property>
+                        <property name="margin-end">18</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="artwork_group">
+                            <property name="title">Artwork</property>
+                            <property name="description">These images will be used for the game in your Steam library. Click an artwork to change its variant.</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="slots_host">
+                            <property name="orientation">1</property>
+                            <property name="margin-top">6</property>
+                            <property name="halign">0</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

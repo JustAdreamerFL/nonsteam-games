@@ -11,8 +11,11 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use crate::art_card::ArtCard;
+use crate::artwork_ui::{self, ArtworkCatalog};
 use crate::i18n::{tr, tr_args};
 use crate::{UiRefs, library, ui_builder, ui_common};
+use std::collections::BTreeMap;
 
 /// Widgets of the import sheet, kept together so the scan and import callbacks
 /// can reach them without capturing a dozen locals each.
@@ -31,6 +34,40 @@ struct ImportUi {
     cancel_button: gtk::Button,
     rescan_button: gtk::Button,
     import_button: gtk::Button,
+    navigation: adw::NavigationView,
+    import_title: adw::WindowTitle,
+    review_page: adw::NavigationPage,
+    review_title: adw::WindowTitle,
+    review_group: adw::PreferencesGroup,
+    review_cards: adw::WrapBox,
+    review_back: gtk::Button,
+    review_import: gtk::Button,
+    artwork_page: adw::NavigationPage,
+    artwork_title: adw::WindowTitle,
+    artwork_group: adw::PreferencesGroup,
+    slots_host: gtk::Box,
+}
+
+/// One game on the review page: its artwork catalog and the choices the user
+/// can still change before the import.
+struct ReviewGame {
+    name: String,
+    exe: String,
+    catalog: RefCell<Option<ArtworkCatalog>>,
+    choices: RefCell<BTreeMap<String, String>>,
+    card: RefCell<Option<ArtCard>>,
+    slots: RefCell<Vec<artwork_ui::SlotCard>>,
+    /// True while this game's artwork page is the visible one.
+    open: Cell<bool>,
+}
+
+/// What the import worker needs to write one game's artwork, copied out of
+/// the review page (the worker thread cannot hold the widgets).
+#[derive(Clone)]
+struct GameArtworkPlan {
+    exe: String,
+    catalog: Option<ArtworkCatalog>,
+    choices: BTreeMap<String, String>,
 }
 
 /// One found game with its row and check button, so a rescan can clear the
@@ -45,6 +82,10 @@ struct ImportState {
     importing: Cell<bool>,
     /// Guards the select-all <-> row check loop.
     updating_checks: Cell<bool>,
+    /// The games of the review page, rebuilt from the selection on every open.
+    review: RefCell<Vec<Rc<ReviewGame>>>,
+    /// The slots grid of the artwork page, replaced whenever a card is opened.
+    slots_grid: RefCell<Option<artwork_ui::SlotGrid>>,
 }
 
 enum ScanMsg {
@@ -103,6 +144,18 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         cancel_button: builder.object("cancel_button").expect("cancel button"),
         rescan_button: builder.object("rescan_button").expect("rescan button"),
         import_button: builder.object("import_button").expect("import button"),
+        navigation: builder.object("import_nav").expect("import navigation"),
+        import_title: builder.object("import_title").expect("import title"),
+        review_page: builder.object("review_page").expect("review page"),
+        review_title: builder.object("review_title").expect("review title"),
+        review_group: builder.object("review_group").expect("review group"),
+        review_cards: builder.object("review_cards").expect("review cards"),
+        review_back: builder.object("review_back").expect("review back"),
+        review_import: builder.object("review_import").expect("review import"),
+        artwork_page: builder.object("artwork_page").expect("artwork page"),
+        artwork_title: builder.object("artwork_title").expect("artwork title"),
+        artwork_group: builder.object("artwork_group").expect("artwork group"),
+        slots_host: builder.object("slots_host").expect("slots host"),
     });
     let state = Rc::new(ImportState {
         rows: RefCell::new(Vec::new()),
@@ -110,6 +163,8 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         scan_token: Cell::new(0),
         importing: Cell::new(false),
         updating_checks: Cell::new(false),
+        review: RefCell::new(Vec::new()),
+        slots_grid: RefCell::new(None),
     });
 
     ui.cancel_button.set_label(&tr("Cancel"));
@@ -124,6 +179,32 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         "Searches this computer for games installed outside Steam. Only Steam games are skipped.",
     )));
     dialog.set_title(&tr("Import games from disk"));
+    ui.import_title.set_title(&tr("Import games from disk"));
+    ui.review_title.set_title(&tr("Artwork"));
+    ui.review_group.set_title(&tr("Selected games"));
+    ui.review_group
+        .set_description(Some(&tr("Click a game to change its artwork.")));
+    ui.artwork_title.set_title(&tr("Artwork"));
+    ui.artwork_group.set_description(Some(&tr(
+        "These images will be used for the game in your Steam library. Click an artwork to change its variant.",
+    )));
+    ui.review_back.set_label(&tr("Back"));
+    ui.review_import.set_label(&tr("Import"));
+    // Pages have their own heights: follow the visible page with the sheet.
+    ui.navigation.connect_pushed({
+        let dialog = dialog.clone();
+        move |_| {
+            ui_common::hold_dialog_height(&dialog);
+            ui_common::fit_dialog_to_content_later(&dialog);
+        }
+    });
+    ui.navigation.connect_popped({
+        let dialog = dialog.clone();
+        move |_, _| {
+            ui_common::release_height_floor(&dialog);
+            ui_common::fit_dialog_to_content_later(&dialog);
+        }
+    });
 
     ui.cancel_button.connect_clicked({
         let state = state.clone();
@@ -163,7 +244,32 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         let ui = ui.clone();
         let refs = refs.clone();
         let state = state.clone();
-        move |_| import_selected(&ui, &refs, &state)
+        move |_| open_review(&ui, &refs, &state)
+    });
+    ui.review_back.connect_clicked({
+        let navigation = ui.navigation.clone();
+        move |_| {
+            navigation.pop();
+        }
+    });
+    ui.review_import.connect_clicked({
+        let ui = ui.clone();
+        let refs = refs.clone();
+        let state = state.clone();
+        move |_| {
+            let plan: Vec<GameArtworkPlan> = state
+                .review
+                .borrow()
+                .iter()
+                .map(|game| GameArtworkPlan {
+                    exe: game.exe.clone(),
+                    catalog: game.catalog.borrow().clone(),
+                    choices: game.choices.borrow().clone(),
+                })
+                .collect();
+            ui.navigation.pop_to_tag("import-list");
+            import_selected(&ui, &refs, &state, plan);
+        }
     });
     ui.select_all.connect_toggled({
         let ui = ui.clone();
@@ -229,6 +335,271 @@ fn show_progress(ui: &ImportUi) {
 fn hide_progress(ui: &ImportUi) {
     ui.progress_revealer.set_reveal_child(false);
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
+}
+
+/// Build the review page for the checked games: one card per game, its
+/// artwork catalog loading in the background, and the choices still editable
+/// before the import really runs.
+fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
+    let selected: Vec<(String, String)> = state
+        .rows
+        .borrow()
+        .iter()
+        .filter(|(_, _, check)| check.is_active())
+        .map(|(game, _, _)| (game.name.clone(), game.exe.to_string_lossy().into_owned()))
+        .collect();
+    if selected.is_empty() {
+        return;
+    }
+    while let Some(child) = ui.review_cards.first_child() {
+        child.unparent();
+    }
+    let mut games: Vec<Rc<ReviewGame>> = Vec::new();
+    for (name, exe) in selected {
+        let game = Rc::new(ReviewGame {
+            name,
+            exe,
+            catalog: RefCell::new(None),
+            choices: RefCell::new(BTreeMap::new()),
+            card: RefCell::new(None),
+            slots: RefCell::new(Vec::new()),
+            open: Cell::new(false),
+        });
+        let card = ArtCard::portraited(&game.name, &tr("Artwork"));
+        card.pin_caption();
+        card.set_portrait_size(140, 210);
+        card.show_spinner();
+        card.connect_clicked({
+            let ui = ui.clone();
+            let state = state.clone();
+            let game = game.clone();
+            move || open_artwork_page(&ui, &state, &game)
+        });
+        ui.review_cards.append(&card.button());
+        game.card.replace(Some(card));
+        games.push(game);
+    }
+    ui.review_import.set_label(&tr_args(
+        "Import selected games ({count})",
+        &[("count", &games.len().to_string())],
+    ));
+    ui.navigation.push(&ui.review_page);
+    load_review_catalogs(&games);
+    let _ = refs;
+    // Rig hook: confirm the review without a mouse. The catalogs have arrived
+    // by the time it fires, so the import reads the reviewed choices.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_REVIEW_AUTO").is_some() {
+        let button = ui.review_import.clone();
+        glib::timeout_add_seconds_local_once(6, move || button.emit_clicked());
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_ARTWORK").is_some()
+        && let Some(first) = games.first()
+    {
+        open_artwork_page(ui, state, first);
+    }
+}
+
+/// Resolve the artwork catalog of every review game on worker threads (the
+/// lookups are network bound) and fill the cards as the answers arrive.
+fn load_review_catalogs(games: &[Rc<ReviewGame>]) {
+    if games.is_empty() {
+        return;
+    }
+    let (sender, receiver) = mpsc::channel::<(usize, Result<ArtworkCatalog, String>)>();
+    for (index, game) in games.iter().enumerate() {
+        let sender = sender.clone();
+        let name = game.name.clone();
+        thread::spawn(move || {
+            let _ = sender.send((index, artwork_ui::load_catalog(&name, None, false)));
+        });
+    }
+    let games = games.to_vec();
+    let mut pending = games.len();
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        let _sender = &sender;
+        loop {
+            match receiver.try_recv() {
+                Ok((index, result)) => {
+                    pending -= 1;
+                    if let Ok(catalog) = result {
+                        let game = &games[index];
+                        let mut choices = game.choices.borrow_mut();
+                        artwork_ui::seed_default_choices(&catalog, &mut choices);
+                        drop(choices);
+                        game.catalog.replace(Some(catalog));
+                        refresh_review_card(game);
+                        if game.open.get() {
+                            refresh_artwork_slots(game);
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return glib::ControlFlow::Break,
+            }
+        }
+        if pending == 0 {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+}
+
+/// Show the chosen portrait on a review card, the same URL the import would
+/// write for that slot.
+fn refresh_review_card(game: &ReviewGame) {
+    let Some(card) = game.card.borrow().clone() else {
+        return;
+    };
+    let catalog = game.catalog.borrow().clone();
+    let choices = game.choices.borrow().clone();
+    let url = catalog
+        .as_ref()
+        .and_then(|catalog| artwork_ui::selected_url(catalog, &choices, "portrait"));
+    match url {
+        Some(url) => {
+            if let Some(texture) = ui_common::cached_texture(&url) {
+                card.show_texture(Some(&texture));
+            } else {
+                card.show_spinner();
+                let card = card.clone();
+                ui_common::load_texture_async(url, move |texture| {
+                    card.show_texture(texture.as_ref())
+                });
+            }
+        }
+        None => card.show_placeholder(&game.name),
+    }
+}
+
+/// Open one game's artwork page, with a fresh set of slot cards bound to that
+/// game and the variant picker available on top of the page.
+fn open_artwork_page(ui: &Rc<ImportUi>, state: &Rc<ImportState>, game: &Rc<ReviewGame>) {
+    for other in state.review.borrow().iter() {
+        other.open.set(Rc::ptr_eq(other, game));
+    }
+    ui.artwork_title.set_title(&game.name);
+    ui.artwork_group.set_title(&game.name);
+    // The grid is replaced whole: a reused one would keep the slot cards of
+    // the previously opened game alive in its child list.
+    if let Some(old) = state.slots_grid.borrow_mut().take() {
+        old.unparent();
+    }
+    game.slots.borrow_mut().clear();
+    let grid = artwork_ui::SlotGrid::new();
+    ui.slots_host.append(&grid);
+    *state.slots_grid.borrow_mut() = Some(grid.clone());
+    for spec in artwork_ui::slot_specs().iter() {
+        let key = spec.key.to_string();
+        let game_for_click = game.clone();
+        let dialog = ui.dialog.downgrade();
+        let navigation = ui.navigation.downgrade();
+        let card = artwork_ui::slot_card(spec.key, move || {
+            let (Some(dialog), Some(navigation)) = (dialog.upgrade(), navigation.upgrade()) else {
+                return;
+            };
+            let Some(catalog) = game_for_click.catalog.borrow().clone() else {
+                return;
+            };
+            let current = game_for_click
+                .choices
+                .borrow()
+                .get(&key)
+                .map(|url| artwork_ui::PickerCurrent::from_url(url));
+            let on_pick: Rc<dyn Fn(String)> = {
+                let game = game_for_click.clone();
+                let key = key.clone();
+                Rc::new(move |url| {
+                    game.choices.borrow_mut().insert(key.clone(), url);
+                    refresh_artwork_slots(&game);
+                    refresh_review_card(&game);
+                })
+            };
+            let on_preview: artwork_ui::PreviewChangeFn = Rc::new(|_| {});
+            artwork_ui::open_picker_page(
+                &navigation,
+                &dialog,
+                &key,
+                Some(&catalog),
+                current,
+                on_pick,
+                on_preview,
+                true,
+            );
+        });
+        game.slots.borrow_mut().push(card.clone());
+        grid.add_card(&card.button());
+    }
+    refresh_artwork_slots(game);
+    ui.navigation.push(&ui.artwork_page);
+}
+
+fn refresh_artwork_slots(game: &ReviewGame) {
+    let catalog = game.catalog.borrow().clone();
+    let choices = game.choices.borrow().clone();
+    for card in game.slots.borrow().iter() {
+        card.show(catalog.as_ref(), &choices);
+    }
+}
+
+/// The review plan entry for an executable, compared the same way the Steam
+/// import compares shortcuts (trimmed, without surrounding quotes).
+fn plan_for_exe<'a>(plan: &'a [GameArtworkPlan], exe: &str) -> Option<&'a GameArtworkPlan> {
+    let exe = exe.trim().trim_matches('"');
+    plan.iter()
+        .find(|plan| plan.exe.trim().trim_matches('"') == exe)
+}
+
+/// Write the artwork the review page settled on for this game, or the
+/// automatic artwork when its catalog never arrived. Returns true when the
+/// artwork could not be fully written.
+fn write_game_artwork(
+    plan: Option<&GameArtworkPlan>,
+    appid: u32,
+    name: &str,
+    exe: &str,
+    grid: &std::path::Path,
+) -> bool {
+    let reviewed = plan.and_then(|plan| {
+        plan.catalog
+            .as_ref()
+            .map(|catalog| (catalog, &plan.choices))
+    });
+    if let Some((catalog, choices)) = reviewed {
+        let results = artwork::build_assets(
+            &catalog.art,
+            appid,
+            grid,
+            catalog.store_id,
+            choices,
+            None,
+            Some(&catalog.native),
+            true,
+        );
+        artwork::remember_artwork_tags(appid, &results, choices);
+        let failed = results
+            .iter()
+            .any(|result| result.path.is_none() && !result.error.is_empty());
+        if failed {
+            artwork::generate_placeholder_art(name, appid, grid);
+        }
+        return failed;
+    }
+    let library_game = steam::LibraryGame {
+        appid,
+        name: name.to_string(),
+        exe: exe.to_string(),
+        icon: grid.join(format!("{appid}_icon.png")),
+        portrait: None,
+        wide: None,
+        hero: None,
+    };
+    let messages = artwork::ensure_artwork(&library_game, true);
+    messages
+        .iter()
+        .any(|line| line.contains(": FAIL") || line.ends_with(": no source"))
 }
 
 fn start_scan(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
@@ -423,12 +794,19 @@ fn finish_scan(
     update_import_button(ui, state);
     hide_progress(ui);
     #[cfg(debug_assertions)]
-    if std::env::var("NONSTEAM_TEST_IMPORT_AUTO").is_ok_and(|value| value != "0") {
+    if std::env::var_os("NONSTEAM_TEST_OPEN_REVIEW").is_some() {
         let ui = ui.clone();
         let refs = refs.clone();
         let state = state.clone();
         glib::timeout_add_local_once(Duration::from_millis(300), move || {
-            import_selected(&ui, &refs, &state)
+            open_review(&ui, &refs, &state)
+        });
+    } else if std::env::var("NONSTEAM_TEST_IMPORT_AUTO").is_ok_and(|value| value != "0") {
+        let ui = ui.clone();
+        let refs = refs.clone();
+        let state = state.clone();
+        glib::timeout_add_local_once(Duration::from_millis(300), move || {
+            import_selected(&ui, &refs, &state, Vec::new())
         });
     }
     let _ = refs;
@@ -453,7 +831,12 @@ fn update_import_button(ui: &ImportUi, state: &ImportState) {
     }
 }
 
-fn import_selected(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
+fn import_selected(
+    ui: &Rc<ImportUi>,
+    refs: &Rc<UiRefs>,
+    state: &Rc<ImportState>,
+    plan: Vec<GameArtworkPlan>,
+) {
     if state.importing.get() {
         return;
     }
@@ -503,7 +886,7 @@ fn import_selected(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>
 
     let (sender, receiver) = mpsc::channel::<ImportMsg>();
     thread::spawn(move || {
-        let result = import_games_with_artwork(&selected, &sender, live);
+        let result = import_games_with_artwork(&selected, &sender, live, plan);
         let _ = sender.send(ImportMsg::Done(Box::new(result)));
     });
 
@@ -549,9 +932,10 @@ fn import_games_with_artwork(
     selected: &[(String, String)],
     sender: &mpsc::Sender<ImportMsg>,
     live: bool,
+    plan: Vec<GameArtworkPlan>,
 ) -> Result<ImportSummary, String> {
     if live {
-        return import_games_live(selected, sender);
+        return import_games_live(selected, sender, &plan);
     }
     let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
     let user = paths::active_user(&root, None);
@@ -572,20 +956,14 @@ fn import_games_with_artwork(
             total,
             name: game.name.clone(),
         });
-        let library_game = steam::LibraryGame {
-            appid: game.appid,
-            name: game.name.clone(),
-            exe: game.exe.clone(),
-            icon: imported.grid_dir.join(format!("{}_icon.png", game.appid)),
-            portrait: None,
-            wide: None,
-            hero: None,
-        };
-        let messages = artwork::ensure_artwork(&library_game, true);
-        if messages
-            .iter()
-            .any(|line| line.contains(": FAIL") || line.ends_with(": no source"))
-        {
+        let game_plan = plan_for_exe(&plan, &game.exe);
+        if write_game_artwork(
+            game_plan,
+            game.appid,
+            &game.name,
+            &game.exe,
+            &imported.grid_dir,
+        ) {
             artwork_failed += 1;
         }
     }
@@ -610,6 +988,7 @@ fn import_games_with_artwork(
 fn import_games_live(
     selected: &[(String, String)],
     sender: &mpsc::Sender<ImportMsg>,
+    plan: &[GameArtworkPlan],
 ) -> Result<ImportSummary, String> {
     let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
     let user = paths::active_user(&root, None);
@@ -658,20 +1037,7 @@ fn import_games_live(
             }
             thread::sleep(Duration::from_millis(100));
         }
-        let library_game = steam::LibraryGame {
-            appid,
-            name: name.clone(),
-            exe: exe.clone(),
-            icon: grid.join(format!("{appid}_icon.png")),
-            portrait: None,
-            wide: None,
-            hero: None,
-        };
-        let messages = artwork::ensure_artwork(&library_game, true);
-        if messages
-            .iter()
-            .any(|line| line.contains(": FAIL") || line.ends_with(": no source"))
-        {
+        if write_game_artwork(plan_for_exe(plan, &exe), appid, &name, &exe, &grid) {
             artwork_failed += 1;
         }
         let _ = live_artwork::apply_all_installed(appid, &grid);
