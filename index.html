@@ -13,7 +13,7 @@
   <meta property="og:title" content="nonsteam games">
   <meta property="og:description" content="Add non-Steam games to Steam with high-quality library artwork.">
   <meta property="og:url" content="https://justadreamerfl.github.io/nonsteam-games/">
-  <meta property="og:image" content="https://justadreamerfl.github.io/nonsteam-games/assets/library-light.png">
+  <meta property="og:image" content="https://justadreamerfl.github.io/nonsteam-games/assets/screenshot-light.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
@@ -21,23 +21,7 @@
   <style>
     /* Page-specific additions on top of shared/adwaita.css. */
     :root {
-      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 426px) * 1.27)));
-    }
-
-    .window-body {
-      background: #efeff0;
-    }
-
-    .window-body img {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      .window-body {
-        background: #202024;
-      }
+      --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 368px) * 1.14)));
     }
   </style>
 </head>
@@ -51,25 +35,9 @@
       <img class="app-icon" src="assets/icon.svg" width="128" height="128" alt="nonsteam games">
       <h1 class="title">nonsteam games</h1>
     </header>
-    <figure class="window">
-      <div class="window-bar">
-        <span class="window-title">nonsteam games</span>
-        <div class="window-controls">
-          <span class="control minimize" aria-hidden="true">
-            <svg viewBox="0 0 12 12"><path d="M2.5 6h7"/></svg>
-          </span>
-          <span class="control maximize" aria-hidden="true">
-            <svg viewBox="0 0 12 12"><rect x="2.75" y="2.75" width="6.5" height="6.5" rx="1"/></svg>
-          </span>
-          <span class="control close" aria-hidden="true">
-            <svg viewBox="0 0 12 12"><path d="m3.25 3.25 5.5 5.5M8.75 3.25l-5.5 5.5"/></svg>
-          </span>
-        </div>
-      </div>
-      <div class="window-body scheme-swap">
-        <img class="light-only" src="assets/library-light.png" width="905" height="712" alt="nonsteam games library with six game artwork cards" draggable="false">
-        <img class="dark-only" src="assets/library-dark.png" width="905" height="712" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
-      </div>
+    <figure class="shot plain">
+      <img class="light-only" src="assets/screenshot-light.png" width="921" height="810" alt="nonsteam games library with six game artwork cards" draggable="false">
+      <img class="dark-only" src="assets/screenshot-dark.png" width="921" height="810" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
     </figure>
     <p class="tagline" data-i18n="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
     <div class="actions">
