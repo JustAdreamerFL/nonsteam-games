@@ -2,7 +2,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::{artwork, paths, scan, steam};
+use nonsteam_core::{artwork, live_artwork, paths, scan, steam};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -76,6 +76,9 @@ struct ImportSummary {
     skipped: usize,
     artwork_failed: usize,
     shortcuts_path: PathBuf,
+    /// True when the shortcuts were added through Steam's live API because
+    /// Steam was running, instead of being written to shortcuts.vdf.
+    live: bool,
 }
 
 pub fn open_import_dialog(refs: &Rc<UiRefs>) {
@@ -234,20 +237,20 @@ fn start_scan(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
     }
     let token = state.scan_token.get() + 1;
     state.scan_token.set(token);
+    // Stop the previous walk, if one is still running: its poll loop is
+    // dropped by the token check, but the worker thread would keep walking
+    // to the end for nothing.
+    state.cancel.borrow().store(true, Ordering::Relaxed);
     let cancel = Arc::new(AtomicBool::new(false));
     *state.cancel.borrow_mut() = cancel.clone();
-    // Remove the previous result rows through the group, never by unparenting
-    // them: a direct unparent leaves the internal list box with a dangling
-    // last row and the next row insert trips GTK criticals (and crashes the
-    // app). The rows leave the vec first so no borrow is held while the group
-    // signals run.
-    let old_rows: Vec<GameRow> = state.rows.borrow_mut().drain(..).collect();
-    for (_, row, _) in old_rows {
-        ui.results_group.remove(&row);
+    // Keep the previous results on screen, dimmed, while the new scan runs.
+    // Clearing the list here shrank the sheet and then grew it back when the
+    // scan finished, which read as a bounce, and an empty stretched list is
+    // worse than the old one. finish_scan replaces the rows.
+    if ui.results_group.is_visible() {
+        ui.results_group.set_sensitive(false);
     }
-    ui.results_group.set_visible(false);
     ui.summary_group.set_visible(false);
-    ui.select_all.set_active(true);
     show_progress(ui);
     ui.bar.set_fraction(0.0);
     ui.bar.set_text(None);
@@ -353,12 +356,24 @@ fn finish_scan(
 ) {
     ui.cancel_button.set_visible(false);
     ui.rescan_button.set_visible(true);
+    ui.results_group.set_sensitive(true);
     if outcome.cancelled {
         ui.status_row.set_title(&tr("Scan cancelled."));
         ui.status_row.set_subtitle("");
         hide_progress(ui);
+        update_import_button(ui, state);
         return;
     }
+    // Replace the dimmed rows of the previous scan with the fresh ones. The
+    // rows leave the vec first so no borrow is held while the group signals
+    // run, and they are removed through the group, never unparented: a direct
+    // unparent leaves the internal list box with a dangling last row and the
+    // next insert trips GTK criticals (and crashes the app).
+    let old_rows: Vec<GameRow> = state.rows.borrow_mut().drain(..).collect();
+    for (_, row, _) in old_rows {
+        ui.results_group.remove(&row);
+    }
+    ui.select_all.set_active(true);
     let seconds = outcome.stats.walk_seconds + outcome.stats.filter_seconds;
     ui.status_row.set_subtitle(&tr_args(
         "{exes} executables checked in {seconds} s",
@@ -369,6 +384,7 @@ fn finish_scan(
     ));
     if outcome.games.is_empty() {
         ui.status_row.set_title(&tr("No games found."));
+        ui.results_group.set_visible(false);
         hide_progress(ui);
         return;
     }
@@ -451,10 +467,26 @@ fn import_selected(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>
     if selected.is_empty() {
         return;
     }
-    if paths::steam_running() {
-        ui_common::toast(&ui.toast, &tr("Steam is running. Close it first."));
+    // While Steam runs the shortcut list can only be changed through Steam
+    // itself (live artwork), exactly like the single game Add flow: Steam
+    // keeps shortcuts.vdf in memory and rewrites it on exit.
+    let steam_running = paths::steam_running();
+    if steam_running && !live_artwork::enabled() {
+        ui_common::toast(
+            &ui.toast,
+            &tr("Steam is running. Close it first or enable live artwork in Preferences."),
+        );
         return;
     }
+    if steam_running && !live_artwork::probe() {
+        ui_common::toast(
+            &ui.toast,
+            &tr("Steam is running without live artwork. Restart Steam once or close it first."),
+        );
+        return;
+    }
+    // Past the two checks, a running Steam means the live route.
+    let live = steam_running;
     state.importing.set(true);
     ui.import_button.set_sensitive(false);
     ui.rescan_button.set_sensitive(false);
@@ -471,7 +503,7 @@ fn import_selected(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>
 
     let (sender, receiver) = mpsc::channel::<ImportMsg>();
     thread::spawn(move || {
-        let result = import_games_with_artwork(&selected, &sender);
+        let result = import_games_with_artwork(&selected, &sender, live);
         let _ = sender.send(ImportMsg::Done(Box::new(result)));
     });
 
@@ -509,13 +541,18 @@ fn import_selected(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>
     });
 }
 
-/// Write every selected game to Steam in one shortcuts.vdf pass, then fetch
-/// the artwork for each new shortcut. Runs on a worker thread and reports per
-/// game progress, because artwork downloads dominate the time.
+/// Write every selected game to Steam, then fetch the artwork for each new
+/// shortcut. Runs on a worker thread and reports per game progress, because
+/// artwork downloads dominate the time. With Steam running the shortcuts go
+/// through Steam's live API instead of the shortcuts.vdf file.
 fn import_games_with_artwork(
     selected: &[(String, String)],
     sender: &mpsc::Sender<ImportMsg>,
+    live: bool,
 ) -> Result<ImportSummary, String> {
+    if live {
+        return import_games_live(selected, sender);
+    }
     let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
     let user = paths::active_user(&root, None);
     let games: Vec<steam::ImportGame> = selected
@@ -562,6 +599,94 @@ fn import_games_with_artwork(
         skipped: imported.skipped.len(),
         artwork_failed,
         shortcuts_path: imported.shortcuts_path,
+        live: false,
+    })
+}
+
+/// The same import while Steam is running: each shortcut is added through
+/// Steam's own live API (the CEF debug port), so Steam persists it instead of
+/// dropping it on exit, and the artwork is pushed live right after the files
+/// are written. Steam allocates the app id itself here.
+fn import_games_live(
+    selected: &[(String, String)],
+    sender: &mpsc::Sender<ImportMsg>,
+) -> Result<ImportSummary, String> {
+    let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
+    let user = paths::active_user(&root, None);
+    let config = paths::config_dir(&root, user.as_deref())
+        .ok_or_else(|| tr("No Steam user config found"))?;
+    let shortcuts_path = config.join("shortcuts.vdf");
+    let grid = paths::grid_dir(&config);
+    paths::ensure_dir(&grid).map_err(|error| format!("{error:#}"))?;
+    let total = selected.len();
+    let mut added = 0usize;
+    let mut skipped = 0usize;
+    let mut artwork_failed = 0usize;
+    for (index, (name, exe)) in selected.iter().enumerate() {
+        let name = name.trim().to_string();
+        let exe = exe.trim().trim_matches('"').to_string();
+        if name.is_empty() || exe.is_empty() {
+            continue;
+        }
+        let _ = sender.send(ImportMsg::Progress {
+            done: index,
+            total,
+            name: name.clone(),
+        });
+        // Steam flushed the shortcuts added so far, so this also catches games
+        // added earlier in this very loop.
+        let entries = steam::read_shortcuts(&shortcuts_path).unwrap_or_default();
+        if !steam::duplicate_shortcut_appids(&entries, &exe, &name).is_empty() {
+            // Already there: the file import skips these too.
+            skipped += 1;
+            continue;
+        }
+        let start_dir = std::path::Path::new(&exe)
+            .parent()
+            .map(|parent| parent.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let appid = live_artwork::add_shortcut_live(&name, &exe, &start_dir, "")
+            .map_err(|error| format!("{name}: {error:#}"))?;
+        added += 1;
+        // Steam persists the new shortcut right after AddShortcut; wait for
+        // that flush so the library refresh at the end sees the card.
+        for _ in 0..30 {
+            if let Ok(entries) = steam::read_shortcuts(&shortcuts_path)
+                && entries.iter().any(|(id, _)| *id == appid)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let library_game = steam::LibraryGame {
+            appid,
+            name: name.clone(),
+            exe: exe.clone(),
+            icon: grid.join(format!("{appid}_icon.png")),
+            portrait: None,
+            wide: None,
+            hero: None,
+        };
+        let messages = artwork::ensure_artwork(&library_game, true);
+        if messages
+            .iter()
+            .any(|line| line.contains(": FAIL") || line.ends_with(": no source"))
+        {
+            artwork_failed += 1;
+        }
+        let _ = live_artwork::apply_all_installed(appid, &grid);
+    }
+    let _ = sender.send(ImportMsg::Progress {
+        done: total,
+        total,
+        name: String::new(),
+    });
+    Ok(ImportSummary {
+        added,
+        skipped,
+        artwork_failed,
+        shortcuts_path,
+        live: true,
     })
 }
 
@@ -582,6 +707,9 @@ fn finish_import(
                     "All selected games are already in Steam ({count}).",
                     &[("count", &skipped.to_string())],
                 ),
+                (added, 0) if summary.live => {
+                    tr_args("Imported games: {count}.", &[("count", &added.to_string())])
+                }
                 (added, 0) => tr_args(
                     "Imported games: {count}. Start Steam to see them.",
                     &[("count", &added.to_string())],
