@@ -77,24 +77,68 @@ pub struct ArtworkCatalog {
     pub sgdb_game: Option<SgdbGame>,
 }
 
+/// An explicit match picked in the Add wizard: a Steam store result or a
+/// SteamGridDB game, told apart by `source`.
+#[derive(Clone, Copy, Debug)]
+pub struct MatchPick {
+    pub id: u64,
+    pub source: artwork::MatchSource,
+}
+
+/// What an explicit match means for the two artwork sources.
+#[derive(Clone, Copy, Debug)]
+enum MatchLookup {
+    /// No explicit pick: the name decides, the stored Steam id is a fallback.
+    Auto { stored: Option<u64> },
+    /// A Steam store appid picked by the user.
+    Explicit { id: Option<u64> },
+    /// A SteamGridDB game picked by the user: there may be no Steam appid.
+    Sgdb(u64),
+}
+
 pub fn load_catalog(
     name: &str,
     requested_store: Option<u64>,
     explicit_store: bool,
 ) -> Result<ArtworkCatalog, String> {
+    let lookup = if explicit_store {
+        MatchLookup::Explicit {
+            id: requested_store,
+        }
+    } else {
+        MatchLookup::Auto {
+            stored: requested_store,
+        }
+    };
+    load_catalog_with(name, lookup)
+}
+
+/// Catalog for a match picked in the Add wizard. A SteamGridDB pick resolves
+/// that game directly, without needing a Steam appid for it, so a game that
+/// is not on Steam still gets its artwork.
+pub fn load_catalog_for_pick(name: &str, pick: MatchPick) -> Result<ArtworkCatalog, String> {
+    load_catalog_with(
+        name,
+        match pick.source {
+            artwork::MatchSource::Steam => MatchLookup::Explicit { id: Some(pick.id) },
+            artwork::MatchSource::Sgdb => MatchLookup::Sgdb(pick.id),
+        },
+    )
+}
+
+fn load_catalog_with(name: &str, lookup: MatchLookup) -> Result<ArtworkCatalog, String> {
     // An explicit match (the Add Game match card or the Edit match picker)
     // decides for both artwork sources. Without one, the shortcut name decides
     // first and the stored Steam match is only a fallback for names that do
     // not identify a game.
-    let name_store = if explicit_store {
-        None
-    } else {
-        artwork::find_steam_game(name).map(|item| item.id)
+    let name_store = match lookup {
+        MatchLookup::Auto { .. } => artwork::find_steam_game(name).map(|item| item.id),
+        _ => None,
     };
-    let store_id = if explicit_store {
-        requested_store
-    } else {
-        name_store.or(requested_store)
+    let store_id = match lookup {
+        MatchLookup::Auto { stored } => name_store.or(stored),
+        MatchLookup::Explicit { id } => id,
+        MatchLookup::Sgdb(_) => None,
     };
     // Independent network lookups run together: Steam details, Steam CDN
     // artwork and the SteamGridDB game lookup otherwise each wait for the
@@ -108,10 +152,10 @@ pub fn load_catalog(
             scope.spawn(move || store_id.map(artwork::steam_library_art).unwrap_or_default());
         let sgdb_handle = scope.spawn(move || {
             if has_sgdb {
-                if explicit_store {
-                    sgdb::game_for_explicit(name, store_id)
-                } else {
-                    sgdb::game_for(name, store_id)
+                match lookup {
+                    MatchLookup::Sgdb(id) => sgdb::game_by_id(id),
+                    MatchLookup::Explicit { id } => sgdb::game_for_explicit(name, id),
+                    MatchLookup::Auto { .. } => sgdb::game_for(name, store_id),
                 }
             } else {
                 None

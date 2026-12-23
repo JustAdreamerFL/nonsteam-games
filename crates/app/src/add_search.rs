@@ -1,4 +1,4 @@
-//! Full Steam store search used when the automatic match is wrong.
+//! Full game search used when the automatic match is wrong.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -15,6 +15,7 @@ use crate::ui_common;
 pub fn build_search_page(
     dialog: &adw::Dialog,
     initial_query: &str,
+    on_query: Rc<dyn Fn(&str)>,
     on_pick: Rc<dyn Fn(artwork::SearchResult)>,
 ) -> adw::NavigationPage {
     let builder = ui_builder("add-search");
@@ -26,11 +27,11 @@ pub fn build_search_page(
         builder.object("results_group").expect("results group");
     let results_spinner: adw::Spinner = builder.object("results_spinner").expect("results spinner");
 
-    page.set_title(&tr("Search Steam"));
-    search_title.set_title(&tr("Search Steam"));
-    search_group.set_title(&tr("Search Steam"));
+    page.set_title(&tr("Search games"));
+    search_title.set_title(&tr("Search games"));
+    search_group.set_title(&tr("Search games"));
     search_group.set_description(Some(&tr(
-        "Type a game name and press Enter to search the Steam store.",
+        "Type a game name and press Enter to search for it.",
     )));
     query_row.set_title(&tr("Game name"));
     // GNOME HIG: a search field carries the magnifier, so the stock apply tick
@@ -86,7 +87,7 @@ pub fn build_search_page(
             let results_spinner = results_spinner.clone();
             let query_row_for_result = query_row.clone();
             ui_common::run_async(
-                move || artwork::search_store(&query, 40),
+                move || artwork::search_games(&query, 40),
                 move |result| {
                     if generation.get() != current {
                         return;
@@ -137,6 +138,10 @@ pub fn build_search_page(
         let run_search = run_search.clone();
         move |_| run_search()
     });
+    // The search field edits the same name the shortcut is saved with: what
+    // the user types here is what the next page and the library entry get,
+    // not a copy that is thrown away when a result is picked.
+    query_row.connect_changed(move |row| on_query(&row.text()));
     // The apply signal does not fire on Enter in this libadwaita build (the
     // same bug the name row had), so Return is caught on the row itself.
     crate::flow_keys::install_return_action(&query_row, {

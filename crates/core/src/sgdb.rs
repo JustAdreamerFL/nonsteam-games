@@ -160,9 +160,7 @@ pub fn autocomplete(term: &str) -> Result<Vec<SgdbGame>> {
         .collect())
 }
 
-pub fn game_by_steam(steam_id: u64) -> Option<SgdbGame> {
-    let value = get(&format!("/games/steam/{steam_id}"), &[]).ok()?;
-    let data = value.get("data")?;
+fn parse_game(data: &Value) -> Option<SgdbGame> {
     Some(SgdbGame {
         id: data.get("id")?.as_u64()?,
         name: data.get("name")?.as_str()?.to_string(),
@@ -171,6 +169,102 @@ pub fn game_by_steam(steam_id: u64) -> Option<SgdbGame> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     })
+}
+
+pub fn game_by_steam(steam_id: u64) -> Option<SgdbGame> {
+    let value = get(&format!("/games/steam/{steam_id}"), &[]).ok()?;
+    parse_game(value.get("data")?)
+}
+
+/// SteamGridDB game by its own id, for a pick that came from the SGDB search
+/// and therefore has no Steam appid behind it.
+pub fn game_by_id(game_id: u64) -> Option<SgdbGame> {
+    let value = get(&format!("/games/id/{game_id}"), &[]).ok()?;
+    parse_game(value.get("data")?)
+}
+
+/// Insert word boundaries into a run-together name: camel case and the
+/// letter/digit edges ("ForzaHorizon4" -> "Forza Horizon 4"). The SGDB search
+/// matches literal words, so the executable-style name has to be respaced
+/// before it can find the store title.
+pub fn spaced_variant(term: &str) -> String {
+    let mut out = String::with_capacity(term.len() + 8);
+    let mut previous: Option<char> = None;
+    for ch in term.chars() {
+        if let Some(prev) = previous {
+            let boundary = (ch.is_uppercase() && (prev.is_lowercase() || prev.is_ascii_digit()))
+                || (ch.is_ascii_digit() && prev.is_alphabetic())
+                || (ch.is_alphabetic() && prev.is_ascii_digit());
+            if boundary && !out.ends_with(' ') {
+                out.push(' ');
+            }
+        }
+        out.push(ch);
+        previous = Some(ch);
+    }
+    out
+}
+
+fn search_rank(query: &str, candidate: &str) -> u8 {
+    let wanted = name_key(query);
+    if !wanted.is_empty() && wanted == name_key(candidate) {
+        return 0;
+    }
+    let query_tokens = name_tokens(query);
+    let candidate_tokens = name_tokens(candidate);
+    if !query_tokens.is_empty()
+        && candidate_tokens.len() >= query_tokens.len()
+        && candidate_tokens[..query_tokens.len()] == query_tokens[..]
+    {
+        return 1;
+    }
+    2
+}
+
+/// Search SteamGridDB by name. This is the catalogue the Add flow trusts:
+/// it knows games that were never on Steam, and it needs no Steam appid.
+/// The run-together spelling is searched too, so an executable name finds
+/// its spaced store title.
+pub fn search_games(term: &str, limit: usize) -> Result<Vec<SgdbGame>> {
+    let term = term.trim();
+    if term.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut games = autocomplete(term)?;
+    let spaced = spaced_variant(term);
+    if spaced != term
+        && let Ok(more) = autocomplete(&spaced)
+    {
+        for game in more {
+            if !games.iter().any(|existing| existing.id == game.id) {
+                games.push(game);
+            }
+        }
+    }
+    // Direct name matches first, the SGDB relevance order kept within a rank.
+    games.sort_by_key(|game| search_rank(term, &game.name));
+    games.truncate(limit);
+    Ok(games)
+}
+
+/// Portrait grid thumbnail for a match card, the SGDB counterpart of the
+/// Steam CDN portrait. Empty when the game has no portrait asset.
+pub fn portrait_card_url(game_id: u64) -> String {
+    let Ok(items) = assets("grids", game_id) else {
+        return String::new();
+    };
+    items
+        .into_iter()
+        .filter(|asset| ratio_ok(asset.width, asset.height, 600, 900))
+        .max_by_key(|asset| (asset.area(), asset.score))
+        .map(|asset| {
+            if asset.thumb.is_empty() {
+                asset.url
+            } else {
+                asset.thumb
+            }
+        })
+        .unwrap_or_default()
 }
 
 /// Fold the Latin diacritics store titles commonly carry ("Ragnarök",
@@ -417,6 +511,19 @@ mod tests {
         assert!(same_game_name("Portal 2: Game of the Year", "portal 2"));
         assert!(!same_game_name("McOsu", "osu"));
         assert!(!same_game_name("Steel Century Groove", "osu"));
+    }
+
+    #[test]
+    fn run_together_names_get_word_boundaries() {
+        assert_eq!(spaced_variant("ForzaHorizon4"), "Forza Horizon 4");
+        assert_eq!(spaced_variant("Portal 2"), "Portal 2");
+    }
+
+    #[test]
+    fn search_rank_puts_the_same_game_first() {
+        assert_eq!(search_rank("ForzaHorizon4", "Forza Horizon 4"), 0);
+        assert_eq!(search_rank("Forza Horizon", "Forza Horizon 4"), 1);
+        assert_eq!(search_rank("Forza Horizon", "Need for Speed"), 2);
     }
 
     #[test]

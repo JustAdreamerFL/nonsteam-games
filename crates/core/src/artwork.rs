@@ -133,6 +133,18 @@ pub struct Artwork {
     pub game_name: String,
 }
 
+/// Which catalogue produced a search result, and therefore what `id` means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MatchSource {
+    /// A Steam store result: `id` is the Steam store appid.
+    #[default]
+    Steam,
+    /// A SteamGridDB result: `id` is the SteamGridDB game id and there may be
+    /// no Steam appid for the game at all.
+    Sgdb,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct SearchResult {
     pub id: u64,
@@ -145,9 +157,24 @@ pub struct SearchResult {
     /// Empty when the source does not provide one.
     #[serde(default)]
     pub released: String,
+    /// Where this result came from. Steam is the default so the store JSON,
+    /// which has no such field, keeps decoding unchanged.
+    #[serde(default)]
+    pub source: MatchSource,
 }
 
 impl SearchResult {
+    /// A SteamGridDB autocomplete hit as a match candidate.
+    pub fn from_sgdb(game: &crate::sgdb::SgdbGame) -> Self {
+        Self {
+            id: game.id,
+            name: game.name.clone(),
+            kind: "game".to_string(),
+            source: MatchSource::Sgdb,
+            ..Self::default()
+        }
+    }
+
     /// Four digit year from the release date line, when there is one.
     pub fn release_year(&self) -> Option<u32> {
         parse_release_year(&self.released)
@@ -420,6 +447,7 @@ fn search_games_raw(query: &str, count: usize) -> Result<Vec<SearchResult>> {
             tiny_image,
             kind: "game".to_string(),
             released,
+            source: MatchSource::Steam,
         });
         if out.len() >= count {
             break;
@@ -488,6 +516,31 @@ pub fn search_store(query: &str, limit: usize) -> Result<Vec<SearchResult>> {
     Ok(items.into_iter().take(limit).collect())
 }
 
+/// Game search for the Add flow. SteamGridDB is the catalogue that matters:
+/// it knows games that never came to Steam, and a result does not need a
+/// Steam appid. The Steam store is only used before an SGDB key is set, so
+/// the flow keeps working on a fresh install.
+pub fn search_games(query: &str, limit: usize) -> Result<Vec<SearchResult>> {
+    if crate::sgdb::has_key() {
+        let games = crate::sgdb::search_games(query, limit)?;
+        return Ok(games.iter().map(SearchResult::from_sgdb).collect());
+    }
+    search_store(query, limit)
+}
+
+/// The picked game's spelling of a name that is already the same game, e.g.
+/// "ForzaHorizon4" picked as "Forza Horizon 4". A pick that names something
+/// else leaves the typed title alone: matching changes the artwork, not what
+/// the user called the shortcut.
+pub fn canonical_name(current: &str, picked: &str) -> Option<String> {
+    let current = current.trim();
+    let picked = picked.trim();
+    if current.is_empty() || picked.is_empty() || current == picked {
+        return None;
+    }
+    (sgdb::name_key(current) == sgdb::name_key(picked)).then(|| picked.to_string())
+}
+
 /// Look up a Steam app by ID so a manually entered app ID can show the real
 /// game name instead of a bare number.
 pub fn app_details(appid: u64) -> Option<SearchResult> {
@@ -532,6 +585,7 @@ pub fn app_details(appid: u64) -> Option<SearchResult> {
         tiny_image,
         kind,
         released,
+        source: MatchSource::Steam,
     })
 }
 
@@ -1844,7 +1898,18 @@ mod tests {
             tiny_image: String::new(),
             kind: "game".to_string(),
             released: released.to_string(),
+            source: MatchSource::Steam,
         }
+    }
+
+    #[test]
+    fn canonical_name_only_respells_the_same_game() {
+        assert_eq!(
+            canonical_name("ForzaHorizon4", "Forza Horizon 4").as_deref(),
+            Some("Forza Horizon 4")
+        );
+        assert_eq!(canonical_name("Forza Horizon 4", "Forza Horizon 4"), None);
+        assert_eq!(canonical_name("My Game", "Portal 2"), None);
     }
 
     #[test]
