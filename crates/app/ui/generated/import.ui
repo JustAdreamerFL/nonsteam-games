@@ -31,12 +31,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <child>
                       <object class="AdwActionRow" id="status_row">
                         <property name="title">Waiting to start</property>
-                        <child type="suffix">
-                          <object class="GtkSpinner" id="scan_spinner">
-                            <property name="valign">3</property>
-                            <property name="visible">false</property>
-                          </object>
-                        </child>
                       </object>
                     </child>
                     <child>

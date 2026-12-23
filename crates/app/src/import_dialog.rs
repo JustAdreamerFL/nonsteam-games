@@ -20,7 +20,6 @@ struct ImportUi {
     dialog: adw::Dialog,
     toast: adw::ToastOverlay,
     status_row: adw::ActionRow,
-    spinner: gtk::Spinner,
     progress_row: adw::PreferencesRow,
     progress_revealer: gtk::Revealer,
     progress_group: adw::PreferencesGroup,
@@ -86,7 +85,6 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         dialog: dialog.clone(),
         toast: builder.object("import_toast").expect("import toast"),
         status_row: builder.object("status_row").expect("status row"),
-        spinner: builder.object("scan_spinner").expect("scan spinner"),
         progress_row: builder.object("progress_row").expect("progress row"),
         progress_revealer: builder
             .object("progress_revealer")
@@ -114,6 +112,9 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
     ui.cancel_button.set_label(&tr("Cancel"));
     ui.rescan_button.set_label(&tr("Scan again"));
     ui.select_all_row.set_title(&tr("Select all"));
+    // The status line never wraps: one ellipsized line keeps the row height
+    // fixed while scan counters and summaries change.
+    ui.status_row.set_subtitle_lines(1);
     ui.results_group.set_title(&tr("Found games"));
     ui.progress_group.set_title(&tr("Scan"));
     ui.progress_group.set_description(Some(&tr(
@@ -131,6 +132,15 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         let state = state.clone();
         move |_| start_scan(&ui, &refs, &state)
     });
+    // Rig hook: the sandbox has no mouse input, so the reported rescan flow
+    // (scan again, then scan again) is replayed by pressing the button twice.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_RESCAN").is_some() {
+        let rescan = ui.rescan_button.clone();
+        let rescan_again = rescan.clone();
+        glib::timeout_add_seconds_local_once(2, move || rescan.emit_clicked());
+        glib::timeout_add_seconds_local_once(3, move || rescan_again.emit_clicked());
+    }
     ui.import_button.connect_clicked({
         let ui = ui.clone();
         let refs = refs.clone();
@@ -159,9 +169,27 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
     });
     dialog.connect_closed({
         let state = state.clone();
-        move |_| state.cancel.borrow().store(true, Ordering::Relaxed)
+        // Only the group, not the whole ui: a closure that held the ui (which
+        // owns the dialog) would keep the closed dialog alive through its own
+        // signal handler.
+        let results_group = ui.results_group.clone();
+        move |_| {
+            state.cancel.borrow().store(true, Ordering::Relaxed);
+            // Drop the result rows with the sheet: every check button holds
+            // the dialog through its toggled handler, so rows left in the
+            // group would keep the whole dialog alive.
+            let rows: Vec<GameRow> = state.rows.borrow_mut().drain(..).collect();
+            for (_, row, _) in rows {
+                results_group.remove(&row);
+            }
+        }
     });
 
+    // The progress row is part of the first layout, not a reveal after the
+    // sheet is already on screen: the height pinned before presenting then
+    // already includes the bar, and the sheet does not grow while sliding in.
+    ui.progress_row.set_visible(true);
+    ui.progress_revealer.set_reveal_child(true);
     crate::present_dialog("import", &dialog, &refs.window);
     start_scan(&ui, refs, &state);
 }
@@ -200,8 +228,14 @@ fn start_scan(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
     state.scan_token.set(token);
     let cancel = Arc::new(AtomicBool::new(false));
     *state.cancel.borrow_mut() = cancel.clone();
-    for (_, row, _) in state.rows.borrow_mut().drain(..) {
-        row.unparent();
+    // Remove the previous result rows through the group, never by unparenting
+    // them: a direct unparent leaves the internal list box with a dangling
+    // last row and the next row insert trips GTK criticals (and crashes the
+    // app). The rows leave the vec first so no borrow is held while the group
+    // signals run.
+    let old_rows: Vec<GameRow> = state.rows.borrow_mut().drain(..).collect();
+    for (_, row, _) in old_rows {
+        ui.results_group.remove(&row);
     }
     ui.results_group.set_visible(false);
     ui.summary_group.set_visible(false);
@@ -209,8 +243,6 @@ fn start_scan(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
     show_progress(ui);
     ui.bar.set_fraction(0.0);
     ui.bar.set_text(None);
-    ui.spinner.set_visible(true);
-    ui.spinner.start();
     ui.status_row.set_title(&tr("Scanning this computer…"));
     ui.status_row.set_subtitle("");
     ui.cancel_button.set_visible(true);
@@ -265,19 +297,23 @@ fn start_scan(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
 }
 
 fn apply_progress(ui: &ImportUi, progress: &scan::ScanProgress) {
+    // All live detail goes into the progress bar text: it is a single
+    // ellipsized line with a fixed height, while a subtitle that grows from
+    // "" to the counters changes the row height and makes the sheet re-fit on
+    // every tick.
     match progress.stage {
         scan::ScanStage::Walking => {
             ui.bar.pulse();
-            ui.bar.set_text(Some(&tr("Scanning…")));
-            ui.status_row.set_title(&tr("Scanning this computer…"));
-            ui.status_row.set_subtitle(&tr_args(
+            ui.bar.set_text(Some(&tr_args(
                 "{dirs} folders, {files} files, {exes} executables",
                 &[
                     ("dirs", &progress.dirs.to_string()),
                     ("files", &progress.files.to_string()),
                     ("exes", &progress.exes.to_string()),
                 ],
-            ));
+            )));
+            ui.status_row.set_title(&tr("Scanning this computer…"));
+            ui.status_row.set_subtitle("");
         }
         scan::ScanStage::Filtering => {
             let fraction = if progress.total == 0 {
@@ -287,17 +323,15 @@ fn apply_progress(ui: &ImportUi, progress: &scan::ScanProgress) {
             };
             ui.bar.set_fraction(fraction);
             ui.bar.set_text(Some(&tr_args(
-                "{checked} / {total} executables",
+                "{checked} / {total} executables, {found} game candidates",
                 &[
                     ("checked", &progress.checked.to_string()),
                     ("total", &progress.total.to_string()),
+                    ("found", &progress.found.to_string()),
                 ],
             )));
             ui.status_row.set_title(&tr("Checking executables…"));
-            ui.status_row.set_subtitle(&tr_args(
-                "{found} game candidates so far",
-                &[("found", &progress.found.to_string())],
-            ));
+            ui.status_row.set_subtitle("");
         }
         scan::ScanStage::Done => {}
     }
@@ -309,8 +343,6 @@ fn finish_scan(
     state: &Rc<ImportState>,
     outcome: scan::ScanOutcome,
 ) {
-    ui.spinner.stop();
-    ui.spinner.set_visible(false);
     ui.cancel_button.set_visible(false);
     ui.rescan_button.set_visible(true);
     if outcome.cancelled {

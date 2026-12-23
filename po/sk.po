@@ -43,7 +43,7 @@ msgid "Activate focused button or row"
 msgstr "Aktivovať zaostrené tlačidlo alebo riadok"
 
 #: crates/app/src/add_dialog.rs:109 crates/app/src/add_dialog.rs:110
-#: crates/app/src/add_dialog.rs:113 crates/app/src/add_dialog.rs:173
+#: crates/app/src/add_dialog.rs:113 crates/app/src/add_dialog.rs:180
 msgid "Add Game"
 msgstr "Pridať hru"
 
@@ -55,11 +55,11 @@ msgstr "Pridať hru…"
 msgid "Add a non-Steam game"
 msgstr "Pridať hru, ktorá nie je zo Steamu"
 
-#: crates/app/src/add_dialog.rs:869
+#: crates/app/src/add_dialog.rs:876
 msgid "Add another"
 msgstr "Pridať ďalšiu"
 
-#: crates/app/src/add_dialog.rs:1377
+#: crates/app/src/add_dialog.rs:1384
 msgid "Added {name} to your library."
 msgstr "Hra {name} bola pridaná do knižnice."
 
@@ -67,7 +67,7 @@ msgstr "Hra {name} bola pridaná do knižnice."
 msgid "Adding a game"
 msgstr "Pridanie hry"
 
-#: crates/app/src/import_dialog.rs:541
+#: crates/app/src/import_dialog.rs:570
 msgid "All selected games are already in Steam ({count})."
 msgstr "Všetky vybrané hry už v Steame sú ({count})."
 
@@ -102,8 +102,8 @@ msgstr ""
 msgid "Apply"
 msgstr "Použiť"
 
-#: crates/app/src/add_dialog.rs:590 crates/app/src/add_dialog.rs:861
-#: crates/app/src/add_dialog.rs:862 crates/app/src/edit_dialog.rs:1003
+#: crates/app/src/add_dialog.rs:597 crates/app/src/add_dialog.rs:868
+#: crates/app/src/add_dialog.rs:869 crates/app/src/edit_dialog.rs:1003
 #: crates/app/src/edit_dialog.rs:1004 crates/app/src/help_dialog.rs:29
 #: crates/app/src/main.rs:1290
 msgid "Artwork"
@@ -113,7 +113,7 @@ msgstr "Obrázky"
 msgid "Artwork applied live."
 msgstr "Obrázky boli použité okamžite."
 
-#: crates/app/src/import_dialog.rs:559
+#: crates/app/src/import_dialog.rs:588
 msgid "Artwork failed for {count} games."
 msgstr "Obrázky zlyhali pre {count} hier."
 
@@ -158,7 +158,7 @@ msgid "Build: "
 msgstr "Zostavenie"
 
 #: crates/app/src/edit_dialog.rs:294 crates/app/src/edit_dialog.rs:850
-#: crates/app/src/edit_dialog.rs:878 crates/app/src/import_dialog.rs:114
+#: crates/app/src/edit_dialog.rs:878 crates/app/src/import_dialog.rs:112
 #: crates/app/src/live_status.rs:224 crates/app/src/preferences_dialog.rs:239
 msgid "Cancel"
 msgstr "Zrušiť"
@@ -197,7 +197,7 @@ msgstr "Automaticky kontrolovať aktualizácie"
 msgid "Check now"
 msgstr "Skontrolovať teraz"
 
-#: crates/app/src/import_dialog.rs:296
+#: crates/app/src/import_dialog.rs:330
 msgid "Checking executables…"
 msgstr "Kontrolujem spustiteľné súbory…"
 
@@ -209,15 +209,15 @@ msgstr "Kontrolujem kľúč…"
 msgid "Choose"
 msgstr "Vybrať"
 
-#: crates/app/src/add_dialog.rs:1265
+#: crates/app/src/add_dialog.rs:1272
 msgid "Choose an executable first."
 msgstr "Najprv vyberte spustiteľný súbor."
 
-#: crates/app/src/add_dialog.rs:116 crates/app/src/add_dialog.rs:513
+#: crates/app/src/add_dialog.rs:116 crates/app/src/add_dialog.rs:520
 msgid "Choose the game executable first."
 msgstr "Najprv vyberte spustiteľný súbor hry."
 
-#: crates/app/src/add_dialog.rs:132 crates/app/src/edit_dialog.rs:64
+#: crates/app/src/add_dialog.rs:139 crates/app/src/edit_dialog.rs:64
 msgid "Choose…"
 msgstr "Vybrať…"
 
@@ -275,7 +275,7 @@ msgstr "Nastavený"
 msgid "Confirms rows and buttons; runs a Steam search from its field."
 msgstr "Potvrdí riadky a tlačidlá, v poli hľadania spustí hľadanie na Steame."
 
-#: crates/app/src/add_dialog.rs:141
+#: crates/app/src/add_dialog.rs:148
 msgid "Continue"
 msgstr "Pokračovať"
 
@@ -287,11 +287,11 @@ msgstr "Skopírované do schránky"
 msgid "Copy image"
 msgstr "Skopírovať obrázok"
 
-#: crates/app/src/add_dialog.rs:1161 crates/app/src/edit_dialog.rs:1184
+#: crates/app/src/add_dialog.rs:1168 crates/app/src/edit_dialog.rs:1184
 msgid "Could not load the artwork: {error}"
 msgstr "Nepodarilo sa načítať obrázky: {error}"
 
-#: crates/app/src/add_dialog.rs:1417
+#: crates/app/src/add_dialog.rs:1424
 msgid "Couldn't add {name}: {error}"
 msgstr "Nepodarilo sa pridať hru {name}: {error}"
 
@@ -308,7 +308,7 @@ msgstr "Nepodarilo sa zmeniť zhodu: {error}"
 msgid "Couldn't save the artwork: {error}"
 msgstr "Nepodarilo sa uložiť obrázky: {error}"
 
-#: crates/app/src/add_dialog.rs:867
+#: crates/app/src/add_dialog.rs:874
 msgid "Create Shortcut"
 msgstr "Vytvoriť odkaz"
 
@@ -388,7 +388,7 @@ msgstr "Povoliť ladiaci port Steamu?"
 msgid "Enable live artwork"
 msgstr "Povoliť živé obrázky"
 
-#: crates/app/src/add_dialog.rs:349
+#: crates/app/src/add_dialog.rs:356
 msgid "Enter a game name first."
 msgstr "Najprv zadajte názov hry."
 
@@ -400,7 +400,7 @@ msgstr "Spustiteľný súbor"
 msgid "Executable changed."
 msgstr "Spustiteľný súbor bol zmenený."
 
-#: crates/app/src/import_dialog.rs:455
+#: crates/app/src/import_dialog.rs:484
 msgid "Fetching artwork…"
 msgstr "Sťahujem obrázky…"
 
@@ -417,7 +417,7 @@ msgstr ""
 "Zostavenia vo Flatpaku aktualizuje správca softvéru alebo príkaz flatpak "
 "update. Aplikácia sa sama nahradiť nevie."
 
-#: crates/app/src/import_dialog.rs:117
+#: crates/app/src/import_dialog.rs:118
 msgid "Found games"
 msgstr "Nájdené hry"
 
@@ -429,12 +429,12 @@ msgstr "Podrobnosti hry"
 msgid "Game executable"
 msgstr "Spustiteľný súbor hry"
 
-#: crates/app/src/add_dialog.rs:143
+#: crates/app/src/add_dialog.rs:150
 #, fuzzy
 msgid "Game match"
 msgstr "Zhoda na Steame"
 
-#: crates/app/src/add_dialog.rs:133 crates/app/src/add_search.rs:36
+#: crates/app/src/add_dialog.rs:140 crates/app/src/add_search.rs:36
 #: crates/app/src/edit_dialog.rs:60 crates/app/src/match_picker.rs:42
 msgid "Game name"
 msgstr "Názov hry"
@@ -447,7 +447,7 @@ msgstr "Všeobecné"
 msgid "Generated artwork"
 msgstr "Vygenerované obrázky"
 
-#: crates/app/src/add_dialog.rs:147
+#: crates/app/src/add_dialog.rs:154
 #, fuzzy
 msgid ""
 "Generated artwork is used when there is no match. Use Search to pick a match."
@@ -476,28 +476,28 @@ msgstr "Pomoc"
 msgid "Hero banner"
 msgstr "Hero banner"
 
-#: crates/app/src/import_dialog.rs:219 crates/app/src/import_dialog.rs:391
+#: crates/app/src/import_dialog.rs:248 crates/app/src/import_dialog.rs:420
 msgid "Import"
 msgstr "Importovať"
 
-#: crates/app/src/import_dialog.rs:571
+#: crates/app/src/import_dialog.rs:600
 msgid "Import failed."
 msgstr "Import zlyhal."
 
-#: crates/app/src/add_dialog.rs:121 crates/app/src/import_dialog.rs:122
+#: crates/app/src/add_dialog.rs:121 crates/app/src/import_dialog.rs:123
 #: crates/app/src/main.rs:1014
 msgid "Import games from disk"
 msgstr "Importovať hry z disku"
 
-#: crates/app/src/import_dialog.rs:393
+#: crates/app/src/import_dialog.rs:422
 msgid "Import selected games ({count})"
 msgstr "Importovať vybrané hry ({count})"
 
-#: crates/app/src/import_dialog.rs:549
+#: crates/app/src/import_dialog.rs:578
 msgid "Imported games: {count}, already in Steam: {skipped}."
 msgstr "Importovaných hier: {count}, už v Steame: {skipped}."
 
-#: crates/app/src/import_dialog.rs:545
+#: crates/app/src/import_dialog.rs:574
 msgid "Imported games: {count}. Start Steam to see them."
 msgstr "Importovaných hier: {count}. Spusti Steam, uvidíš ich tam."
 
@@ -505,11 +505,11 @@ msgstr "Importovaných hier: {count}. Spusti Steam, uvidíš ich tam."
 msgid "Importing games from disk"
 msgstr "Import hier z disku"
 
-#: crates/app/src/import_dialog.rs:426
+#: crates/app/src/import_dialog.rs:455
 msgid "Importing {count} games into Steam…"
 msgstr "Importujem hry do Steamu ({count})…"
 
-#: crates/app/src/import_dialog.rs:425
+#: crates/app/src/import_dialog.rs:454
 msgid "Importing…"
 msgstr "Importujem…"
 
@@ -686,7 +686,7 @@ msgstr "Navigácia"
 msgid "Next variant"
 msgstr "Ďalší variant"
 
-#: crates/app/src/add_dialog.rs:1268 crates/app/src/edit_dialog.rs:917
+#: crates/app/src/add_dialog.rs:1275 crates/app/src/edit_dialog.rs:917
 #: crates/app/src/edit_dialog.rs:1274
 msgid "No Steam user config found"
 msgstr "Nenašla sa konfigurácia používateľa Steamu"
@@ -695,7 +695,7 @@ msgstr "Nenašla sa konfigurácia používateľa Steamu"
 msgid "No artwork"
 msgstr "Bez obrázka"
 
-#: crates/app/src/import_dialog.rs:331
+#: crates/app/src/import_dialog.rs:360
 msgid "No games found."
 msgstr "Nenašli sa žiadne hry."
 
@@ -703,7 +703,7 @@ msgstr "Nenašli sa žiadne hry."
 msgid "No logo"
 msgstr "Bez loga"
 
-#: crates/app/src/add_dialog.rs:382 crates/app/src/add_dialog.rs:411
+#: crates/app/src/add_dialog.rs:389 crates/app/src/add_dialog.rs:418
 #: crates/app/src/edit_dialog.rs:127
 msgid "No match"
 msgstr "Žiadna zhoda na Steame"
@@ -815,7 +815,7 @@ msgstr "Voliteľné. Aplikovať obrázky bez reštartu Steamu."
 msgid "Paste your API key first."
 msgstr "Najprv vložte API kľúč."
 
-#: crates/app/src/add_dialog.rs:401 crates/app/src/add_search.rs:41
+#: crates/app/src/add_dialog.rs:408 crates/app/src/add_search.rs:41
 #: crates/app/src/add_search.rs:78 crates/app/src/add_search.rs:105
 msgid "Pick the game that matches your executable."
 msgstr "Vyberte hru, ktorá zodpovedá spustiteľnému súboru."
@@ -947,28 +947,23 @@ msgstr "Uložiť zmeny"
 msgid "Save key"
 msgstr "Uložiť kľúč"
 
-#: crates/app/src/import_dialog.rs:118
+#: crates/app/src/import_dialog.rs:119
 msgid "Scan"
 msgstr "Skenovanie"
 
-#: crates/app/src/import_dialog.rs:115
+#: crates/app/src/import_dialog.rs:113
 msgid "Scan again"
 msgstr "Skenovať znova"
 
-#: crates/app/src/import_dialog.rs:317
+#: crates/app/src/import_dialog.rs:346
 msgid "Scan cancelled."
 msgstr "Skenovanie zrušené."
 
-#: crates/app/src/import_dialog.rs:214 crates/app/src/import_dialog.rs:272
+#: crates/app/src/import_dialog.rs:243 crates/app/src/import_dialog.rs:312
 msgid "Scanning this computer…"
 msgstr "Skenujem tento počítač…"
 
-#: crates/app/src/import_dialog.rs:271
-#, fuzzy
-msgid "Scanning…"
-msgstr "Hľadám v Steame…"
-
-#: crates/app/src/add_dialog.rs:140 crates/app/src/add_search.rs:39
+#: crates/app/src/add_dialog.rs:147 crates/app/src/add_search.rs:39
 #: crates/app/src/match_picker.rs:43
 msgid "Search"
 msgstr "Hľadať"
@@ -977,12 +972,12 @@ msgstr "Hľadať"
 msgid "Search Steam"
 msgstr "Hľadať na Steame"
 
-#: crates/app/src/add_dialog.rs:417 crates/app/src/add_search.rs:142
+#: crates/app/src/add_dialog.rs:424 crates/app/src/add_search.rs:142
 #: crates/app/src/match_picker.rs:163
 msgid "Search failed"
 msgstr "Hľadanie zlyhalo"
 
-#: crates/app/src/add_dialog.rs:631 crates/app/src/add_dialog.rs:764
+#: crates/app/src/add_dialog.rs:638 crates/app/src/add_dialog.rs:771
 #: crates/app/src/add_search.rs:30 crates/app/src/add_search.rs:31
 #: crates/app/src/add_search.rs:32
 #, fuzzy
@@ -993,11 +988,11 @@ msgstr "Hľadať na Steame"
 msgid "Search the typed game name"
 msgstr "Vyhľadať zadaný názov hry"
 
-#: crates/app/src/add_dialog.rs:81 crates/app/src/add_dialog.rs:522
+#: crates/app/src/add_dialog.rs:81 crates/app/src/add_dialog.rs:529
 msgid "Search to find a match"
 msgstr "Hľadať zhodu"
 
-#: crates/app/src/import_dialog.rs:119
+#: crates/app/src/import_dialog.rs:120
 msgid ""
 "Searches this computer for games installed outside Steam. Only Steam games "
 "are skipped."
@@ -1005,16 +1000,16 @@ msgstr ""
 "Prehľadá tento počítač a nájde hry nainštalované mimo Steamu. Preskočí iba "
 "hry zo Steamu."
 
-#: crates/app/src/add_dialog.rs:355
+#: crates/app/src/add_dialog.rs:362
 #, fuzzy
 msgid "Searching…"
 msgstr "Hľadám v Steame…"
 
-#: crates/app/src/import_dialog.rs:116
+#: crates/app/src/import_dialog.rs:114
 msgid "Select all"
 msgstr "Vybrať všetko"
 
-#: crates/app/src/add_dialog.rs:481 crates/app/src/edit_dialog.rs:411
+#: crates/app/src/add_dialog.rs:488 crates/app/src/edit_dialog.rs:411
 msgid "Select the game executable"
 msgstr "Vyberte spustiteľný súbor hry"
 
@@ -1023,7 +1018,7 @@ msgstr "Vyberte spustiteľný súbor hry"
 msgid "Set up"
 msgstr "Nastaviť"
 
-#: crates/app/src/add_dialog.rs:404
+#: crates/app/src/add_dialog.rs:411
 #, fuzzy
 msgid "Several games match this name. Pick the right one."
 msgstr "Tento názov zodpovedá viacerým hrám na Steame. Vyberte tú správnu."
@@ -1060,8 +1055,8 @@ msgstr ""
 msgid "Steam"
 msgstr "Steam"
 
-#: crates/app/src/add_dialog.rs:1263 crates/app/src/edit_dialog.rs:902
-#: crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:479
+#: crates/app/src/add_dialog.rs:1270 crates/app/src/edit_dialog.rs:902
+#: crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:508
 #: crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205
 #: crates/app/src/preferences_dialog.rs:257
 msgid "Steam installation not found"
@@ -1083,21 +1078,21 @@ msgstr ""
 "Steam beží bez ladiaceho portu. Reštartujte Steam, aby sa obrázky začali "
 "meniť naživo."
 
-#: crates/app/src/add_dialog.rs:1292 crates/app/src/edit_dialog.rs:528
+#: crates/app/src/add_dialog.rs:1299 crates/app/src/edit_dialog.rs:528
 #: crates/app/src/edit_dialog.rs:910
 msgid ""
 "Steam is running without live artwork. Restart Steam once or close it first."
 msgstr ""
 "Steam beží bez živých obrázkov. Raz ho reštartujte alebo ho najprv zavrite."
 
-#: crates/app/src/add_dialog.rs:1230 crates/app/src/add_dialog.rs:1287
-#: crates/app/src/add_dialog.rs:1402 crates/app/src/edit_dialog.rs:505
+#: crates/app/src/add_dialog.rs:1237 crates/app/src/add_dialog.rs:1294
+#: crates/app/src/add_dialog.rs:1409 crates/app/src/edit_dialog.rs:505
 #: crates/app/src/edit_dialog.rs:523 crates/app/src/edit_dialog.rs:905
 msgid "Steam is running. Close it first or enable live artwork in Preferences."
 msgstr ""
 "Steam beží. Najprv ho zavrite alebo v Nastaveniach zapnite živé obrázky."
 
-#: crates/app/src/import_dialog.rs:415
+#: crates/app/src/import_dialog.rs:444
 msgid "Steam is running. Close it first."
 msgstr "Steam beží. Najprv ho zavri."
 
@@ -1223,7 +1218,7 @@ msgid ""
 msgstr ""
 "V tejto inštalácii chýba kanál aktualizácií. Preinštalovanie ich obnoví."
 
-#: crates/app/src/add_dialog.rs:864
+#: crates/app/src/add_dialog.rs:871
 msgid ""
 "These images will be used for the game in your Steam library. Click an "
 "artwork to change its variant."
@@ -1363,29 +1358,32 @@ msgstr "Oddialiť"
 msgid "nonsteam games"
 msgstr "nonsteam games"
 
-#: crates/app/src/import_dialog.rs:289
-msgid "{checked} / {total} executables"
-msgstr "{checked} / {total} spustiteľných súborov"
+#: crates/app/src/import_dialog.rs:322
+msgid "{checked} / {total} executables, {found} game candidates"
+msgstr "{checked} / {total} spustiteľných súborov, kandidátov na hru: {found}"
 
-#: crates/app/src/import_dialog.rs:335
+#: crates/app/src/import_dialog.rs:364
 msgid "{count} games found"
 msgstr "Nájdených hier: {count}"
 
-#: crates/app/src/import_dialog.rs:273
+#: crates/app/src/import_dialog.rs:304
 msgid "{dirs} folders, {files} files, {exes} executables"
 msgstr "{dirs} priečinkov, {files} súborov, {exes} spustiteľných súborov"
 
-#: crates/app/src/import_dialog.rs:451
+#: crates/app/src/import_dialog.rs:480
 msgid "{done} / {total}"
 msgstr "{done} z {total}"
 
-#: crates/app/src/import_dialog.rs:323
+#: crates/app/src/import_dialog.rs:352
 msgid "{exes} executables checked in {seconds} s"
 msgstr "{exes} spustiteľných súborov za {seconds} s"
 
-#: crates/app/src/import_dialog.rs:297
-msgid "{found} game candidates so far"
-msgstr "zatiaľ {found} kandidátov na hru"
+#, fuzzy
+#~ msgid "Scanning…"
+#~ msgstr "Hľadám v Steame…"
+
+#~ msgid "{found} game candidates so far"
+#~ msgstr "zatiaľ {found} kandidátov na hru"
 
 #~ msgid "Cancelled"
 #~ msgstr "Zrušené"
