@@ -48,7 +48,7 @@
     --menu-hover: rgba(255, 255, 255, 0.08);
     --menu-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.08);
     --shot-shadow: 0 22px 46px -20px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.30);
-    --float-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+    --float-shadow: 0 7px 18px rgba(0, 0, 0, 0.55);
     --icon-shadow: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.34)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.28));
     --disabled-bg: #333337;
     --disabled-fg: #bfbdc7;
@@ -163,17 +163,17 @@ body {
 }
 
 /* Show different content per colour scheme, e.g. a light and a dark
- * screenshot: <img class="light-only" ...> <img class="dark-only" ...>. */
-.shot .dark-only {
+ * screenshot: <div class="scheme-swap"> <img class="light-only"> <img class="dark-only"> </div> */
+.scheme-swap img.dark-only {
   display: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  .shot .light-only {
+  .scheme-swap img.light-only {
     display: none;
   }
 
-  .shot .dark-only {
+  .scheme-swap img.dark-only {
     display: block;
   }
 }
