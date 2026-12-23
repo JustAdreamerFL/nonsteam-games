@@ -30,18 +30,21 @@ Adw.Dialog import_dialog {
           }
 
           Adw.PreferencesRow progress_row {
-            visible: false;
+            Gtk.Revealer progress_revealer {
+              transition-type: slide_down;
+              transition-duration: 250;
 
-            Gtk.Box {
-              margin-top: 6;
-              margin-bottom: 6;
-              margin-start: 12;
-              margin-end: 12;
+              Gtk.Box {
+                margin-top: 6;
+                margin-bottom: 6;
+                margin-start: 12;
+                margin-end: 12;
 
-              Gtk.ProgressBar import_bar {
-                hexpand: true;
-                valign: center;
-                show-text: true;
+                Gtk.ProgressBar import_bar {
+                  hexpand: true;
+                  valign: center;
+                  show-text: true;
+                }
               }
             }
           }

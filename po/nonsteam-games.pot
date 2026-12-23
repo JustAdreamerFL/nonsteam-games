@@ -63,7 +63,7 @@ msgstr ""
 msgid "Adding a game"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:407
+#: crates/app/src/import_dialog.rs:541
 msgid "All selected games are already in Steam ({count})."
 msgstr ""
 
@@ -99,6 +99,10 @@ msgstr ""
 msgid "Artwork applied live."
 msgstr ""
 
+#: crates/app/src/import_dialog.rs:559
+msgid "Artwork failed for {count} games."
+msgstr ""
+
 #: crates/app/src/live_status.rs:85
 msgid "Artwork is applied the next time Steam starts. Turn this on to see changes immediately."
 msgstr ""
@@ -123,12 +127,8 @@ msgstr ""
 msgid "Build: "
 msgstr ""
 
-#: crates/app/src/edit_dialog.rs:294 crates/app/src/edit_dialog.rs:850 crates/app/src/edit_dialog.rs:878 crates/app/src/import_dialog.rs:94 crates/app/src/live_status.rs:224 crates/app/src/preferences_dialog.rs:239
+#: crates/app/src/edit_dialog.rs:294 crates/app/src/edit_dialog.rs:850 crates/app/src/edit_dialog.rs:878 crates/app/src/import_dialog.rs:114 crates/app/src/live_status.rs:224 crates/app/src/preferences_dialog.rs:239
 msgid "Cancel"
-msgstr ""
-
-#: crates/app/src/import_dialog.rs:272
-msgid "Cancelled"
 msgstr ""
 
 #: crates/app/src/edit_dialog.rs:295 crates/app/src/preferences_dialog.rs:57 crates/app/src/preferences_dialog.rs:300
@@ -163,7 +163,7 @@ msgstr ""
 msgid "Check now"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:250
+#: crates/app/src/import_dialog.rs:296
 msgid "Checking executables…"
 msgstr ""
 
@@ -287,10 +287,6 @@ msgstr ""
 msgid "Direct matches come first. Pick the game that matches this shortcut."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:278 crates/app/src/import_dialog.rs:424
-msgid "Done"
-msgstr ""
-
 #: crates/app/src/add_dialog.rs:115
 msgid "Drag and drop"
 msgstr ""
@@ -339,11 +335,15 @@ msgstr ""
 msgid "Executable changed."
 msgstr ""
 
+#: crates/app/src/import_dialog.rs:454
+msgid "Fetching artwork…"
+msgstr ""
+
 #: crates/app/src/help_dialog.rs:108
 msgid "Flatpak builds are updated by your software manager or with flatpak update. The app cannot replace itself there."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:97
+#: crates/app/src/import_dialog.rs:117
 msgid "Found games"
 msgstr ""
 
@@ -395,31 +395,27 @@ msgstr ""
 msgid "Hero banner"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:173 crates/app/src/import_dialog.rs:346
+#: crates/app/src/import_dialog.rs:219 crates/app/src/import_dialog.rs:391
 msgid "Import"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:434
-msgid "Import failed"
-msgstr ""
-
-#: crates/app/src/import_dialog.rs:435
+#: crates/app/src/import_dialog.rs:571
 msgid "Import failed."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:102 crates/app/src/main.rs:1014
+#: crates/app/src/import_dialog.rs:122 crates/app/src/main.rs:1014
 msgid "Import games from disk"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:348
+#: crates/app/src/import_dialog.rs:393
 msgid "Import selected games ({count})"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:415
+#: crates/app/src/import_dialog.rs:549
 msgid "Imported games: {count}, already in Steam: {skipped}."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:411
+#: crates/app/src/import_dialog.rs:545
 msgid "Imported games: {count}. Start Steam to see them."
 msgstr ""
 
@@ -427,8 +423,12 @@ msgstr ""
 msgid "Importing games from disk"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:379
+#: crates/app/src/import_dialog.rs:426
 msgid "Importing {count} games into Steam…"
+msgstr ""
+
+#: crates/app/src/import_dialog.rs:425
+msgid "Importing…"
 msgstr ""
 
 #: crates/app/src/main.rs:1248
@@ -599,7 +599,7 @@ msgstr ""
 msgid "No artwork"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:288
+#: crates/app/src/import_dialog.rs:331
 msgid "No games found."
 msgstr ""
 
@@ -815,23 +815,23 @@ msgstr ""
 msgid "Save key"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:98
+#: crates/app/src/import_dialog.rs:118
 msgid "Scan"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:95
+#: crates/app/src/import_dialog.rs:115
 msgid "Scan again"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:273
+#: crates/app/src/import_dialog.rs:317
 msgid "Scan cancelled."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:168 crates/app/src/import_dialog.rs:226
+#: crates/app/src/import_dialog.rs:214 crates/app/src/import_dialog.rs:272
 msgid "Scanning this computer…"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:225
+#: crates/app/src/import_dialog.rs:271
 msgid "Scanning…"
 msgstr ""
 
@@ -859,7 +859,7 @@ msgstr ""
 msgid "Search to find a match"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:99
+#: crates/app/src/import_dialog.rs:119
 msgid "Searches this computer for games installed outside Steam. Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Heroic and Lutris games are kept, Steam games are skipped."
 msgstr ""
 
@@ -867,7 +867,7 @@ msgstr ""
 msgid "Searching…"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:96
+#: crates/app/src/import_dialog.rs:116
 msgid "Select all"
 msgstr ""
 
@@ -911,7 +911,7 @@ msgstr ""
 msgid "Steam"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1250 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:389 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
+#: crates/app/src/add_dialog.rs:1250 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:477 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
 msgid "Steam installation not found"
 msgstr ""
 
@@ -935,7 +935,7 @@ msgstr ""
 msgid "Steam is running. Close it first or enable live artwork in Preferences."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:370
+#: crates/app/src/import_dialog.rs:415
 msgid "Steam is running. Close it first."
 msgstr ""
 
@@ -1127,22 +1127,26 @@ msgstr ""
 msgid "nonsteam games"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:243
+#: crates/app/src/import_dialog.rs:289
 msgid "{checked} / {total} executables"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:291
+#: crates/app/src/import_dialog.rs:335
 msgid "{count} games found"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:227
+#: crates/app/src/import_dialog.rs:273
 msgid "{dirs} folders, {files} files, {exes} executables"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:280
+#: crates/app/src/import_dialog.rs:450
+msgid "{done} / {total}"
+msgstr ""
+
+#: crates/app/src/import_dialog.rs:323
 msgid "{exes} executables checked in {seconds} s"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:251
+#: crates/app/src/import_dialog.rs:297
 msgid "{found} game candidates so far"
 msgstr ""

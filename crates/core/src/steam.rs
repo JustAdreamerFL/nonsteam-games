@@ -43,9 +43,16 @@ pub struct ImportGame {
     pub exe: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct ImportedShortcut {
+    pub appid: u32,
+    pub name: String,
+    pub exe: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ImportResult {
-    pub added: Vec<String>,
+    pub added: Vec<ImportedShortcut>,
     pub skipped: Vec<String>,
     pub shortcuts_path: PathBuf,
     pub grid_dir: PathBuf,
@@ -395,8 +402,12 @@ pub fn import_games_with_check(
             .into_owned();
         entries.push((unsigned, make_shortcut(&exe, &name, "", &icon)));
         existing_ids.insert(unsigned);
+        added.push(ImportedShortcut {
+            appid: unsigned,
+            name: name.clone(),
+            exe: exe.clone(),
+        });
         existing_exes.push(exe);
-        added.push(name);
     }
     let backup = if added.is_empty() {
         None
@@ -990,7 +1001,14 @@ mod tests {
         ];
 
         let result = import_games_with_check(root, Some("4242"), &games, false).unwrap();
-        assert_eq!(result.added, vec!["Second"]);
+        assert_eq!(
+            result
+                .added
+                .iter()
+                .map(|game| game.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Second"]
+        );
         assert_eq!(result.skipped, vec!["First"]);
         assert!(result.backup.as_ref().is_some_and(|path| path.exists()));
         assert_eq!(read_shortcuts(&shortcuts_path).unwrap().len(), 2);
