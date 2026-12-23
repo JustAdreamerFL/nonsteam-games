@@ -132,6 +132,21 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         let state = state.clone();
         move |_| start_scan(&ui, &refs, &state)
     });
+    // The progress row leaves only after its revealer finished the slide:
+    // hiding it on a timer could cut the last frames of the animation and the
+    // leftover sliver then vanished in one step. The refit after the hide
+    // animates the row's remaining padding away instead of dropping it.
+    ui.progress_revealer.connect_child_revealed_notify({
+        let row = ui.progress_row.clone();
+        let dialog = ui.dialog.clone();
+        move |revealer| {
+            if revealer.reveals_child() {
+                return;
+            }
+            row.set_visible(false);
+            ui_common::fit_dialog_to_content_later(&dialog);
+        }
+    });
     // Rig hook: the sandbox has no mouse input, so the reported rescan flow
     // (scan again, then scan again) is replayed by pressing the button twice.
     #[cfg(debug_assertions)]
@@ -205,19 +220,12 @@ fn show_progress(ui: &ImportUi) {
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
 }
 
-/// Slide the progress row away and hide it once the animation finished, so no
-/// empty row stays in the group. A new run that reveals it again wins over the
-/// pending hide.
+/// Slide the progress row away. The row itself is hidden by the revealer's
+/// child-revealed handler once the slide is over, so a new run that reveals
+/// it again simply wins.
 fn hide_progress(ui: &ImportUi) {
     ui.progress_revealer.set_reveal_child(false);
     ui_common::fit_dialog_to_content_later(ui.dialog.upcast_ref());
-    let revealer = ui.progress_revealer.clone();
-    let row = ui.progress_row.clone();
-    glib::timeout_add_local_once(Duration::from_millis(300), move || {
-        if !revealer.reveals_child() {
-            row.set_visible(false);
-        }
-    });
 }
 
 fn start_scan(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
