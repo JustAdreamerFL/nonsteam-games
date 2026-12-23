@@ -36,6 +36,23 @@ pub struct ApplyResult {
     pub message: String,
 }
 
+/// One game the disk sweep found, ready to be written as a Steam shortcut.
+#[derive(Clone, Debug)]
+pub struct ImportGame {
+    pub name: String,
+    pub exe: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ImportResult {
+    pub added: Vec<String>,
+    pub skipped: Vec<String>,
+    pub shortcuts_path: PathBuf,
+    pub grid_dir: PathBuf,
+    pub backup: Option<PathBuf>,
+    pub message: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct RenameResult {
     pub ok: bool,
@@ -320,6 +337,89 @@ pub fn apply_game_with_check(
         grid_dir: grid,
         backup,
         message: format!("Added {name} to Steam."),
+    })
+}
+
+/// Add many shortcuts in one pass: `shortcuts.vdf` is read once, backed up
+/// once and written once, and games that are already there (same shortcut
+/// appid or same executable) are skipped instead of overwritten. Steam must be
+/// closed, because it rewrites the file from its in-memory list on exit.
+pub fn import_games(
+    root: &Path,
+    prefer_user: Option<&str>,
+    games: &[ImportGame],
+) -> Result<ImportResult> {
+    import_games_with_check(root, prefer_user, games, true)
+}
+
+pub fn import_games_with_check(
+    root: &Path,
+    prefer_user: Option<&str>,
+    games: &[ImportGame],
+    check_running: bool,
+) -> Result<ImportResult> {
+    if check_running && paths::steam_running() {
+        bail!("Steam is running - close it first");
+    }
+    let config = paths::config_dir(root, prefer_user).context("No Steam user config found")?;
+    let shortcuts_path = config.join("shortcuts.vdf");
+    let grid = paths::grid_dir(&config);
+    paths::ensure_dir(&grid)?;
+    let mut entries = read_shortcuts(&shortcuts_path)?;
+    let mut existing_ids: std::collections::HashSet<u32> =
+        entries.iter().map(|(appid, _)| *appid).collect();
+    let mut existing_exes: Vec<String> = entries
+        .iter()
+        .filter_map(|(_, map)| map.get("Exe").and_then(VdfValue::as_str).map(str::to_owned))
+        .collect();
+    let mut added = Vec::new();
+    let mut skipped = Vec::new();
+    for game in games {
+        let exe = game.exe.trim().trim_matches('"').to_string();
+        let name = game.name.trim().to_string();
+        if exe.is_empty() || name.is_empty() {
+            continue;
+        }
+        let (unsigned, _) = shortcut_appid(&exe, &name);
+        if existing_ids.contains(&unsigned)
+            || existing_exes
+                .iter()
+                .any(|existing| same_shortcut_exe(existing, &exe))
+        {
+            skipped.push(name);
+            continue;
+        }
+        let icon = grid
+            .join(format!("{unsigned}_icon.png"))
+            .to_string_lossy()
+            .into_owned();
+        entries.push((unsigned, make_shortcut(&exe, &name, "", &icon)));
+        existing_ids.insert(unsigned);
+        existing_exes.push(exe);
+        added.push(name);
+    }
+    let backup = if added.is_empty() {
+        None
+    } else {
+        let backup = backup(&shortcuts_path)?;
+        write_shortcuts(&shortcuts_path, &entries)?;
+        backup
+    };
+    let message = match (added.len(), skipped.len()) {
+        (0, 0) => "No games to import.".to_string(),
+        (0, skipped) => format!("All {skipped} games are already in Steam."),
+        (added, 0) => format!("Imported {added} games into Steam."),
+        (added, skipped) => {
+            format!("Imported {added} games into Steam, {skipped} were already there.")
+        }
+    };
+    Ok(ImportResult {
+        added,
+        skipped,
+        shortcuts_path,
+        grid_dir: grid,
+        backup,
+        message,
     })
 }
 
@@ -860,5 +960,45 @@ mod tests {
             vec![30]
         );
         assert!(duplicate_shortcut_appids(&entries, r"C:\Games\missing.exe", "Game").is_empty());
+    }
+
+    #[test]
+    fn import_games_writes_once_and_skips_existing() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let config = root.join("userdata").join("4242").join("config");
+        std::fs::create_dir_all(config.join("grid")).unwrap();
+        let shortcuts_path = config.join("shortcuts.vdf");
+        let (first_id, _) = shortcut_appid(r"C:\Games\First\First.exe", "First");
+        write_shortcuts(
+            &shortcuts_path,
+            &[(
+                first_id,
+                make_shortcut(r"C:\Games\First\First.exe", "First", "", ""),
+            )],
+        )
+        .unwrap();
+        let games = vec![
+            ImportGame {
+                name: "First".into(),
+                exe: r"C:\Games\First\First.exe".into(),
+            },
+            ImportGame {
+                name: "Second".into(),
+                exe: r"C:\Games\Second\Second.exe".into(),
+            },
+        ];
+
+        let result = import_games_with_check(root, Some("4242"), &games, false).unwrap();
+        assert_eq!(result.added, vec!["Second"]);
+        assert_eq!(result.skipped, vec!["First"]);
+        assert!(result.backup.as_ref().is_some_and(|path| path.exists()));
+        assert_eq!(read_shortcuts(&shortcuts_path).unwrap().len(), 2);
+
+        let again = import_games_with_check(root, Some("4242"), &games, false).unwrap();
+        assert!(again.added.is_empty());
+        assert_eq!(again.skipped.len(), 2);
+        assert!(again.backup.is_none());
+        assert_eq!(read_shortcuts(&shortcuts_path).unwrap().len(), 2);
     }
 }

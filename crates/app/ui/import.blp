@@ -1,0 +1,97 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.Dialog import_dialog {
+  title: "Import games from disk";
+  content-width: 620;
+
+  Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle {
+        title: "Import games from disk";
+      };
+    }
+
+    Adw.ToastOverlay import_toast {
+      Adw.PreferencesPage {
+        Adw.PreferencesGroup progress_group {
+          title: "Scan";
+          description: "Searches this computer for games installed outside Steam. Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Heroic and Lutris games are kept, Steam games are skipped.";
+
+          Adw.ActionRow status_row {
+            title: "Waiting to start";
+
+            [suffix]
+            Gtk.Spinner scan_spinner {
+              valign: center;
+              visible: false;
+            }
+          }
+
+          Adw.PreferencesRow progress_row {
+            visible: false;
+
+            Gtk.Box {
+              margin-top: 6;
+              margin-bottom: 6;
+              margin-start: 12;
+              margin-end: 12;
+
+              Gtk.ProgressBar import_bar {
+                hexpand: true;
+                valign: center;
+                show-text: true;
+              }
+            }
+          }
+        }
+
+        Adw.PreferencesGroup results_group {
+          title: "Found games";
+          visible: false;
+
+          Adw.ActionRow select_all_row {
+            title: "Select all";
+            activatable: true;
+
+            [suffix]
+            Gtk.CheckButton select_all_check {
+              valign: center;
+              active: true;
+            }
+          }
+        }
+
+        Adw.PreferencesGroup summary_group {
+          visible: false;
+        }
+      }
+    }
+
+    [bottom]
+    Gtk.Box {
+      halign: end;
+      spacing: 8;
+      margin-top: 10;
+      margin-bottom: 10;
+      margin-start: 18;
+      margin-end: 18;
+
+      Gtk.Button cancel_button {
+        label: "Cancel";
+      }
+
+      Gtk.Button rescan_button {
+        label: "Scan again";
+        visible: false;
+      }
+
+      Gtk.Button import_button {
+        label: "Import";
+        sensitive: false;
+        styles ["suggested-action"]
+      }
+    }
+  }
+}

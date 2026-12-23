@@ -51,6 +51,13 @@ pub fn open_help_dialog(refs: &Rc<UiRefs>) {
             "Only needed after shortcuts are changed in Steam or by another tool. The app refreshes itself after its own changes.",
         ),
     );
+    help_row(
+        &library_group,
+        &tr("Importing games from disk"),
+        &tr(
+            "The menu entry Import games from disk scans this computer for games installed outside Steam and adds the ones you pick to your Steam library. Steam must be closed while it writes the shortcuts. Close Steam, run the scan, review the list and press Import.",
+        ),
+    );
 
     help_row(
         &artwork_group,

@@ -27,6 +27,7 @@ mod grid_keys;
 mod help_dialog;
 mod i18n;
 mod image_cache;
+mod import_dialog;
 mod library;
 mod live_status;
 mod match_picker;
@@ -794,6 +795,13 @@ fn build_ui(app: &adw::Application) {
     });
     window.add_action(&help_action);
 
+    let import_action = gio::SimpleAction::new("import", None);
+    import_action.connect_activate({
+        let refs = refs.clone();
+        move |_, _| import_dialog::open_import_dialog(&refs)
+    });
+    window.add_action(&import_action);
+
     let about_action = gio::SimpleAction::new("about", None);
     about_action.connect_activate({
         let refs = refs.clone();
@@ -848,6 +856,14 @@ fn build_ui(app: &adw::Application) {
                 hero: None,
             };
             edit_dialog::open_edit_dialog(&refs, &game);
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_OPEN_IMPORT").is_some() {
+        let refs = refs.clone();
+        glib::timeout_add_seconds_local_once(1, move || {
+            import_dialog::open_import_dialog(&refs);
         });
     }
 
@@ -995,6 +1011,7 @@ fn build_menu() -> gio::Menu {
     let app_section = gio::Menu::new();
     app_section.append(Some(&tr("Preferences")), Some("win.preferences"));
     app_section.append(Some(&tr("Check for updates")), Some("win.check-updates"));
+    app_section.append(Some(&tr("Import games from disk")), Some("win.import"));
     app_section.append(Some(&tr("Refresh library")), Some("win.refresh"));
     app_section.append(Some(&tr("Keyboard Shortcuts")), Some("win.shortcuts"));
     app_section.append(Some(&tr("Help")), Some("win.help"));
