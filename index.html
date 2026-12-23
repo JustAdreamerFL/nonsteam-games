@@ -414,6 +414,35 @@
       outline-offset: 2px;
     }
 
+    .lang {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--window-fg) 6%, transparent);
+      z-index: 10;
+    }
+
+    .lang button {
+      border: 0;
+      background: transparent;
+      color: var(--muted-fg);
+      font: inherit;
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .lang button[aria-pressed="true"] {
+      background: var(--menu-bg);
+      color: var(--window-fg);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+    }
+
     .footer {
       display: flex;
       justify-content: center;
@@ -494,6 +523,10 @@
   </style>
 </head>
 <body data-release="v0.3.93" data-release-source="fallback">
+  <nav class="lang" aria-label="Language">
+    <button type="button" data-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-lang="sk" aria-pressed="false">SK</button>
+  </nav>
   <main class="stage">
     <header class="identity">
       <h1 class="title">nonsteam games</h1>
@@ -502,7 +535,7 @@
     <figure class="shot">
       <img src="assets/screenshot.png" width="881" height="831" alt="nonsteam games library with six game artwork cards" draggable="false">
     </figure>
-    <p class="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
+    <p class="tagline" data-i18n="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
     <div class="actions">
       <div class="split" id="split">
         <a class="btn primary" id="download" role="button" aria-disabled="true">
@@ -542,7 +575,7 @@
           </div>
         </div>
       </div>
-      <a class="all-releases" id="all-releases" href="https://github.com/JustAdreamerFL/nonsteam-games/releases" title="All releases on GitHub">All releases</a>
+      <a class="all-releases" id="all-releases" href="https://github.com/JustAdreamerFL/nonsteam-games/releases" title="All releases on GitHub" data-i18n="all_releases">All releases</a>
     </div>
   </main>
   <footer class="footer">
@@ -730,22 +763,76 @@
         };
       }
 
+      const STRINGS = {
+        en: {
+          tagline: "Add non-Steam games to Steam with proper library artwork and Big Picture covers.",
+          all_releases: "All releases",
+          installer: "Installer",
+          portable: "Portable",
+          download_linux: "Download for Linux",
+          download_linux_x64: "Download for Linux x86_64",
+          download_linux_arm: "Download for Linux ARM64",
+          download_windows: "Download for Windows x86_64",
+          unavailable: "Not currently available for {0}",
+          download_aria: "Download {0} for {1}, version {2}",
+          mode_aria: "Download type: {0}"
+        },
+        sk: {
+          tagline: "Pridaj hry mimo Steamu do Steam knižnice so správnym artworkom a Big Picture obalmi.",
+          all_releases: "Všetky vydania",
+          installer: "Inštalátor",
+          portable: "Prenosná verzia",
+          download_linux: "Stiahnuť pre Linux",
+          download_linux_x64: "Stiahnuť pre Linux x86_64",
+          download_linux_arm: "Stiahnuť pre Linux ARM64",
+          download_windows: "Stiahnuť pre Windows x86_64",
+          unavailable: "Zatiaľ nie je dostupné pre {0}",
+          download_aria: "Stiahnuť {0} pre {1}, verzia {2}",
+          mode_aria: "Typ stiahnutia: {0}"
+        }
+      };
+
+      function detectLang() {
+        const stored = localStorage.getItem("nsg-lang");
+        if (stored === "en" || stored === "sk") return stored;
+        const languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+        return languages.some((value) => String(value).toLowerCase().startsWith("sk")) ? "sk" : "en";
+      }
+
+      let lang = detectLang();
+
+      function t(key, ...values) {
+        const template = (STRINGS[lang] && STRINGS[lang][key]) || STRINGS.en[key] || key;
+        return template.replace(/\{(\d)\}/g, (_, index) => String(values[Number(index)] ?? ""));
+      }
+
+      function applyLanguage() {
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach((element) => {
+          element.textContent = t(element.getAttribute("data-i18n"));
+        });
+        document.querySelectorAll(".lang button").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.lang === lang));
+        });
+        render();
+      }
+
       function buildChoices(release, device) {
         if (!device || !device.supported) return [];
         if (device.os === "linux") {
           const x64 = release.targets["linux-x86_64"];
           const arm = release.targets["linux-aarch64"];
           return [
-            { id: "installer", label: "Installer", short: "Installer", word: "installer", downloadLabel: "Download for Linux", asset: x64.installer },
-            { id: "portable-x86_64", label: "Portable x86_64", short: "Portable", word: "portable x86_64", downloadLabel: "Download for Linux x86_64", asset: x64.portable },
-            { id: "portable-aarch64", label: "Portable ARM64", short: "Portable", word: "portable ARM64", downloadLabel: "Download for Linux ARM64", asset: arm.portable }
+            { id: "installer", label: t("installer"), short: t("installer"), word: t("installer"), downloadLabel: t("download_linux"), asset: x64.installer },
+            { id: "portable-x86_64", label: `Portable x86_64`, short: t("portable"), word: t("portable"), downloadLabel: t("download_linux_x64"), asset: x64.portable },
+            { id: "portable-aarch64", label: `Portable ARM64`, short: t("portable"), word: t("portable"), downloadLabel: t("download_linux_arm"), asset: arm.portable }
           ];
         }
         if (device.os === "windows") {
           const win = release.targets["windows-x86_64"];
           return [
-            { id: "installer", label: "Installer", short: "Installer", word: "installer", downloadLabel: "Download for Windows x86_64", asset: win.installer },
-            { id: "portable-x86_64", label: "Portable", short: "Portable", word: "portable", downloadLabel: "Download for Windows x86_64", asset: win.portable }
+            { id: "installer", label: t("installer"), short: t("installer"), word: t("installer"), downloadLabel: t("download_windows"), asset: win.installer },
+            { id: "portable-x86_64", label: t("portable"), short: t("portable"), word: t("portable"), downloadLabel: t("download_windows"), asset: win.portable }
           ];
         }
         return [];
@@ -834,7 +921,7 @@
           elements.download.title = `${choice.asset.name} (${state.release.tag})`;
           elements.download.setAttribute(
             "aria-label",
-            `Download ${choice.word} for ${device.osLabel}, version ${state.release.version}`
+            t("download_aria", choice.word, device.osLabel, state.release.version)
           );
           elements.downloadLabel.textContent = choice.downloadLabel;
         } else {
@@ -843,8 +930,8 @@
           elements.download.setAttribute("tabindex", "-1");
           elements.download.removeAttribute("title");
           const unsupportedLabel = device ? device.osLabel : "this device";
-          elements.download.setAttribute("aria-label", `Not currently available for ${unsupportedLabel}`);
-          elements.downloadLabel.textContent = `Not currently available for ${unsupportedLabel}`;
+          elements.download.setAttribute("aria-label", t("unavailable", unsupportedLabel));
+          elements.downloadLabel.textContent = t("unavailable", unsupportedLabel);
         }
 
         elements.split.classList.toggle("single", !showSplit);
@@ -854,9 +941,9 @@
           closeMenu(false);
         }
 
-        const suffix = choice ? choice.short : "Installer";
+        const suffix = choice ? choice.short : t("installer");
         elements.modeLabel.textContent = suffix;
-        elements.modeButton.setAttribute("aria-label", `Download type: ${suffix}`);
+        elements.modeButton.setAttribute("aria-label", t("mode_aria", suffix));
 
         for (const item of elements.menuItems) {
           const id = item.dataset.choice;
@@ -940,6 +1027,14 @@
         }
       });
 
+      document.querySelectorAll(".lang button").forEach((button) => {
+        button.addEventListener("click", () => {
+          lang = button.dataset.lang;
+          localStorage.setItem("nsg-lang", lang);
+          applyLanguage();
+        });
+      });
+
       async function refreshLatest() {
         if (typeof fetch !== "function") return;
         const controller = new AbortController();
@@ -977,7 +1072,7 @@
 
       async function init() {
         state.device = await detectDevice();
-        render();
+        applyLanguage();
         refreshLatest();
       }
 
