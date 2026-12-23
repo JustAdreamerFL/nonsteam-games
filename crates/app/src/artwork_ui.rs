@@ -290,6 +290,22 @@ pub fn selected_url(
         .or_else(|| catalog.official.get(key).map(|option| option.url.clone()))
 }
 
+/// Fill a choice for every slot that would otherwise be empty: when there is
+/// no Steam official artwork, the first SteamGridDB asset is the default the
+/// slot previews and the install uses. Without it a game that has no Steam
+/// page shows empty slots even though SGDB has artwork, and the user has to
+/// open every picker by hand.
+pub fn seed_default_choices(catalog: &ArtworkCatalog, choices: &mut BTreeMap<String, String>) {
+    for spec in slot_specs() {
+        if choices.contains_key(spec.key) || catalog.official.contains_key(spec.key) {
+            continue;
+        }
+        if let Some(asset) = catalog.assets.get(spec.key).and_then(|items| items.first()) {
+            choices.insert(spec.key.to_string(), asset.url.clone());
+        }
+    }
+}
+
 /// Image well of a slot card: a fixed-size stacking surface for the picture
 /// plus its spinner and empty-state label. A plain overlay measures at its
 /// picture's natural size, which is the loaded texture's pixel size, so a

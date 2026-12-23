@@ -105,10 +105,25 @@ pub fn build_search_page(
                             results_group.set_description(Some(&tr(
                                 "Pick the game that matches your executable.",
                             )));
-                            for item in items {
-                                let row = result_row(&item, on_pick.clone());
+                            let first_item = items.first().cloned();
+                            for item in &items {
+                                let row = result_row(item, on_pick.clone());
                                 results_group.add(&row);
                                 rows.borrow_mut().push(row);
+                            }
+                            #[cfg(debug_assertions)]
+                            if std::env::var_os("NONSTEAM_TEST_PICK_FIRST").is_some()
+                                && let Some(first_item) = first_item
+                            {
+                                crate::flow_keys::trace("pick first scheduled");
+                                let on_pick = on_pick.clone();
+                                glib::timeout_add_local_once(
+                                    std::time::Duration::from_millis(500),
+                                    move || {
+                                        crate::flow_keys::trace("pick first firing");
+                                        on_pick(first_item.clone());
+                                    },
+                                );
                             }
                             // Enter in the search field has done its job; hand
                             // focus to the first result so arrows and Enter

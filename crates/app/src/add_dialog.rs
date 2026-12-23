@@ -717,6 +717,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         });
     }
 
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_SEARCH_BUTTON").is_some() {
+        let search_button = search_button.clone();
+        glib::timeout_add_seconds_local_once(2, move || search_button.emit_clicked());
+    }
+
     // Debug harness: open the store search page directly, without an
     // executable, so the search page can be inspected on its own. An optional
     // name is typed first, which is the state the page is reached from when the
@@ -1111,6 +1117,7 @@ fn build_review_page(
         .filter(|item| item.source == artwork::MatchSource::Steam)
         .map(|item| item.id);
     let catalog_for_load = catalog.clone();
+    let choices_for_load = choices.clone();
     let rebuild_for_load = rebuild.clone();
     let install_busy_for_load = install_busy.clone();
     let install_for_load = install.clone();
@@ -1143,6 +1150,13 @@ fn build_review_page(
                     ArtworkCatalog::default()
                 }
             };
+            {
+                // No Steam official artwork means the first SteamGridDB
+                // asset is the default, so a game without a Steam page still
+                // shows and installs artwork without opening every picker.
+                let mut choices = choices_for_load.borrow_mut();
+                artwork_ui::seed_default_choices(&catalog_value, &mut choices);
+            }
             *catalog_for_load.borrow_mut() = Some(catalog_value);
             rebuild_for_load();
             install_for_load.set_sensitive(true);
@@ -1229,6 +1243,10 @@ fn build_review_page(
         add_another_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
+                #[cfg(debug_assertions)]
+                let timing = std::time::Instant::now();
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, &format!("=== add {name}"));
                 let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
                 let user = paths::active_user(&root, None);
                 let path = exe.ok_or_else(|| tr("Choose an executable first."))?;
@@ -1238,6 +1256,15 @@ fn build_review_page(
                 let grid = paths::grid_dir(&config);
                 let shortcuts_path = config.join("shortcuts.vdf");
                 let steam_running = paths::steam_running();
+                #[cfg(debug_assertions)]
+                timing_mark(
+                    &timing,
+                    if steam_running {
+                        "steam running"
+                    } else {
+                        "steam closed"
+                    },
+                );
                 let appid = if steam_running {
                     // Steam keeps the shortcut list in memory and rewrites
                     // shortcuts.vdf from it, so writing the file while Steam
@@ -1278,6 +1305,8 @@ fn build_review_page(
                             .map_err(|error| error.to_string())?;
                     result.appid
                 };
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, "shortcut ready");
                 let _ = paths::ensure_dir(&grid);
                 // Keep the Steam match on the shortcut so the editor resolves
                 // the same artwork later instead of guessing again from the
@@ -1297,6 +1326,8 @@ fn build_review_page(
                     true,
                 );
                 artwork::remember_artwork_tags(appid, &results, &choices);
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, "artwork files written");
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| result.path.is_none() && !result.error.is_empty())
@@ -1317,13 +1348,19 @@ fn build_review_page(
                         }
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
+                    #[cfg(debug_assertions)]
+                    timing_mark(&timing, "vdf flushed");
                     let _ = live_artwork::apply_all_installed(appid, &grid);
+                    #[cfg(debug_assertions)]
+                    timing_mark(&timing, "live artwork applied");
                 } else {
                     let _ = steam::update_shortcut_icon(
                         appid,
                         &grid.join(format!("{appid}_icon.png")),
                     );
                 }
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, "done");
                 Ok(tr_args(
                     "Added {name} to your library.",
                     &[("name", &name)],
@@ -1331,7 +1368,11 @@ fn build_review_page(
             },
             move |result| match result {
                 Ok(message) => {
+                    #[cfg(debug_assertions)]
+                    let refresh_timing = std::time::Instant::now();
                     library::refresh(&refs);
+                    #[cfg(debug_assertions)]
+                    timing_mark(&refresh_timing, "library refreshed");
                     if add_another.is_active() {
                         crate::toast_in_context(&refs, &message);
                         navigation_for_install.pop_to_tag("add-select");
@@ -1374,6 +1415,25 @@ fn build_review_page(
     });
 
     page
+}
+
+/// Debug-only phase timing for the Add install, appended to
+/// `nsg-timing.log` in the user cache dir when NONSTEAM_TEST_TIMING is set.
+/// It finds which step of a live add is slow without a profiler.
+#[cfg(debug_assertions)]
+fn timing_mark(start: &std::time::Instant, phase: &str) {
+    if std::env::var_os("NONSTEAM_TEST_TIMING").is_none() {
+        return;
+    }
+    use std::io::Write as _;
+    let path = glib::user_cache_dir().join("nsg-timing.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(file, "{phase}: {} ms", start.elapsed().as_millis());
+    }
 }
 
 /// Fetch the matched game's official portrait for one match card and show it
