@@ -27,7 +27,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                 <child>
                   <object class="AdwPreferencesGroup" id="progress_group">
                     <property name="title">Scan</property>
-                    <property name="description">Searches this computer for games installed outside Steam. Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Heroic and Lutris games are kept, Steam games are skipped.</property>
+                    <property name="description">Searches this computer for games installed outside Steam. Only Steam games are skipped.</property>
                     <child>
                       <object class="AdwActionRow" id="status_row">
                         <property name="title">Waiting to start</property>

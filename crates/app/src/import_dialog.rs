@@ -117,7 +117,7 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
     ui.results_group.set_title(&tr("Found games"));
     ui.progress_group.set_title(&tr("Scan"));
     ui.progress_group.set_description(Some(&tr(
-        "Searches this computer for games installed outside Steam. Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Heroic and Lutris games are kept, Steam games are skipped.",
+        "Searches this computer for games installed outside Steam. Only Steam games are skipped.",
     )));
     dialog.set_title(&tr("Import games from disk"));
 

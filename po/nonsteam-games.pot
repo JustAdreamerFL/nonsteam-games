@@ -335,7 +335,7 @@ msgstr ""
 msgid "Executable changed."
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:454
+#: crates/app/src/import_dialog.rs:455
 msgid "Fetching artwork…"
 msgstr ""
 
@@ -860,7 +860,7 @@ msgid "Search to find a match"
 msgstr ""
 
 #: crates/app/src/import_dialog.rs:119
-msgid "Searches this computer for games installed outside Steam. Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Heroic and Lutris games are kept, Steam games are skipped."
+msgid "Searches this computer for games installed outside Steam. Only Steam games are skipped."
 msgstr ""
 
 #: crates/app/src/add_dialog.rs:342
@@ -911,7 +911,7 @@ msgstr ""
 msgid "Steam"
 msgstr ""
 
-#: crates/app/src/add_dialog.rs:1250 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:477 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
+#: crates/app/src/add_dialog.rs:1250 crates/app/src/edit_dialog.rs:902 crates/app/src/edit_dialog.rs:1272 crates/app/src/import_dialog.rs:479 crates/app/src/library.rs:196 crates/app/src/preferences_dialog.rs:205 crates/app/src/preferences_dialog.rs:257
 msgid "Steam installation not found"
 msgstr ""
 
@@ -1139,7 +1139,7 @@ msgstr ""
 msgid "{dirs} folders, {files} files, {exes} executables"
 msgstr ""
 
-#: crates/app/src/import_dialog.rs:450
+#: crates/app/src/import_dialog.rs:451
 msgid "{done} / {total}"
 msgstr ""
 
