@@ -1,6 +1,6 @@
 //! Times two back to back whole-system scans with the current walker, so the
 //! "0.3 s" the dialog shows can be checked against the real elapsed time.
-use nonsteam_core::scan::{self, ScanOptions, ScanObserver, ScanProgress};
+use nonsteam_core::scan::{self, ScanObserver, ScanOptions, ScanProgress};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
