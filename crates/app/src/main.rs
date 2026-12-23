@@ -560,7 +560,12 @@ fn install_mouse_back(dialog: &adw::Dialog) {
         if let Some(dialog) = dialog_weak.upgrade()
             && dialog_is_top(&dialog)
         {
-            let _ = dialog_go_back(&dialog);
+            // AdwNavigationView already pops a page on the mouse back
+            // button; stepping in here too would go back two pages. Only the
+            // dialogs it ignores (the preview viewer) need this path.
+            if find_navigation_view(&dialog).is_none() {
+                let _ = dialog_go_back(&dialog);
+            }
         }
     });
     target.add_controller(back);

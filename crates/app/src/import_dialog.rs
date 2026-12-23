@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use crate::art_card::ArtCard;
 use crate::artwork_ui::{self, ArtworkCatalog};
+use crate::flow_keys;
 use crate::i18n::{tr, tr_args};
 use crate::{UiRefs, library, ui_builder, ui_common};
 use std::collections::BTreeMap;
@@ -193,14 +194,23 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
     // Pages have their own heights: follow the visible page with the sheet.
     ui.navigation.connect_pushed({
         let dialog = dialog.clone();
-        move |_| {
+        move |navigation| {
+            flow_keys::trace(&format!(
+                "nav push {:?}",
+                navigation.visible_page().and_then(|page| page.tag())
+            ));
             ui_common::hold_dialog_height(&dialog);
             ui_common::fit_dialog_to_content_later(&dialog);
         }
     });
     ui.navigation.connect_popped({
         let dialog = dialog.clone();
-        move |_, _| {
+        move |navigation, page| {
+            flow_keys::trace(&format!(
+                "nav pop {:?} to {:?}",
+                page.tag(),
+                navigation.visible_page().and_then(|page| page.tag())
+            ));
             ui_common::release_height_floor(&dialog);
             ui_common::fit_dialog_to_content_later(&dialog);
         }
@@ -365,9 +375,11 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
             slots: RefCell::new(Vec::new()),
             open: Cell::new(false),
         });
+        // The library's 2:3 card, the same size as the add flow and the
+        // Edit sheet: every card in the app keeps one size.
         let card = ArtCard::portraited(&game.name, &tr("Artwork"));
         card.pin_caption();
-        card.set_portrait_size(140, 210);
+        card.button().set_tooltip_text(Some(&game.name));
         card.show_spinner();
         card.connect_clicked({
             let ui = ui.clone();
