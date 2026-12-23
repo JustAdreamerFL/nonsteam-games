@@ -256,6 +256,7 @@ pub fn apply_installed(
     }
     let mut cdp = Cdp::connect()?;
     let mut applied = 0;
+    let mut images: Vec<(u32, String)> = Vec::new();
     for asset in ASSET_SPECS.iter() {
         if only.is_some_and(|keys| !keys.contains(asset.key)) {
             continue;
@@ -275,20 +276,32 @@ pub fn apply_installed(
                 .with_context(|| format!("no Steam asset type for {}", asset.key))?;
             let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-            let encoded_json = serde_json::to_string(&encoded)?;
-            let expression = format!(
-                r#"(async () => {{
-  const appid = {appid};
-  const type = {kind};
-  await SteamClient.Apps.ClearCustomArtworkForApp(appid, type);
-  await new Promise(resolve => setTimeout(resolve, 500));
-  await SteamClient.Apps.SetCustomArtworkForApp(appid, {encoded_json}, "png", type);
-  return "ok";
-}})()"#
-            );
-            cdp.evaluate(&expression)?;
+            images.push((kind, serde_json::to_string(&encoded)?));
         }
         applied += 1;
+    }
+    if !images.is_empty() {
+        // Clear every type first, give Steam one refresh tick, then set them
+        // all. The pause per type was the same 500 ms wait four times over,
+        // and it was most of the time a live add spent after writing files.
+        let clears: String = images
+            .iter()
+            .map(|(kind, _)| {
+                format!("  await SteamClient.Apps.ClearCustomArtworkForApp({appid}, {kind});\n")
+            })
+            .collect();
+        let sets: String = images
+            .iter()
+            .map(|(kind, encoded)| {
+                format!(
+                    "  await SteamClient.Apps.SetCustomArtworkForApp({appid}, {encoded}, \"png\", {kind});\n"
+                )
+            })
+            .collect();
+        let expression = format!(
+            "(async () => {{\n{clears}  await new Promise(resolve => setTimeout(resolve, 500));\n{sets}  return \"ok\";\n}})()"
+        );
+        cdp.evaluate(&expression)?;
     }
     Ok(applied)
 }

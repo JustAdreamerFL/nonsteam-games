@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 pub const ASSET_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -133,6 +133,18 @@ pub struct Artwork {
     pub game_name: String,
 }
 
+/// Which catalogue produced a search result, and therefore what `id` means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MatchSource {
+    /// A Steam store result: `id` is the Steam store appid.
+    #[default]
+    Steam,
+    /// A SteamGridDB result: `id` is the SteamGridDB game id and there may be
+    /// no Steam appid for the game at all.
+    Sgdb,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct SearchResult {
     pub id: u64,
@@ -145,9 +157,24 @@ pub struct SearchResult {
     /// Empty when the source does not provide one.
     #[serde(default)]
     pub released: String,
+    /// Where this result came from. Steam is the default so the store JSON,
+    /// which has no such field, keeps decoding unchanged.
+    #[serde(default)]
+    pub source: MatchSource,
 }
 
 impl SearchResult {
+    /// A SteamGridDB autocomplete hit as a match candidate.
+    pub fn from_sgdb(game: &crate::sgdb::SgdbGame) -> Self {
+        Self {
+            id: game.id,
+            name: game.name.clone(),
+            kind: "game".to_string(),
+            source: MatchSource::Sgdb,
+            ..Self::default()
+        }
+    }
+
     /// Four digit year from the release date line, when there is one.
     pub fn release_year(&self) -> Option<u32> {
         parse_release_year(&self.released)
@@ -420,6 +447,7 @@ fn search_games_raw(query: &str, count: usize) -> Result<Vec<SearchResult>> {
             tiny_image,
             kind: "game".to_string(),
             released,
+            source: MatchSource::Steam,
         });
         if out.len() >= count {
             break;
@@ -488,6 +516,31 @@ pub fn search_store(query: &str, limit: usize) -> Result<Vec<SearchResult>> {
     Ok(items.into_iter().take(limit).collect())
 }
 
+/// Game search for the Add flow. SteamGridDB is the catalogue that matters:
+/// it knows games that never came to Steam, and a result does not need a
+/// Steam appid. The Steam store is only used before an SGDB key is set, so
+/// the flow keeps working on a fresh install.
+pub fn search_games(query: &str, limit: usize) -> Result<Vec<SearchResult>> {
+    if crate::sgdb::has_key() {
+        let games = crate::sgdb::search_games(query, limit)?;
+        return Ok(games.iter().map(SearchResult::from_sgdb).collect());
+    }
+    search_store(query, limit)
+}
+
+/// The picked game's spelling of a name that is already the same game, e.g.
+/// "ForzaHorizon4" picked as "Forza Horizon 4". A pick that names something
+/// else leaves the typed title alone: matching changes the artwork, not what
+/// the user called the shortcut.
+pub fn canonical_name(current: &str, picked: &str) -> Option<String> {
+    let current = current.trim();
+    let picked = picked.trim();
+    if current.is_empty() || picked.is_empty() || current == picked {
+        return None;
+    }
+    (sgdb::name_key(current) == sgdb::name_key(picked)).then(|| picked.to_string())
+}
+
 /// Look up a Steam app by ID so a manually entered app ID can show the real
 /// game name instead of a bare number.
 pub fn app_details(appid: u64) -> Option<SearchResult> {
@@ -532,6 +585,7 @@ pub fn app_details(appid: u64) -> Option<SearchResult> {
         tiny_image,
         kind,
         released,
+        source: MatchSource::Steam,
     })
 }
 
@@ -770,6 +824,10 @@ fn fetch_image(url: &str) -> Result<DynamicImage> {
 }
 
 fn cover(source: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    if source.width() == width && source.height() == height {
+        return source.clone();
+    }
+    let source = pre_shrink(source, width, height).unwrap_or_else(|| source.clone());
     source.resize_to_fill(width, height, FilterType::Lanczos3)
 }
 
@@ -892,12 +950,55 @@ fn confident_artwork_match(ranked: &[(usize, f32)]) -> Option<usize> {
     let &(index, score) = ranked.first()?;
     (score <= 3.0 && ranked.get(1).is_none_or(|(_, next)| *next - score >= 1.0)).then_some(index)
 }
+/// Fit a picture to a width, keeping its aspect ratio.
+fn shrink_to_width(source: &DynamicImage, width: u32) -> DynamicImage {
+    if source.width() <= width {
+        return source.clone();
+    }
+    let height = (source.height() as f64 * width as f64 / source.width() as f64)
+        .round()
+        .max(1.0) as u32;
+    // One box pass straight to the target: SteamGridDB ships multi-megapixel
+    // transparent logos, and a sharpening filter on top was seconds of work
+    // for no visible gain on smooth vector art.
+    let rgba = source.to_rgba8();
+    DynamicImage::ImageRgba8(image::imageops::thumbnail(&rgba, width, height))
+}
+
+/// Cheap first pass for a big downscale: Lanczos3 samples the whole source
+/// for every output pixel, and a 3840 wide grid going to 920x430 is seconds
+/// of work. A box thumbnail down to 1.5x the target leaves the final Lanczos
+/// step small, with no visible difference. None when the source is already
+/// close to the target.
+fn pre_shrink(source: &DynamicImage, width: u32, height: u32) -> Option<DynamicImage> {
+    let scale =
+        (width as f64 / source.width() as f64).max(height as f64 / source.height() as f64) * 1.5;
+    if scale >= 1.0 {
+        return None;
+    }
+    let fast_width = ((source.width() as f64 * scale).round() as u32).max(width);
+    let fast_height = ((source.height() as f64 * scale).round() as u32).max(height);
+    Some(DynamicImage::ImageRgba8(image::imageops::thumbnail(
+        &source.to_rgba8(),
+        fast_width,
+        fast_height,
+    )))
+}
 
 fn save_png(image: &DynamicImage, path: &Path) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    image.save_with_format(path, image::ImageFormat::Png)?;
+    // Sub filter with normal deflate: the adaptive filter search is most of
+    // the encode time, and Sub compresses just as well on artwork.
+    let file = fs::File::create(path)?;
+    let writer = std::io::BufWriter::new(file);
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(
+        writer,
+        image::codecs::png::CompressionType::Default,
+        image::codecs::png::FilterType::Sub,
+    );
+    image.write_with_encoder(encoder)?;
     Ok(())
 }
 
@@ -966,11 +1067,12 @@ fn build_icon(
     store_appid: Option<u64>,
     choice: Option<&str>,
     wide_url: &str,
+    image_cache: &Mutex<BTreeMap<String, Arc<DynamicImage>>>,
 ) -> AssetResult {
     let spec = spec("icon").expect("icon spec");
     let target = out_dir.join(spec.filename(appid));
     for source in choose_icon_source(art, store_appid, choice) {
-        let Ok(image) = fetch_image(&source) else {
+        let Ok(image) = fetch_image_cached(&source, image_cache) else {
             continue;
         };
         let square = cover(&image, 256, 256);
@@ -986,7 +1088,7 @@ fn build_icon(
         }
     }
     if !wide_url.is_empty()
-        && let Ok(image) = fetch_image(wide_url)
+        && let Ok(image) = fetch_image_cached(wide_url, image_cache)
     {
         let square = cover(&image, 256, 256);
         if save_png(&square, &target).is_ok() {
@@ -1096,7 +1198,7 @@ pub fn build_assets(
     } else {
         None
     };
-    let mut sgdb_cache: BTreeMap<String, String> = BTreeMap::new();
+    let sgdb_cache: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
     let mut resolved: BTreeMap<String, String> = BTreeMap::new();
     for spec in ASSET_SPECS.iter() {
         let url = resolve_source(
@@ -1106,104 +1208,225 @@ pub fn build_assets(
             hero_derived,
             portrait_derived,
             sgdb_game,
-            &mut sgdb_cache,
+            &sgdb_cache,
         );
         resolved.insert(spec.key.to_string(), url);
     }
     let mut results = Vec::new();
-    for spec in ASSET_SPECS.iter() {
-        if let Some(only) = only
-            && !only.contains(spec.key)
-        {
-            continue;
+    let jobs: Vec<AssetSpec> = ASSET_SPECS
+        .iter()
+        .filter(|spec| only.is_none_or(|only| only.contains(spec.key)))
+        .filter(|spec| overwrite || !out_dir.join(spec.filename(appid)).is_file())
+        .cloned()
+        .collect();
+    // Every slot is independent: its own download, resize and PNG encode.
+    // They run in parallel because the image work on a large hero or portrait
+    // is seconds of CPU, and one shared cache stops the icon from downloading
+    // the wide picture a second time.
+    let image_cache: Mutex<BTreeMap<String, Arc<DynamicImage>>> = Mutex::new(BTreeMap::new());
+    let mut collected: Vec<(usize, AssetResult)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = jobs
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, spec)| {
+                let art = &art;
+                let resolved = &resolved;
+                let image_cache = &image_cache;
+                let sgdb_cache = &sgdb_cache;
+                scope.spawn(move || {
+                    #[cfg(debug_assertions)]
+                    let started = std::time::Instant::now();
+                    let result = build_one(
+                        &spec,
+                        art,
+                        appid,
+                        out_dir,
+                        store_appid,
+                        sgdb_game,
+                        choices,
+                        resolved,
+                        image_cache,
+                        sgdb_cache,
+                    );
+                    #[cfg(debug_assertions)]
+                    trace_slot(started, spec.key);
+                    (index, result)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|handle| handle.join().ok())
+            .filter_map(|(index, result)| Some((index, result?)))
+            .collect()
+    });
+    collected.sort_by_key(|(index, _)| *index);
+    results.extend(collected.into_iter().map(|(_, result)| result));
+    results
+}
+
+/// One artwork slot: pick the source, download it, fit it to the Steam size
+/// and write the PNG. Runs on its own thread from `build_assets`.
+#[allow(clippy::too_many_arguments)]
+fn build_one(
+    spec: &AssetSpec,
+    art: &Artwork,
+    appid: u32,
+    out_dir: &Path,
+    store_appid: Option<u64>,
+    sgdb_game: Option<u64>,
+    choices: &BTreeMap<String, String>,
+    resolved: &BTreeMap<String, String>,
+    image_cache: &Mutex<BTreeMap<String, Arc<DynamicImage>>>,
+    sgdb_cache: &Mutex<BTreeMap<String, String>>,
+) -> Option<AssetResult> {
+    if spec.key == "icon" {
+        return Some(build_icon(
+            art,
+            appid,
+            out_dir,
+            store_appid,
+            choices.get("icon").map(String::as_str),
+            resolved.get("wide").map(String::as_str).unwrap_or_default(),
+            image_cache,
+        ));
+    }
+    let url = resolved.get(spec.key).cloned().unwrap_or_default();
+    if url.is_empty() {
+        if spec.optional {
+            return None;
         }
-        let target = out_dir.join(spec.filename(appid));
-        if !overwrite && target.is_file() {
-            continue;
-        }
-        if spec.key == "icon" {
-            results.push(build_icon(
-                &art,
-                appid,
-                out_dir,
-                store_appid,
-                choices.get("icon").map(String::as_str),
-                resolved.get("wide").map(String::as_str).unwrap_or_default(),
-            ));
-            continue;
-        }
-        let url = resolved.get(spec.key).cloned().unwrap_or_default();
-        if url.is_empty() {
-            if !spec.optional {
-                results.push(AssetResult {
-                    label: spec.label.to_string(),
-                    source_url: String::new(),
-                    path: None,
-                    error: "no source URL".to_string(),
-                    key: spec.key.to_string(),
-                });
-            }
-            continue;
-        }
-        let mut source = url;
-        let mut image = match fetch_image(&source) {
-            Ok(image) => image,
-            Err(error) => {
-                results.push(AssetResult {
-                    label: spec.label.to_string(),
-                    source_url: source,
-                    path: None,
-                    error: error.to_string(),
-                    key: spec.key.to_string(),
-                });
-                continue;
-            }
-        };
-        // Steam often only has a 184x69 capsule. When the picture would be
-        // blown up far past its native size, a SteamGridDB asset looks better.
-        if let Some((width, height)) = spec.size
-            && let Some(game_id) = sgdb_game
-            && !choices.contains_key(spec.key)
-            && native_cover_scale(&image, width, height) < 0.75
-        {
-            let alt = sgdb_cached(spec, game_id, true, &mut sgdb_cache);
-            if !alt.is_empty()
-                && alt != source
-                && let Ok(candidate) = fetch_image(&alt)
-                && native_cover_scale(&candidate, width, height)
-                    > native_cover_scale(&image, width, height)
-            {
-                image = candidate;
-                source = alt;
-            }
-        }
-        let prepared = if let Some((width, height)) = spec.size {
-            cover(&image, width, height)
-        } else if image.width() > 1920 {
-            let height = (image.height() as f64 * 1920.0 / image.width() as f64).round() as u32;
-            image.resize(1920, height.max(1), FilterType::Lanczos3)
-        } else {
-            image
-        };
-        let result = save_png(&prepared, &target).and_then(|()| remove_alternate_formats(&target));
-        match result {
-            Ok(()) => results.push(AssetResult {
-                label: spec.label.to_string(),
-                source_url: source,
-                path: Some(target),
-                error: String::new(),
-                key: spec.key.to_string(),
-            }),
-            Err(error) => results.push(AssetResult {
+        return Some(AssetResult {
+            label: spec.label.to_string(),
+            source_url: String::new(),
+            path: None,
+            error: "no source URL".to_string(),
+            key: spec.key.to_string(),
+        });
+    }
+    let mut source = url;
+    #[cfg(debug_assertions)]
+    let phase = std::time::Instant::now();
+    let mut image = match fetch_image_cached(&source, image_cache) {
+        Ok(image) => image,
+        Err(error) => {
+            return Some(AssetResult {
                 label: spec.label.to_string(),
                 source_url: source,
                 path: None,
                 error: error.to_string(),
                 key: spec.key.to_string(),
-            }),
+            });
+        }
+    };
+    #[cfg(debug_assertions)]
+    trace_note(&format!(
+        "  {} fetch {}x{}: {} ms",
+        spec.key,
+        image.width(),
+        image.height(),
+        phase.elapsed().as_millis()
+    ));
+    // Steam often only has a 184x69 capsule. When the picture would be
+    // blown up far past its native size, a SteamGridDB asset looks better.
+    if let Some((width, height)) = spec.size
+        && let Some(game_id) = sgdb_game
+        && !choices.contains_key(spec.key)
+        && native_cover_scale(&image, width, height) < 0.75
+    {
+        let alt = sgdb_cached(spec, game_id, true, sgdb_cache);
+        if !alt.is_empty()
+            && alt != source
+            && let Ok(candidate) = fetch_image_cached(&alt, image_cache)
+            && native_cover_scale(&candidate, width, height)
+                > native_cover_scale(&image, width, height)
+        {
+            image = candidate;
+            source = alt;
         }
     }
-    results
+    #[cfg(debug_assertions)]
+    let phase = std::time::Instant::now();
+    let prepared = if let Some((width, height)) = spec.size {
+        cover(&image, width, height)
+    } else {
+        // Logos keep their aspect and are only capped, but a huge SGDB logo
+        // paid the same full-source Lanczos cost as a cover.
+        shrink_to_width(&image, 1920)
+    };
+    #[cfg(debug_assertions)]
+    trace_note(&format!(
+        "  {} prepare: {} ms",
+        spec.key,
+        phase.elapsed().as_millis()
+    ));
+    #[cfg(debug_assertions)]
+    let phase = std::time::Instant::now();
+    let target = out_dir.join(spec.filename(appid));
+    let result = save_png(&prepared, &target).and_then(|()| remove_alternate_formats(&target));
+    #[cfg(debug_assertions)]
+    trace_note(&format!(
+        "  {} save: {} ms",
+        spec.key,
+        phase.elapsed().as_millis()
+    ));
+    Some(match result {
+        Ok(()) => AssetResult {
+            label: spec.label.to_string(),
+            source_url: source,
+            path: Some(target),
+            error: String::new(),
+            key: spec.key.to_string(),
+        },
+        Err(error) => AssetResult {
+            label: spec.label.to_string(),
+            source_url: source,
+            path: None,
+            error: error.to_string(),
+            key: spec.key.to_string(),
+        },
+    })
+}
+
+/// Per-slot cost for the Add install timing log (debug builds only, when
+/// NONSTEAM_TEST_TIMING is set). One line per slot shows which artwork kind
+/// is the slow one.
+#[cfg(debug_assertions)]
+fn trace_note(note: &str) {
+    if std::env::var_os("NONSTEAM_TEST_TIMING").is_none() {
+        return;
+    }
+    use std::io::Write as _;
+    let Some(dir) = dirs::cache_dir() else {
+        return;
+    };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("nsg-timing.log"))
+    {
+        let _ = writeln!(file, "{note}");
+    }
+}
+
+#[cfg(debug_assertions)]
+fn trace_slot(started: std::time::Instant, key: &str) {
+    trace_note(&format!("slot {key}: {} ms", started.elapsed().as_millis()));
+}
+
+/// Download an image once per build: the icon falls back to the wide picture,
+/// and several slots can share one source, so the bytes are kept for the run.
+fn fetch_image_cached(
+    url: &str,
+    cache: &Mutex<BTreeMap<String, Arc<DynamicImage>>>,
+) -> Result<Arc<DynamicImage>> {
+    if let Some(image) = cache.lock().unwrap().get(url) {
+        return Ok(image.clone());
+    }
+    let image = Arc::new(fetch_image(url)?);
+    cache.lock().unwrap().insert(url.to_string(), image.clone());
+    Ok(image)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1214,7 +1437,7 @@ fn resolve_source(
     hero_derived: bool,
     portrait_derived: bool,
     sgdb_game: Option<u64>,
-    sgdb_cache: &mut BTreeMap<String, String>,
+    sgdb_cache: &Mutex<BTreeMap<String, String>>,
 ) -> String {
     let url = sources.get(spec.key).cloned().unwrap_or_default();
     let derived =
@@ -1239,18 +1462,18 @@ fn sgdb_cached(
     spec: &AssetSpec,
     game_id: u64,
     escalate: bool,
-    cache: &mut BTreeMap<String, String>,
+    cache: &Mutex<BTreeMap<String, String>>,
 ) -> String {
     let key = if escalate {
         format!("{}.alt", spec.key)
     } else {
         spec.key.to_string()
     };
-    if let Some(cached) = cache.get(&key) {
+    if let Some(cached) = cache.lock().unwrap().get(&key) {
         return cached.clone();
     }
     let found = sgdb_pick(spec, game_id).unwrap_or_default();
-    cache.insert(key, found.clone());
+    cache.lock().unwrap().insert(key, found.clone());
     found
 }
 
@@ -2003,7 +2226,18 @@ mod tests {
             tiny_image: String::new(),
             kind: "game".to_string(),
             released: released.to_string(),
+            source: MatchSource::Steam,
         }
+    }
+
+    #[test]
+    fn canonical_name_only_respells_the_same_game() {
+        assert_eq!(
+            canonical_name("ForzaHorizon4", "Forza Horizon 4").as_deref(),
+            Some("Forza Horizon 4")
+        );
+        assert_eq!(canonical_name("Forza Horizon 4", "Forza Horizon 4"), None);
+        assert_eq!(canonical_name("My Game", "Portal 2"), None);
     }
 
     #[test]

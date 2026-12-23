@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::{artwork, live_artwork, sgdb, steam};
+use nonsteam_core::{artwork, live_artwork, sgdb, shortcut, steam};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -388,6 +388,9 @@ pub fn open_edit_dialog(refs: &Rc<UiRefs>, game: &steam::LibraryGame) {
         let original_name = game.name.clone();
         let original_exe = game.exe.clone();
         Rc::new(move |path: PathBuf| {
+            // A shortcut file (.desktop, .url, .lnk) is not the game itself:
+            // edit the executable it launches instead.
+            let path = shortcut::target(&path).unwrap_or(path);
             exe_row.set_subtitle(&path.to_string_lossy());
             chosen_exe.replace(Some(path));
             let dirty = exe_dirty(&chosen_exe, &original_exe) || {

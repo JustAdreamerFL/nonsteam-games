@@ -5,6 +5,7 @@ pub mod live_artwork;
 pub mod paths;
 pub mod process_util;
 pub mod sgdb;
+pub mod shortcut;
 pub mod steam;
 pub mod update_prefs;
 pub mod vdf;

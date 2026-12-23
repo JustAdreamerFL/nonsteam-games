@@ -4,7 +4,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::{artwork, detection, live_artwork, paths, steam};
+use nonsteam_core::{artwork, detection, live_artwork, paths, sgdb, shortcut, steam};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -124,15 +124,15 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
     name_row.set_visible(false);
     name_row.set_sensitive(false);
     search_button.set_sensitive(false);
-    search_button.set_label(&tr("Search Steam"));
+    search_button.set_label(&tr("Search"));
     continue_button.set_label(&tr("Continue"));
     continue_button.set_sensitive(false);
-    match_group.set_title(&tr("Steam match"));
+    match_group.set_title(&tr("Game match"));
     // One fixed description for every match state. Its wrapped height is
     // part of the sheet height, so swapping or clearing it when the search
     // starts and when the result lands would resize the dialog each time.
     match_group.set_description(Some(&tr(
-        "Generated artwork is used when there is no match. Use Search Steam to pick a match.",
+        "Generated artwork is used when there is no match. Use Search to pick a match.",
     )));
     match_group.set_visible(false);
     // Enter on the focused rows runs their action, so the keyboard never
@@ -272,7 +272,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                         handler(item_for_click.clone());
                     }
                 });
-                load_match_art(&card, item.id, &label, match_generation.clone(), token);
+                load_match_art(&card, &item, match_generation.clone(), token);
                 cards.push(card);
             }
             for card in &cards {
@@ -339,7 +339,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             }
             match_spinner.set_visible(true);
             hide_match_ui();
-            match_status.set_label(&tr("Searching Steam…"));
+            match_status.set_label(&tr("Searching…"));
             {
                 let mut value = state.borrow_mut();
                 value.results.clear();
@@ -358,7 +358,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             let add_toast = add_toast.clone();
             let term_for_search = term.clone();
             ui_common::run_async(
-                move || artwork::steam_search(&term_for_search, 8, true),
+                move || artwork::search_games(&term_for_search, 8),
                 move |result| {
                     match_spinner.set_visible(false);
                     match result {
@@ -366,7 +366,7 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                             state.borrow_mut().results.clear();
                             state.borrow_mut().selected = None;
                             hide_match_ui();
-                            match_status.set_label(&tr("No Steam match"));
+                            match_status.set_label(&tr("No match"));
                         }
                         Ok(results) => match artwork::auto_suggestion(&term, &results) {
                             artwork::AutoSuggestion::Match(first) => {
@@ -388,14 +388,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                                     .set_label(&tr("Pick the game that matches your executable."));
                                 ui_common::toast(
                                     &add_toast,
-                                    &tr("Several Steam games match this name. Pick the right one."),
+                                    &tr("Several games match this name. Pick the right one."),
                                 );
                             }
                             artwork::AutoSuggestion::None => {
                                 state.borrow_mut().results.clear();
                                 state.borrow_mut().selected = None;
                                 hide_match_ui();
-                                match_status.set_label(&tr("No Steam match"));
+                                match_status.set_label(&tr("No match"));
                             }
                         },
                         Err(error) => {
@@ -420,6 +420,9 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         let search_button = search_button.clone();
         let run_auto_search = run_auto_search.clone();
         Rc::new(move |path| {
+            // A shortcut file (.desktop, .url, .lnk) is not the game itself:
+            // add the executable it launches instead.
+            let path = shortcut::target(&path).unwrap_or(path);
             let detected = detection::detect_name(&path);
             executable_row.set_subtitle(&path.to_string_lossy());
             {
@@ -542,6 +545,14 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 return;
             }
             let value = state.borrow().clone();
+            // A pick can carry the canonical spelling of the same game
+            // ("Forza Horizon 4" for a typed "ForzaHorizon4"). Adopt it so the
+            // saved shortcut keeps the words the search matched on.
+            if let Some(picked) = value.selected.as_ref()
+                && let Some(canonical) = artwork::canonical_name(&name_row.text(), &picked.name)
+            {
+                name_row.set_text(&canonical);
+            }
             let name = name_row.text().trim().to_string();
             if value.path.is_none() || name.is_empty() {
                 return;
@@ -599,8 +610,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
                 display_match(picked);
                 go_to_artwork();
             });
-            let page = add_search::build_search_page(&dialog, &query, on_pick);
-            dialog.set_title(&tr("Search Steam"));
+            // The page's search field edits the dialog's name row, so a name
+            // typed there is the one the match and the shortcut are saved with.
+            let name_row_for_query = name_row.clone();
+            let on_query: Rc<dyn Fn(&str)> = Rc::new(move |text| name_row_for_query.set_text(text));
+            let page = add_search::build_search_page(&dialog, &query, on_query, on_pick);
+            dialog.set_title(&tr("Search games"));
             navigation.push(&page);
             // The sheet takes the search page's height in this same tick,
             // before the slide transition draws its first frame: the
@@ -702,6 +717,12 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
         });
     }
 
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NONSTEAM_TEST_SEARCH_BUTTON").is_some() {
+        let search_button = search_button.clone();
+        glib::timeout_add_seconds_local_once(2, move || search_button.emit_clicked());
+    }
+
     // Debug harness: open the store search page directly, without an
     // executable, so the search page can be inspected on its own. An optional
     // name is typed first, which is the state the page is reached from when the
@@ -721,8 +742,13 @@ pub fn open_add_dialog_with(refs: &Rc<UiRefs>, initial_path: Option<PathBuf>) {
             if let Some(query) = search {
                 let query = query.to_string_lossy().to_string();
                 glib::timeout_add_seconds_local_once(2, move || {
-                    let page = add_search::build_search_page(&dialog, &query, Rc::new(|_| {}));
-                    dialog.set_title(&tr("Search Steam"));
+                    let page = add_search::build_search_page(
+                        &dialog,
+                        &query,
+                        Rc::new(|_| {}),
+                        Rc::new(|_| {}),
+                    );
+                    dialog.set_title(&tr("Search games"));
                     navigation.push(&page);
                     ui_common::fit_dialog_now(&dialog);
                 });
@@ -1079,8 +1105,19 @@ fn build_review_page(
 
     let load_name = name.to_string();
     let load_selected = selected.clone();
-    let selected_store_for_click = selected.as_ref().map(|item| item.id);
+    let load_pick = load_selected.as_ref().map(|item| artwork_ui::MatchPick {
+        id: item.id,
+        source: item.source,
+    });
+    // Only a Steam result is a Steam match: a SteamGridDB pick has no Steam
+    // appid to store, and writing its game id into the Steam match would make
+    // the Edit sheet resolve to the wrong game.
+    let selected_steam_for_click = selected
+        .as_ref()
+        .filter(|item| item.source == artwork::MatchSource::Steam)
+        .map(|item| item.id);
     let catalog_for_load = catalog.clone();
+    let choices_for_load = choices.clone();
     let rebuild_for_load = rebuild.clone();
     let install_busy_for_load = install_busy.clone();
     let install_for_load = install.clone();
@@ -1095,8 +1132,12 @@ fn build_review_page(
             // card is explicit and wins over any name lookup, and no pick
             // (no close match or an unresolved ambiguity) means no Steam
             // match instead of a silent guess by name.
-            let store_id = load_selected.as_ref().map(|item| item.id);
-            artwork_ui::load_catalog(&load_name, store_id, true)
+            match load_pick {
+                Some(pick) => artwork_ui::load_catalog_for_pick(&load_name, pick),
+                // No pick: no Steam match either, so only the name decides
+                // and the artwork comes from SteamGridDB.
+                None => artwork_ui::load_catalog(&load_name, None, true),
+            }
         },
         move |result| {
             let catalog_value = match result {
@@ -1109,6 +1150,13 @@ fn build_review_page(
                     ArtworkCatalog::default()
                 }
             };
+            {
+                // No Steam official artwork means the first SteamGridDB
+                // asset is the default, so a game without a Steam page still
+                // shows and installs artwork without opening every picker.
+                let mut choices = choices_for_load.borrow_mut();
+                artwork_ui::seed_default_choices(&catalog_value, &mut choices);
+            }
             *catalog_for_load.borrow_mut() = Some(catalog_value);
             rebuild_for_load();
             install_for_load.set_sensitive(true);
@@ -1195,6 +1243,10 @@ fn build_review_page(
         add_another_for_click.set_sensitive(false);
         ui_common::run_async(
             move || -> Result<String, String> {
+                #[cfg(debug_assertions)]
+                let timing = std::time::Instant::now();
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, &format!("=== add {name}"));
                 let root = paths::steam_root().ok_or_else(|| tr("Steam installation not found"))?;
                 let user = paths::active_user(&root, None);
                 let path = exe.ok_or_else(|| tr("Choose an executable first."))?;
@@ -1204,6 +1256,15 @@ fn build_review_page(
                 let grid = paths::grid_dir(&config);
                 let shortcuts_path = config.join("shortcuts.vdf");
                 let steam_running = paths::steam_running();
+                #[cfg(debug_assertions)]
+                timing_mark(
+                    &timing,
+                    if steam_running {
+                        "steam running"
+                    } else {
+                        "steam closed"
+                    },
+                );
                 let appid = if steam_running {
                     // Steam keeps the shortcut list in memory and rewrites
                     // shortcuts.vdf from it, so writing the file while Steam
@@ -1244,6 +1305,8 @@ fn build_review_page(
                             .map_err(|error| error.to_string())?;
                     result.appid
                 };
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, "shortcut ready");
                 let _ = paths::ensure_dir(&grid);
                 // Keep the Steam match on the shortcut so the editor resolves
                 // the same artwork later instead of guessing again from the
@@ -1251,7 +1314,7 @@ fn build_review_page(
                 // wizard's selected match is also recorded as an explicit
                 // override, which wins over name lookups in Edit.
                 let _ = steam::set_store_appid(appid, catalog_value.store_id);
-                let _ = steam::set_match_override(appid, selected_store_for_click);
+                let _ = steam::set_match_override(appid, selected_steam_for_click);
                 let results = artwork::build_assets(
                     &catalog_value.art,
                     appid,
@@ -1263,6 +1326,8 @@ fn build_review_page(
                     true,
                 );
                 artwork::remember_artwork_tags(appid, &results, &choices);
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, "artwork files written");
                 let failures: Vec<String> = results
                     .iter()
                     .filter(|result| result.path.is_none() && !result.error.is_empty())
@@ -1283,13 +1348,19 @@ fn build_review_page(
                         }
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
+                    #[cfg(debug_assertions)]
+                    timing_mark(&timing, "vdf flushed");
                     let _ = live_artwork::apply_all_installed(appid, &grid);
+                    #[cfg(debug_assertions)]
+                    timing_mark(&timing, "live artwork applied");
                 } else {
                     let _ = steam::update_shortcut_icon(
                         appid,
                         &grid.join(format!("{appid}_icon.png")),
                     );
                 }
+                #[cfg(debug_assertions)]
+                timing_mark(&timing, "done");
                 Ok(tr_args(
                     "Added {name} to your library.",
                     &[("name", &name)],
@@ -1297,7 +1368,11 @@ fn build_review_page(
             },
             move |result| match result {
                 Ok(message) => {
+                    #[cfg(debug_assertions)]
+                    let refresh_timing = std::time::Instant::now();
                     library::refresh(&refs);
+                    #[cfg(debug_assertions)]
+                    timing_mark(&refresh_timing, "library refreshed");
                     if add_another.is_active() {
                         crate::toast_in_context(&refs, &message);
                         navigation_for_install.pop_to_tag("add-select");
@@ -1342,21 +1417,45 @@ fn build_review_page(
     page
 }
 
-/// Fetch the matched game's official Steam portrait for one match card and
-/// show it there, or the shared placeholder when there is no picture. Every
-/// card of one result set shares `token`, so a slow answer for an older
-/// search cannot paint over the cards of a newer one.
+/// Debug-only phase timing for the Add install, appended to
+/// `nsg-timing.log` in the user cache dir when NONSTEAM_TEST_TIMING is set.
+/// It finds which step of a live add is slow without a profiler.
+#[cfg(debug_assertions)]
+fn timing_mark(start: &std::time::Instant, phase: &str) {
+    if std::env::var_os("NONSTEAM_TEST_TIMING").is_none() {
+        return;
+    }
+    use std::io::Write as _;
+    let path = glib::user_cache_dir().join("nsg-timing.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(file, "{phase}: {} ms", start.elapsed().as_millis());
+    }
+}
+
+/// Fetch the matched game's official portrait for one match card and show it
+/// there, or the shared placeholder when there is no picture. Steam results
+/// use the Steam CDN portrait, SteamGridDB results their portrait grid asset,
+/// so a game that is not on Steam still gets a picture. Every card of one
+/// result set shares `token`, so a slow answer for an older search cannot
+/// paint over the cards of a newer one.
 fn load_match_art(
     card: &crate::art_card::ArtCard,
-    store_id: u64,
-    name: &str,
+    item: &artwork::SearchResult,
     generation: Rc<Cell<u64>>,
     token: u64,
 ) {
     let card_for_url = card.clone();
-    let name_for_url = name.to_string();
+    let item_for_url = item.clone();
+    let name_for_url = item.card_label();
     ui_common::run_async(
-        move || artwork::steam_portrait_card_url(store_id),
+        move || match item_for_url.source {
+            artwork::MatchSource::Sgdb => sgdb::portrait_card_url(item_for_url.id),
+            artwork::MatchSource::Steam => artwork::steam_portrait_card_url(item_for_url.id),
+        },
         move |url| {
             if generation.get() != token {
                 return;
