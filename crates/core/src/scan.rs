@@ -170,7 +170,7 @@ mod win32 {
         pub alternate: [u16; 14],
     }
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         pub fn FindFirstFileExW(
             lpFileName: *const u16,
             fInfoLevelId: i32,
@@ -1809,7 +1809,7 @@ mod wintrust {
         pub signature_settings: *mut c_void,
     }
     #[link(name = "wintrust")]
-    extern "system" {
+    unsafe extern "system" {
         pub fn WinVerifyTrust(hwnd: *mut c_void, action_id: *const Guid, data: *mut c_void) -> i32;
     }
 }
