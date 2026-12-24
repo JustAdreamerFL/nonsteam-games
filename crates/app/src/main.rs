@@ -1421,11 +1421,9 @@ pub(crate) fn install_css() {
             min-width: 18px;
             min-height: 18px;
         }
-        /* A chip button over an artwork card (the import review's Choose
-           game button): small, accent coloured and readable over any art. */
+        /* The Choose game chip over an artwork card: an on screen display
+           pill in the card's top right corner, readable over any art. */
         .match-chip {
-            background-color: @accent_bg_color;
-            color: @accent_fg_color;
             border-radius: 999px;
             padding: 2px 10px;
             min-height: 0;

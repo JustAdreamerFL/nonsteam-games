@@ -247,7 +247,7 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         }
     });
 
-    install_import_escape(&dialog, &ui.navigation);
+    install_import_escape(&dialog, &ui.navigation, &refs.window);
     ui.cancel_button.connect_clicked({
         let state = state.clone();
         move |_| state.cancel.borrow().store(true, Ordering::Relaxed)
@@ -444,11 +444,12 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
         // A name that belongs to several releases gets a Choose button over
         // the card; it lists them the way the add dialog's match row does.
         let chip = gtk::Button::with_label(&tr("Choose game"));
+        chip.add_css_class("osd");
         chip.add_css_class("match-chip");
-        chip.set_halign(gtk::Align::Start);
+        chip.set_halign(gtk::Align::End);
         chip.set_valign(gtk::Align::Start);
         chip.set_margin_top(6);
-        chip.set_margin_start(6);
+        chip.set_margin_end(6);
         chip.set_visible(false);
         chip.set_tooltip_text(Some(&tr(
             "Several games match this name. Pick the right one.",
@@ -1404,45 +1405,65 @@ fn finish_import(
 }
 
 /// Escape goes back one page inside the import navigation (review, artwork,
-/// variant picker) and only closes the import sheet from the scan list.
+/// variant picker) and closes the import sheet only from the scan list.
 /// Without this, libadwaita's own dialog Escape closed the whole sheet from
 /// every page.
-fn install_import_escape(dialog: &adw::Dialog, navigation: &adw::NavigationView) {
+///
+/// The controller hangs on the dialog content and on the main window: a
+/// stacked sheet can lose widget focus to the shared window (as the Edit
+/// sheet does), and then a root-only controller never saw the key. The top
+/// dialog guard keeps a child dialog of another kind in charge of its own
+/// Escape.
+fn install_import_escape(
+    dialog: &adw::Dialog,
+    navigation: &adw::NavigationView,
+    window: &adw::ApplicationWindow,
+) {
     let Some(root) = dialog.child() else {
         return;
     };
-    let dialog_weak = dialog.downgrade();
-    let navigation_weak = navigation.downgrade();
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(move |_, key, _, state| {
-        if key != gtk::gdk::Key::Escape
-            || state.intersects(
-                gtk::gdk::ModifierType::CONTROL_MASK
-                    | gtk::gdk::ModifierType::ALT_MASK
-                    | gtk::gdk::ModifierType::META_MASK,
-            )
-        {
-            return glib::Propagation::Proceed;
-        }
-        if let Some(navigation) = navigation_weak.upgrade()
-            && navigation.visible_page_tag().as_deref() != Some("import-list")
-        {
-            let _ = navigation.pop();
-            return glib::Propagation::Stop;
-        }
-        if let Some(dialog) = dialog_weak.upgrade() {
+    let targets: Vec<gtk::Widget> = vec![
+        root.upcast::<gtk::Widget>(),
+        window.clone().upcast::<gtk::Widget>(),
+    ];
+    let attached: Rc<RefCell<Vec<(gtk::Widget, gtk::EventControllerKey)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    for target in targets {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let dialog_weak = dialog.downgrade();
+        let navigation_weak = navigation.downgrade();
+        keys.connect_key_pressed(move |_, key, _, state| {
+            if key != gtk::gdk::Key::Escape
+                || state.intersects(
+                    gtk::gdk::ModifierType::CONTROL_MASK
+                        | gtk::gdk::ModifierType::ALT_MASK
+                        | gtk::gdk::ModifierType::META_MASK,
+                )
+            {
+                return glib::Propagation::Proceed;
+            }
+            let Some(dialog) = dialog_weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            if !crate::dialog_is_top(&dialog) {
+                return glib::Propagation::Proceed;
+            }
+            if let Some(navigation) = navigation_weak.upgrade()
+                && navigation.visible_page_tag().as_deref() != Some("import-list")
+            {
+                let _ = navigation.pop();
+                return glib::Propagation::Stop;
+            }
             dialog.close();
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
-    });
-    root.add_controller(keys.clone());
-    let root_weak = root.downgrade();
-    let keys_cleanup = keys.clone();
+            glib::Propagation::Stop
+        });
+        target.add_controller(keys.clone());
+        attached.borrow_mut().push((target, keys));
+    }
     dialog.connect_closed(move |_| {
-        if let Some(root) = root_weak.upgrade() {
-            root.remove_controller(&keys_cleanup);
+        for (target, keys) in attached.borrow_mut().drain(..) {
+            target.remove_controller(&keys);
         }
     });
 }
