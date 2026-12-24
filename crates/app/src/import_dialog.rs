@@ -2,7 +2,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use nonsteam_core::{artwork, live_artwork, paths, scan, steam};
+use nonsteam_core::{artwork, live_artwork, paths, scan, sgdb, steam};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -45,8 +45,15 @@ struct ImportUi {
     review_import: gtk::Button,
     artwork_page: adw::NavigationPage,
     artwork_title: adw::WindowTitle,
+    artwork_match_group: adw::PreferencesGroup,
+    artwork_match_row: adw::ActionRow,
+    artwork_match_button: gtk::Button,
     artwork_group: adw::PreferencesGroup,
     slots_host: gtk::Box,
+    match_page: adw::NavigationPage,
+    match_title: adw::WindowTitle,
+    match_group: adw::PreferencesGroup,
+    match_cards: adw::WrapBox,
 }
 
 /// One game on the review page: its artwork catalog and the choices the user
@@ -60,6 +67,12 @@ struct ReviewGame {
     slots: RefCell<Vec<artwork_ui::SlotCard>>,
     /// True while this game's artwork page is the visible one.
     open: Cell<bool>,
+    /// Same-name releases the match page offers, from the name search.
+    candidates: RefCell<Vec<artwork::SearchResult>>,
+    /// The release the catalog came from, shown on the artwork page.
+    matched: RefCell<Option<String>>,
+    /// The Choose chip over the review card, shown when the name is ambiguous.
+    chip: RefCell<Option<gtk::Button>>,
 }
 
 /// What the import worker needs to write one game's artwork, copied out of
@@ -155,8 +168,21 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         review_import: builder.object("review_import").expect("review import"),
         artwork_page: builder.object("artwork_page").expect("artwork page"),
         artwork_title: builder.object("artwork_title").expect("artwork title"),
+        artwork_match_group: builder
+            .object("artwork_match_group")
+            .expect("artwork match group"),
+        artwork_match_row: builder
+            .object("artwork_match_row")
+            .expect("artwork match row"),
+        artwork_match_button: builder
+            .object("artwork_match_button")
+            .expect("artwork match button"),
         artwork_group: builder.object("artwork_group").expect("artwork group"),
         slots_host: builder.object("slots_host").expect("slots host"),
+        match_page: builder.object("match_page").expect("match page"),
+        match_title: builder.object("match_title").expect("match title"),
+        match_group: builder.object("match_group").expect("match group"),
+        match_cards: builder.object("match_cards").expect("match cards"),
     });
     let state = Rc::new(ImportState {
         rows: RefCell::new(Vec::new()),
@@ -183,8 +209,13 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
     ui.import_title.set_title(&tr("Import games from disk"));
     ui.review_title.set_title(&tr("Artwork"));
     ui.review_group.set_title(&tr("Selected games"));
-    ui.review_group
-        .set_description(Some(&tr("Click a game to change its artwork.")));
+    ui.review_group.set_description(Some(&tr(
+        "Click a game to change its artwork. Games with several releases carry a Choose button on the card.",
+    )));
+    ui.artwork_match_group.set_title(&tr("Game match"));
+    ui.artwork_match_group
+        .set_description(Some(&tr("The artwork is taken from this game.")));
+    ui.artwork_match_button.set_label(&tr("Change"));
     ui.artwork_title.set_title(&tr("Artwork"));
     ui.artwork_group.set_description(Some(&tr(
         "These images will be used for the game in your Steam library. Click an artwork to change its variant.",
@@ -262,6 +293,31 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         move |_| {
             navigation.pop();
         }
+    });
+    // The artwork page's match row opens the same picker the Choose chip on
+    // a review card does, for the game the page currently shows.
+    let open_match_for_page: Rc<dyn Fn()> = {
+        let ui = ui.clone();
+        let state = state.clone();
+        Rc::new(move || {
+            let game = state
+                .review
+                .borrow()
+                .iter()
+                .find(|game| game.open.get())
+                .cloned();
+            if let Some(game) = game {
+                open_match_page(&ui, &game);
+            }
+        })
+    };
+    ui.artwork_match_button.connect_clicked({
+        let open_match = open_match_for_page.clone();
+        move |_| open_match()
+    });
+    ui.artwork_match_row.connect_activated({
+        let open_match = open_match_for_page.clone();
+        move |_| open_match()
     });
     ui.review_import.connect_clicked({
         let ui = ui.clone();
@@ -375,6 +431,9 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
             card: RefCell::new(None),
             slots: RefCell::new(Vec::new()),
             open: Cell::new(false),
+            candidates: RefCell::new(Vec::new()),
+            matched: RefCell::new(None),
+            chip: RefCell::new(None),
         });
         // The library's 2:3 card, the same size as the add flow and the
         // Edit sheet: every card in the app keeps one size.
@@ -382,13 +441,39 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
         card.pin_caption();
         card.button().set_tooltip_text(Some(&game.name));
         card.show_spinner();
+        // A name that belongs to several releases gets a Choose button over
+        // the card; it lists them the way the add dialog's match row does.
+        let chip = gtk::Button::with_label(&tr("Choose game"));
+        chip.add_css_class("match-chip");
+        chip.set_halign(gtk::Align::Start);
+        chip.set_valign(gtk::Align::Start);
+        chip.set_margin_top(6);
+        chip.set_margin_start(6);
+        chip.set_visible(false);
+        chip.set_tooltip_text(Some(&tr(
+            "Several games match this name. Pick the right one.",
+        )));
+        chip.connect_clicked({
+            let ui = ui.clone();
+            let game = game.clone();
+            move |_| open_match_page(&ui, &game)
+        });
+        game.chip.replace(Some(chip.clone()));
         card.connect_clicked({
             let ui = ui.clone();
             let state = state.clone();
             let game = game.clone();
             move || open_artwork_page(&ui, &state, &game)
         });
-        ui.review_cards.append(&card.button());
+        // The Choose chip sits beside the card in an overlay, not inside the
+        // card's own button: a button inside a button never gets the click,
+        // the card's handler swallowed it and opened the artwork page.
+        let holder = gtk::Overlay::new();
+        holder.set_halign(gtk::Align::Center);
+        holder.set_valign(gtk::Align::Start);
+        holder.set_child(Some(&card.button()));
+        holder.add_overlay(&chip);
+        ui.review_cards.append(&holder);
         game.card.replace(Some(card));
         games.push(game);
     }
@@ -401,7 +486,7 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
     // the choices from here.
     *state.review.borrow_mut() = games.clone();
     ui.navigation.push(&ui.review_page);
-    load_review_catalogs(&games);
+    load_review_catalogs(ui, &games);
     let _ = refs;
     // Rig hook: confirm the review without a mouse. The catalogs have arrived
     // by the time it fires, so the import reads the reviewed choices.
@@ -420,41 +505,65 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
 
 /// Resolve the artwork catalog of every review game on worker threads (the
 /// lookups are network bound) and fill the cards as the answers arrive.
-fn load_review_catalogs(games: &[Rc<ReviewGame>]) {
+fn load_review_catalogs(ui_ref: &Rc<ImportUi>, games: &[Rc<ReviewGame>]) {
     if games.is_empty() {
         return;
     }
-    let (sender, receiver) = mpsc::channel::<(usize, Result<ArtworkCatalog, String>)>();
+    let (sender, receiver) = mpsc::channel::<(
+        usize,
+        Result<ArtworkCatalog, String>,
+        Vec<artwork::SearchResult>,
+    )>();
     for (index, game) in games.iter().enumerate() {
         let sender = sender.clone();
         let name = game.name.clone();
         thread::spawn(move || {
-            let _ = sender.send((index, artwork_ui::load_catalog(&name, None, false)));
+            // The same name search the add dialog makes, so a name that
+            // belongs to several releases can offer them for picking.
+            let candidates = artwork::search_games(&name, 8).unwrap_or_default();
+            let result = artwork_ui::load_catalog(&name, None, false);
+            let _ = sender.send((index, result, candidates));
         });
     }
     let games = games.to_vec();
+    let ui_ref = ui_ref.clone();
     let mut pending = games.len();
     glib::timeout_add_local(Duration::from_millis(100), move || {
         let _sender = &sender;
         loop {
             match receiver.try_recv() {
-                Ok((index, result)) => {
+                Ok((index, result, candidates)) => {
                     pending -= 1;
                     flow_keys::trace(&format!(
                         "catalog {index} {}",
                         match &result {
                             Ok(catalog) => format!(
-                                "ok official={} assets={} store={:?} sgdb={:?}",
+                                "ok official={} assets={} store={:?} sgdb={:?} candidates={}",
                                 catalog.official.len(),
                                 catalog.assets.values().map(Vec::len).sum::<usize>(),
                                 catalog.store_id,
                                 catalog.sgdb_game.as_ref().map(|game| game.name.clone()),
+                                candidates.len(),
                             ),
                             Err(err) => format!("err {err}"),
                         }
                     ));
+                    let game = &games[index];
+                    let ambiguous = matches!(
+                        artwork::auto_suggestion(&game.name, &candidates),
+                        artwork::AutoSuggestion::Ambiguous(_)
+                    );
+                    game.candidates.replace(candidates);
+                    if ambiguous && let Some(chip) = game.chip.borrow().as_ref() {
+                        chip.set_visible(true);
+                        if std::env::var_os("NONSTEAM_TEST_OPEN_MATCH").is_some() {
+                            open_match_page(&ui_ref, game);
+                        }
+                    }
                     if let Ok(catalog) = result {
-                        let game = &games[index];
+                        if let Some(sgdb_game) = catalog.sgdb_game.as_ref() {
+                            game.matched.replace(Some(sgdb_game.name.clone()));
+                        }
                         let mut choices = game.choices.borrow_mut();
                         artwork_ui::seed_default_choices(&catalog, &mut choices);
                         flow_keys::trace(&format!(
@@ -467,6 +576,7 @@ fn load_review_catalogs(games: &[Rc<ReviewGame>]) {
                         refresh_review_card(game);
                         if game.open.get() {
                             refresh_artwork_slots(game);
+                            refresh_artwork_match_row(&ui_ref, game);
                         }
                     }
                 }
@@ -517,6 +627,7 @@ fn open_artwork_page(ui: &Rc<ImportUi>, state: &Rc<ImportState>, game: &Rc<Revie
     }
     ui.artwork_title.set_title(&game.name);
     ui.artwork_group.set_title(&game.name);
+    refresh_artwork_match_row(ui, game);
     // The grid is replaced whole: a reused one would keep the slot cards of
     // the previously opened game alive in its child list.
     if let Some(old) = state.slots_grid.borrow_mut().take() {
@@ -577,6 +688,149 @@ fn refresh_artwork_slots(game: &ReviewGame) {
     for card in game.slots.borrow().iter() {
         card.show(catalog.as_ref(), &choices);
     }
+}
+
+/// Name the release the artwork came from on the artwork page.
+fn refresh_artwork_match_row(ui: &ImportUi, game: &ReviewGame) {
+    let label = game
+        .matched
+        .borrow()
+        .clone()
+        .unwrap_or_else(|| game.name.clone());
+    ui.artwork_match_row.set_title(&label);
+}
+
+/// The same-name releases of one game as cards, like the add dialog's match
+/// row. The pick loads that release's catalog and comes back here.
+fn open_match_page(ui: &Rc<ImportUi>, game: &Rc<ReviewGame>) {
+    ui.match_title.set_title(&game.name);
+    ui.match_group.set_title(&game.name);
+    while let Some(child) = ui.match_cards.first_child() {
+        child.unparent();
+    }
+    let candidates = game.candidates.borrow().clone();
+    if candidates.is_empty() {
+        ui.match_group
+            .set_description(Some(&tr("No other releases found for this name.")));
+    } else {
+        ui.match_group.set_description(Some(&tr(
+            "Several releases share this name. Pick the one this shortcut is.",
+        )));
+    }
+    let generation = Rc::new(Cell::new(0u64));
+    let token = generation.get() + 1;
+    generation.set(token);
+    let candidates_first = candidates.first().cloned();
+    for item in candidates {
+        let label = item.card_label();
+        let card = ArtCard::new(Some(&label), &tr("Choose"));
+        card.pin_caption();
+        card.button().set_tooltip_text(Some(&label));
+        card.set_portrait_size(160, 240);
+        card.show_spinner();
+        card.button().set_visible(true);
+        card.connect_clicked({
+            let ui = ui.clone();
+            let game = game.clone();
+            let item = item.clone();
+            move || apply_match(&ui, &game, item.clone())
+        });
+        load_match_card_art(&card, &item, generation.clone(), token);
+        ui.match_cards.append(&card.button());
+    }
+    ui.navigation.push(&ui.match_page);
+    if std::env::var_os("NONSTEAM_TEST_PICK_MATCH").is_some()
+        && let Some(first) = candidates_first
+    {
+        apply_match(ui, game, first);
+    }
+}
+
+/// Portrait of one release on the match page, the add flow's card art.
+fn load_match_card_art(
+    card: &ArtCard,
+    item: &artwork::SearchResult,
+    generation: Rc<Cell<u64>>,
+    token: u64,
+) {
+    let card_for_url = card.clone();
+    let name_for_url = item.card_label();
+    let item_for_url = item.clone();
+    ui_common::run_async(
+        move || match item_for_url.source {
+            artwork::MatchSource::Sgdb => sgdb::portrait_card_url(item_for_url.id),
+            artwork::MatchSource::Steam => artwork::steam_portrait_card_url(item_for_url.id),
+        },
+        move |url| {
+            if generation.get() != token {
+                return;
+            }
+            if url.is_empty() {
+                card_for_url.show_placeholder(&name_for_url);
+                return;
+            }
+            let card = card_for_url.clone();
+            let name = name_for_url.clone();
+            let generation = generation.clone();
+            ui_common::load_texture_async(url, move |texture| {
+                if generation.get() != token {
+                    return;
+                }
+                match texture {
+                    Some(texture) => card.show_texture(Some(&texture)),
+                    None => card.show_placeholder(&name),
+                }
+            });
+        },
+    );
+}
+
+/// Apply a picked release: rebuild the catalog for it, then refresh the card,
+/// the artwork page and the match row. The match page pops back on success.
+fn apply_match(ui: &Rc<ImportUi>, game: &Rc<ReviewGame>, item: artwork::SearchResult) {
+    if let Some(card) = game.card.borrow().clone() {
+        card.set_caption(Some(&item.card_label()));
+        card.show_spinner();
+    }
+    game.matched.replace(Some(item.display_label()));
+    let pick = artwork_ui::MatchPick {
+        id: item.id,
+        source: item.source,
+    };
+    let ui_for_done = ui.clone();
+    let game_for_done = game.clone();
+    let name = game.name.clone();
+    ui_common::run_async(
+        move || artwork_ui::load_catalog_for_pick(&name, pick),
+        move |result| {
+            let game = &game_for_done;
+            match result {
+                Ok(catalog) => {
+                    let mut choices = game.choices.borrow_mut();
+                    choices.clear();
+                    artwork_ui::seed_default_choices(&catalog, &mut choices);
+                    drop(choices);
+                    game.catalog.replace(Some(catalog));
+                    refresh_review_card(game);
+                    if game.open.get() {
+                        refresh_artwork_slots(game);
+                        refresh_artwork_match_row(&ui_for_done, game);
+                    }
+                    if ui_for_done.navigation.visible_page_tag().as_deref() == Some("import-match")
+                    {
+                        ui_for_done.navigation.pop();
+                    }
+                }
+                Err(error) => {
+                    refresh_review_card(game);
+                    ui_common::toast(
+                        &ui_for_done.toast,
+                        &format!("{}: {error}", tr("Artwork lookup failed")),
+                    );
+                }
+            }
+        },
+    );
 }
 
 /// The review plan entry for an executable, compared the same way the Steam

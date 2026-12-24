@@ -157,7 +157,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <child>
                           <object class="AdwPreferencesGroup" id="review_group">
                             <property name="title">Selected games</property>
-                            <property name="description">Click a game to change its artwork.</property>
+                            <property name="description">Click a game to change its artwork. Games with several releases carry a Choose button on the card.</property>
                           </object>
                         </child>
                         <child>
@@ -231,6 +231,24 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <property name="margin-start">18</property>
                         <property name="margin-end">18</property>
                         <child>
+                          <object class="AdwPreferencesGroup" id="artwork_match_group">
+                            <property name="title">Game match</property>
+                            <property name="description">The artwork is taken from this game.</property>
+                            <child>
+                              <object class="AdwActionRow" id="artwork_match_row">
+                                <property name="title">Match</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="artwork_match_button">
+                                    <property name="label">Change</property>
+                                    <property name="valign">3</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
                           <object class="AdwPreferencesGroup" id="artwork_group">
                             <property name="title">Artwork</property>
                             <property name="description">These images will be used for the game in your Steam library. Click an artwork to change its variant.</property>
@@ -240,6 +258,55 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                           <object class="GtkBox" id="slots_host">
                             <property name="orientation">1</property>
                             <property name="margin-top">6</property>
+                            <property name="halign">0</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwNavigationPage" id="match_page">
+            <property name="title">Game match</property>
+            <property name="tag">import-match</property>
+            <child>
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <property name="title-widget">
+                      <object class="AdwWindowTitle" id="match_title">
+                        <property name="title">Game match</property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkScrolledWindow">
+                    <property name="vexpand">true</property>
+                    <property name="hscrollbar-policy">2</property>
+                    <child>
+                      <object class="GtkBox" id="match_content">
+                        <property name="orientation">1</property>
+                        <property name="spacing">12</property>
+                        <property name="margin-top">12</property>
+                        <property name="margin-bottom">12</property>
+                        <property name="margin-start">18</property>
+                        <property name="margin-end">18</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="match_group">
+                            <property name="title">Pick the game</property>
+                            <property name="description">Several releases share this name. Pick the one this shortcut is.</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwWrapBox" id="match_cards">
+                            <property name="align">0.5</property>
+                            <property name="child-spacing">10</property>
+                            <property name="line-spacing">10</property>
                             <property name="halign">0</property>
                           </object>
                         </child>

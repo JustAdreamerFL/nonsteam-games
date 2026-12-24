@@ -126,7 +126,7 @@ Adw.Dialog import_dialog {
 
             Adw.PreferencesGroup review_group {
               title: "Selected games";
-              description: "Click a game to change its artwork.";
+              description: "Click a game to change its artwork. Games with several releases carry a Choose button on the card.";
             }
 
             Adw.WrapBox review_cards {
@@ -188,6 +188,22 @@ Adw.Dialog import_dialog {
             margin-start: 18;
             margin-end: 18;
 
+            Adw.PreferencesGroup artwork_match_group {
+              title: "Game match";
+              description: "The artwork is taken from this game.";
+
+              Adw.ActionRow artwork_match_row {
+                title: "Match";
+                activatable: true;
+
+                [suffix]
+                Gtk.Button artwork_match_button {
+                  label: "Change";
+                  valign: center;
+                }
+              }
+            }
+
             Adw.PreferencesGroup artwork_group {
               title: "Artwork";
               description: "These images will be used for the game in your Steam library. Click an artwork to change its variant.";
@@ -196,6 +212,48 @@ Adw.Dialog import_dialog {
             Gtk.Box slots_host {
               orientation: vertical;
               margin-top: 6;
+              halign: fill;
+            }
+          }
+        }
+      }
+    }
+
+    // Opened from a card's Choose button or from the artwork page's match
+    // row: every same-name release as a card, one pick decides the artwork.
+    Adw.NavigationPage match_page {
+      title: "Game match";
+      tag: "import-match";
+
+      Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          title-widget: Adw.WindowTitle match_title {
+            title: "Game match";
+          };
+        }
+
+        Gtk.ScrolledWindow {
+          vexpand: true;
+          hscrollbar-policy: never;
+
+          Gtk.Box match_content {
+            orientation: vertical;
+            spacing: 12;
+            margin-top: 12;
+            margin-bottom: 12;
+            margin-start: 18;
+            margin-end: 18;
+
+            Adw.PreferencesGroup match_group {
+              title: "Pick the game";
+              description: "Several releases share this name. Pick the one this shortcut is.";
+            }
+
+            Adw.WrapBox match_cards {
+              align: 0.5;
+              child-spacing: 10;
+              line-spacing: 10;
               halign: fill;
             }
           }
