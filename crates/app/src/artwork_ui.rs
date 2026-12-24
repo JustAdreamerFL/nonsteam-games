@@ -794,6 +794,7 @@ fn load_picture(
         let picture = picture.clone();
         let spinner = spinner.cloned();
         let empty_label = empty_label.cloned();
+        let url_for_log = url.to_string();
         ui_common::load_texture_async(url.to_string(), move |texture| {
             if let Some((counter, generation)) = &generation
                 && counter.get() != *generation
@@ -812,6 +813,7 @@ fn load_picture(
             if texture.is_none()
                 && let Some(label) = empty_label
             {
+                crate::flow_keys::trace(&format!("texture failed {url_for_log}"));
                 picture.set_visible(false);
                 label.set_visible(true);
             }

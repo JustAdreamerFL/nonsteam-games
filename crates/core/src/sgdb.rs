@@ -1,5 +1,5 @@
 use crate::config;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use reqwest::blocking::Client;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -101,25 +101,69 @@ pub fn mark_setup_dismissed() {
     let _ = config::write_config("setup-dismissed", "1\n");
 }
 
+/// One SteamGridDB request that failed. `retry` marks the failures that are
+/// worth another attempt: a dropped connection, a timeout, 429 or a 5xx.
+struct FetchFailure {
+    message: String,
+    retry: bool,
+}
+
+/// SteamGridDB requests are retried on network and service errors. A catalog
+/// lookup is a handful of requests, and a single one failing used to leave
+/// the whole catalog empty, which the UI can only show as "No artwork".
 fn get(path: &str, params: &[(&str, String)]) -> Result<Value> {
     let key = api_key();
     if key.is_empty() {
         bail!("no SteamGridDB API key");
     }
-    let request = client()?
+    let mut last = String::new();
+    for attempt in 1..=3u32 {
+        match fetch(path, params, &key) {
+            Ok(value) => return Ok(value),
+            Err(failure) => {
+                last = failure.message;
+                if !failure.retry || attempt == 3 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400 * u64::from(attempt)));
+            }
+        }
+    }
+    bail!(last)
+}
+
+fn fetch(path: &str, params: &[(&str, String)], key: &str) -> Result<Value, FetchFailure> {
+    let response = client()
+        .map_err(|error| FetchFailure {
+            message: error.to_string(),
+            retry: false,
+        })?
         .get(format!("{BASE}{path}"))
         .bearer_auth(key)
-        .query(params);
-    let response = request.send()?;
+        .query(params)
+        .send()
+        .map_err(|error| FetchFailure {
+            message: format!("SteamGridDB request failed: {error}"),
+            retry: true,
+        })?;
     let status = response.status();
-    let text = response.text()?;
+    let text = response.text().map_err(|error| FetchFailure {
+        message: format!("SteamGridDB response failed: {error}"),
+        retry: true,
+    })?;
     if !status.is_success() {
-        bail!(
-            "SteamGridDB HTTP {status}: {}",
-            text.chars().take(300).collect::<String>()
-        );
+        return Err(FetchFailure {
+            message: format!(
+                "SteamGridDB HTTP {status}: {}",
+                text.chars().take(300).collect::<String>()
+            ),
+            retry: status.as_u16() == 429 || status.is_server_error(),
+        });
     }
-    let value: Value = serde_json::from_str(&text).context("decode SteamGridDB response")?;
+    let value: Value = serde_json::from_str(&text).map_err(|error| FetchFailure {
+        message: format!("decode SteamGridDB response: {error}"),
+        retry: false,
+    })?;
     if value.get("success").and_then(Value::as_bool) == Some(false) {
         let errors = value
             .get("errors")
@@ -132,7 +176,10 @@ fn get(path: &str, params: &[(&str, String)]) -> Result<Value> {
                     .join("; ")
             })
             .unwrap_or_else(|| "unknown error".to_string());
-        bail!("SteamGridDB: {errors}");
+        return Err(FetchFailure {
+            message: format!("SteamGridDB: {errors}"),
+            retry: false,
+        });
     }
     Ok(value)
 }

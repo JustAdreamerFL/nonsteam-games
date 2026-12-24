@@ -395,6 +395,10 @@ fn open_review(ui: &Rc<ImportUi>, refs: &Rc<UiRefs>, state: &Rc<ImportState>) {
         "Import selected games ({count})",
         &[("count", &games.len().to_string())],
     ));
+    // The page keeps the games it lists: the catalog poller marks the open
+    // one so late catalogs still fill its slots, and the confirm button reads
+    // the choices from here.
+    *state.review.borrow_mut() = games.clone();
     ui.navigation.push(&ui.review_page);
     load_review_catalogs(&games);
     let _ = refs;
@@ -435,10 +439,28 @@ fn load_review_catalogs(games: &[Rc<ReviewGame>]) {
             match receiver.try_recv() {
                 Ok((index, result)) => {
                     pending -= 1;
+                    flow_keys::trace(&format!(
+                        "catalog {index} {}",
+                        match &result {
+                            Ok(catalog) => format!(
+                                "ok official={} assets={} store={:?} sgdb={:?}",
+                                catalog.official.len(),
+                                catalog.assets.values().map(Vec::len).sum::<usize>(),
+                                catalog.store_id,
+                                catalog.sgdb_game.as_ref().map(|game| game.name.clone()),
+                            ),
+                            Err(err) => format!("err {err}"),
+                        }
+                    ));
                     if let Ok(catalog) = result {
                         let game = &games[index];
                         let mut choices = game.choices.borrow_mut();
                         artwork_ui::seed_default_choices(&catalog, &mut choices);
+                        flow_keys::trace(&format!(
+                            "catalog {index} choices={} {:?}",
+                            choices.len(),
+                            choices.keys().collect::<Vec<_>>()
+                        ));
                         drop(choices);
                         game.catalog.replace(Some(catalog));
                         refresh_review_card(game);
@@ -579,6 +601,10 @@ fn write_game_artwork(
             .as_ref()
             .map(|catalog| (catalog, &plan.choices))
     });
+    flow_keys::trace(&format!(
+        "artwork for {name} reviewed={}",
+        reviewed.is_some()
+    ));
     if let Some((catalog, choices)) = reviewed {
         let results = artwork::build_assets(
             &catalog.art,
