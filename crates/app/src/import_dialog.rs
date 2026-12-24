@@ -722,6 +722,13 @@ fn open_match_page(ui: &Rc<ImportUi>, game: &Rc<ReviewGame>) {
     let token = generation.get() + 1;
     generation.set(token);
     let candidates_first = candidates.first().cloned();
+    // The release the artwork currently comes from carries the picker's
+    // checkmark, so reopening the picker shows which one is in use.
+    let current_id = game
+        .catalog
+        .borrow()
+        .as_ref()
+        .and_then(|catalog| catalog.sgdb_game.as_ref().map(|game| game.id));
     for item in candidates {
         let label = item.card_label();
         let card = ArtCard::new(Some(&label), &tr("Choose"));
@@ -736,6 +743,16 @@ fn open_match_page(ui: &Rc<ImportUi>, game: &Rc<ReviewGame>) {
             let item = item.clone();
             move || apply_match(&ui, &game, item.clone())
         });
+        if Some(item.id) == current_id {
+            let badge = gtk::Image::from_icon_name("object-select-symbolic");
+            badge.add_css_class("picker-current-badge");
+            badge.set_halign(gtk::Align::Start);
+            badge.set_valign(gtk::Align::Start);
+            badge.set_margin_top(6);
+            badge.set_margin_start(6);
+            badge.set_can_target(false);
+            card.add_decoration(&badge);
+        }
         load_match_card_art(&card, &item, generation.clone(), token);
         ui.match_cards.append(&card.button());
     }
