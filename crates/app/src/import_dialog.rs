@@ -216,6 +216,7 @@ pub fn open_import_dialog(refs: &Rc<UiRefs>) {
         }
     });
 
+    install_import_escape(&dialog, &ui.navigation);
     ui.cancel_button.connect_clicked({
         let state = state.clone();
         move |_| state.cancel.borrow().store(true, Ordering::Relaxed)
@@ -1146,4 +1147,48 @@ fn finish_import(
         }
     }
     update_import_button(ui, state);
+}
+
+/// Escape goes back one page inside the import navigation (review, artwork,
+/// variant picker) and only closes the import sheet from the scan list.
+/// Without this, libadwaita's own dialog Escape closed the whole sheet from
+/// every page.
+fn install_import_escape(dialog: &adw::Dialog, navigation: &adw::NavigationView) {
+    let Some(root) = dialog.child() else {
+        return;
+    };
+    let dialog_weak = dialog.downgrade();
+    let navigation_weak = navigation.downgrade();
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, key, _, state| {
+        if key != gtk::gdk::Key::Escape
+            || state.intersects(
+                gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::ALT_MASK
+                    | gtk::gdk::ModifierType::META_MASK,
+            )
+        {
+            return glib::Propagation::Proceed;
+        }
+        if let Some(navigation) = navigation_weak.upgrade()
+            && navigation.visible_page_tag().as_deref() != Some("import-list")
+        {
+            let _ = navigation.pop();
+            return glib::Propagation::Stop;
+        }
+        if let Some(dialog) = dialog_weak.upgrade() {
+            dialog.close();
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    root.add_controller(keys.clone());
+    let root_weak = root.downgrade();
+    let keys_cleanup = keys.clone();
+    dialog.connect_closed(move |_| {
+        if let Some(root) = root_weak.upgrade() {
+            root.remove_controller(&keys_cleanup);
+        }
+    });
 }
