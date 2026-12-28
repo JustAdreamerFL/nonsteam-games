@@ -23,6 +23,199 @@
     :root {
       --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 368px) * 1.1)));
     }
+
+    /* --------------------------------------------------------- showcase ---- */
+
+    /* The screenshot itself opens the feature view. */
+    .shot-hit {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: none;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 160ms ease-out;
+    }
+
+    .shot-hit:hover {
+      transform: scale(1.012);
+    }
+
+    .shot-hit:active {
+      transform: scale(1.004);
+    }
+
+    .shot-hit:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 4px;
+    }
+
+    .shot-hint {
+      position: absolute;
+      left: 50%;
+      bottom: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--menu-bg) 84%, transparent);
+      color: var(--menu-fg);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 0 0 1px var(--ring);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateX(-50%);
+      transition: opacity 140ms ease-out;
+      pointer-events: none;
+    }
+
+    .shot-hit:hover .shot-hint,
+    .shot-hit:focus-visible .shot-hint {
+      opacity: 1;
+    }
+
+    /* Touch screens have no hover to reveal the hint. */
+    @media (hover: none) {
+      .shot-hint {
+        opacity: 0.94;
+      }
+    }
+
+    .shot-hint svg {
+      width: 13px;
+      height: 13px;
+      flex: none;
+    }
+
+    /* The feature view: a dialog in the app's own window chrome. */
+    .showcase-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(19, 19, 23, 0.34);
+      opacity: 0;
+      transition: opacity 180ms ease-out;
+    }
+
+    .showcase-backdrop.open {
+      opacity: 1;
+    }
+
+    .showcase-backdrop[hidden],
+    .showcase[hidden] {
+      display: none;
+    }
+
+    .showcase {
+      width: min(620px, 100%);
+      max-height: min(84svh, 720px);
+      display: flex;
+      flex-direction: column;
+      transform: translateY(12px) scale(0.985);
+      opacity: 0;
+      transition: transform 180ms ease-out, opacity 180ms ease-out;
+    }
+
+    .showcase-backdrop.open .showcase {
+      transform: none;
+      opacity: 1;
+    }
+
+    .showcase-body {
+      overflow-y: auto;
+      padding: 18px 22px 22px;
+    }
+
+    .showcase-intro {
+      margin: 0 0 14px;
+      color: var(--muted-fg);
+      font-size: 14.5px;
+    }
+
+    .showcase-group + .showcase-group {
+      margin-top: 20px;
+    }
+
+    .group-title {
+      margin: 0 0 4px;
+      color: var(--window-fg);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .feature-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      border-top: 1px solid var(--ring);
+    }
+
+    .feature {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 12px 2px;
+      border-bottom: 1px solid var(--ring);
+    }
+
+    .feature-icon {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--control-bg);
+      color: var(--control-fg);
+    }
+
+    .feature-icon svg {
+      width: 19px;
+      height: 19px;
+    }
+
+    .feature-copy h3 {
+      margin: 0 0 2px;
+      font-size: 14.5px;
+      font-weight: 600;
+    }
+
+    .feature-copy p {
+      margin: 0;
+      color: var(--muted-fg);
+      font-size: 13.5px;
+      line-height: 1.42;
+    }
+
+    html.showcase-open {
+      overflow: hidden;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .showcase-backdrop {
+        background: rgba(0, 0, 0, 0.55);
+      }
+    }
+
+    @media (max-width: 430px) {
+      .showcase-backdrop {
+        padding: 12px;
+      }
+
+      .showcase-body {
+        padding: 16px 16px 18px;
+      }
+    }
   </style>
 </head>
 <body data-release="v0.3.93" data-release-source="fallback">
@@ -36,8 +229,17 @@
       <h1 class="title">nonsteam games</h1>
     </header>
     <figure class="shot plain scheme-swap">
-      <img class="light-only" src="assets/screenshot-light.png" width="834" height="760" alt="nonsteam games library with six game artwork cards" draggable="false">
-      <img class="dark-only" src="assets/screenshot-dark.png" width="834" height="760" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
+      <button class="shot-hit" id="shot-hit" type="button" aria-haspopup="dialog" aria-controls="showcase" data-i18n-aria="shot_open_aria">
+        <img class="light-only" src="assets/screenshot-light.png" width="834" height="760" alt="nonsteam games library with six game artwork cards" draggable="false">
+        <img class="dark-only" src="assets/screenshot-dark.png" width="834" height="760" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
+        <span class="shot-hint" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+            <path d="M5.5 2.5v11M2.5 5.5h11M13.5 10.5v-11M10.5 13.5h-11"/>
+            <path d="M3 3l2 2M13 3l-2 2M13 13l-2-2M3 13l2-2"/>
+          </svg>
+          <span data-i18n="shot_open">See what it can do</span>
+        </span>
+      </button>
     </figure>
     <p class="tagline" data-i18n="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
     <div class="actions">
@@ -90,6 +292,136 @@
       <span>GitHub</span>
     </a>
   </footer>
+  <div class="showcase-backdrop" id="showcase-backdrop" hidden>
+    <section class="window showcase" id="showcase" role="dialog" aria-modal="true" aria-labelledby="showcase-title" hidden>
+      <div class="window-bar">
+        <span></span>
+        <span class="window-title" id="showcase-title" data-i18n="showcase_title">What it can do</span>
+        <span class="window-controls">
+          <button class="control close" id="showcase-close" type="button" data-i18n-aria="showcase_close_aria" aria-label="Close">
+            <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m2.5 2.5 7 7m0-7-7 7"/></svg>
+          </button>
+        </span>
+      </div>
+      <div class="showcase-body">
+        <p class="showcase-intro" data-i18n="showcase_intro">A few things nonsteam games does that are not obvious from the library grid.</p>
+
+        <div class="showcase-group">
+          <h2 class="group-title" data-i18n="group_import">Import</h2>
+          <ul class="feature-list">
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <circle cx="10.5" cy="10.5" r="6.5"/>
+                  <path d="m15.5 15.5 5 5"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_scan_title">Scan the whole computer</h3>
+                <p data-i18n="f_scan_body">Import games from disk searches this computer for games installed outside Steam and skips the ones Steam already knows about.</p>
+              </span>
+            </li>
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M12 4v9.5M8.5 10 12 13.5 15.5 10"/>
+                  <path d="M5 17.5h14"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_bulk_title">Import them all at once</h3>
+                <p data-i18n="f_bulk_body">Tick the games you want, review their artwork, and import the whole batch in one go instead of adding them one by one.</p>
+              </span>
+            </li>
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M5 12h14M13 6l6 6-6 6"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_drag_title">Or just drop an executable</h3>
+                <p data-i18n="f_drag_body">Drop a game's .exe on the window and it suggests a name and a Steam match before anything is written.</p>
+              </span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="showcase-group">
+          <h2 class="group-title" data-i18n="group_artwork">Artwork</h2>
+          <ul class="feature-list">
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <rect x="3.5" y="5" width="17" height="14" rx="2.5"/>
+                  <circle cx="9" cy="10" r="1.6"/>
+                  <path d="m4.5 18 5-5 3 3 3.5-3.5 3.5 3.5"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_variants_title">Every artwork variant</h3>
+                <p data-i18n="f_variants_body">Click a slot to see every variant of the artwork, preview it full size, and apply the one you like.</p>
+              </span>
+            </li>
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M4 20 20 4"/>
+                  <path d="M14 4h6v6"/>
+                  <path d="M9 15 4 20"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_match_title">Steam match</h3>
+                <p data-i18n="f_match_body">The artwork follows the Steam store page it is matched to, so official images stay correct when you change the match.</p>
+              </span>
+            </li>
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M12 4v16M4 12h16"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_sgdb_title">SteamGridDB</h3>
+                <p data-i18n="f_sgdb_body">An optional community artwork source with many more variants, if you add a free API key in Preferences.</p>
+              </span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="showcase-group">
+          <h2 class="group-title" data-i18n="group_steam">Steam</h2>
+          <ul class="feature-list">
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M13 3 5 13.5h5L10.5 21 19 10.5h-5.5L13 3z"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_live_title">Live artwork</h3>
+                <p data-i18n="f_live_body">Optional, off by default: applies most artwork to a running Steam without a restart.</p>
+              </span>
+            </li>
+            <li class="feature">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/>
+                  <path d="M12 7.5v4.5l3 2"/>
+                  <path d="M20.5 3.5v3h-3"/>
+                </svg>
+              </span>
+              <span class="feature-copy">
+                <h3 data-i18n="f_updates_title">Automatic updates</h3>
+                <p data-i18n="f_updates_body">Checks once at every start, downloads the new version in the background, and applies it the next time you quit.</p>
+              </span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
   <script src="shared/adwaita.js"></script>
   <script>
     (() => {
@@ -282,7 +614,31 @@
             download_windows: "Download for Windows x86_64",
             unavailable: "Not currently available for {0}",
             download_aria: "Download {0} for {1}, version {2}",
-            mode_aria: "Download type: {0}"
+            mode_aria: "Download type: {0}",
+            shot_open: "See what it can do",
+            shot_open_aria: "Open feature showcase",
+            showcase_title: "What it can do",
+            showcase_close_aria: "Close",
+            showcase_intro: "A few things nonsteam games does that are not obvious from the library grid.",
+            group_import: "Import",
+            f_scan_title: "Scan the whole computer",
+            f_scan_body: "Import games from disk searches this computer for games installed outside Steam and skips the ones Steam already knows about.",
+            f_bulk_title: "Import them all at once",
+            f_bulk_body: "Tick the games you want, review their artwork, and import the whole batch in one go instead of adding them one by one.",
+            f_drag_title: "Or just drop an executable",
+            f_drag_body: "Drop a game's .exe on the window and it suggests a name and a Steam match before anything is written.",
+            group_artwork: "Artwork",
+            f_variants_title: "Every artwork variant",
+            f_variants_body: "Click a slot to see every variant of the artwork, preview it full size, and apply the one you like.",
+            f_match_title: "Steam match",
+            f_match_body: "The artwork follows the Steam store page it is matched to, so official images stay correct when you change the match.",
+            f_sgdb_title: "SteamGridDB",
+            f_sgdb_body: "An optional community artwork source with many more variants, if you add a free API key in Preferences.",
+            group_steam: "Steam",
+            f_live_title: "Live artwork",
+            f_live_body: "Optional, off by default: applies most artwork to a running Steam without a restart.",
+            f_updates_title: "Automatic updates",
+            f_updates_body: "Checks once at every start, downloads the new version in the background, and applies it the next time you quit."
           },
           sk: {
             tagline: "Pridaj hry mimo Steamu do Steam knižnice so správnym artworkom a Big Picture obalmi.",
@@ -295,7 +651,31 @@
             download_windows: "Stiahnuť pre Windows x86_64",
             unavailable: "Zatiaľ nie je dostupné pre {0}",
             download_aria: "Stiahnuť {0} pre {1}, verzia {2}",
-            mode_aria: "Typ stiahnutia: {0}"
+            mode_aria: "Typ stiahnutia: {0}",
+            shot_open: "Pozri, čo to dokáže",
+            shot_open_aria: "Otvoriť prehľad funkcií",
+            showcase_title: "Čo to dokáže",
+            showcase_close_aria: "Zavrieť",
+            showcase_intro: "Pár vecí, ktoré nonsteam games dokáže, no z mriežky knižnice nie sú na prvý pohľad vidieť.",
+            group_import: "Import",
+            f_scan_title: "Preskenuje celý počítač",
+            f_scan_body: "Import hier z disku prehľadá počítač a nájde hry nainštalované mimo Steamu. Hry, ktoré už Steam pozná, preskočí.",
+            f_bulk_title: "Importuje ich naraz",
+            f_bulk_body: "Vyber hry, skontroluj ich artwork a naimportuj ich všetky naraz namiesto pridávania po jednej.",
+            f_drag_title: "Alebo stačí pretiahnuť súbor",
+            f_drag_body: "Pretiahni .exe súbor hry do okna a aplikácia navrhne názov aj zhodu na Steame ešte predtým, než čokoľvek zapíše.",
+            group_artwork: "Artwork",
+            f_variants_title: "Všetky varianty artworku",
+            f_variants_body: "Klikni na obrázok a zobrazia sa všetky varianty. Môžeš si ich pozrieť na celú obrazovku a použiť ten, ktorý sa ti páči.",
+            f_match_title: "Zhoda na Steame",
+            f_match_body: "Artwork sa berie zo stránky hry na Steame. Keď zmeníš zhodu, oficiálne obrázky sa aktualizujú podľa nej.",
+            f_sgdb_title: "SteamGridDB",
+            f_sgdb_body: "Voliteľný komunitný zdroj s oveľa väčším výberom variantov po pridaní bezplatného API kľúča v nastaveniach.",
+            group_steam: "Steam",
+            f_live_title: "Live artwork",
+            f_live_body: "Voliteľné, predvolene vypnuté: väčšinu artworku použije v bežiacom Steame bez reštartu.",
+            f_updates_title: "Automatické aktualizácie",
+            f_updates_body: "Pri každom štarte skontroluje novú verziu, stiahne ju na pozadí a použije pri ďalšom ukončení aplikácie."
           }
         },
         onApply: () => render(),
@@ -510,7 +890,57 @@
         if (event.key === "Escape" && state.open) {
           event.preventDefault();
           closeMenu(true);
+        } else if (event.key === "Escape" && showcaseOpen) {
+          event.preventDefault();
+          closeShowcase();
         }
+      });
+
+      const showcaseHit = document.getElementById("shot-hit");
+      const showcaseBackdrop = document.getElementById("showcase-backdrop");
+      const showcaseDialog = document.getElementById("showcase");
+      const showcaseClose = document.getElementById("showcase-close");
+      let showcaseOpen = false;
+      let showcaseReturnFocus = null;
+      let showcaseHideTimer = null;
+
+      function openShowcase() {
+        if (showcaseOpen) return;
+        if (state.open) closeMenu(false);
+        clearTimeout(showcaseHideTimer);
+        showcaseReturnFocus = document.activeElement;
+        showcaseOpen = true;
+        showcaseBackdrop.hidden = false;
+        showcaseDialog.hidden = false;
+        document.documentElement.classList.add("showcase-open");
+        requestAnimationFrame(() => {
+          showcaseBackdrop.classList.add("open");
+          showcaseClose.focus({ preventScroll: true });
+        });
+      }
+
+      function closeShowcase() {
+        if (!showcaseOpen) return;
+        showcaseOpen = false;
+        showcaseBackdrop.classList.remove("open");
+        document.documentElement.classList.remove("showcase-open");
+        const returnTo = showcaseReturnFocus;
+        showcaseReturnFocus = null;
+        showcaseHideTimer = setTimeout(() => {
+          if (!showcaseOpen) {
+            showcaseBackdrop.hidden = true;
+            showcaseDialog.hidden = true;
+          }
+        }, 190);
+        if (returnTo && typeof returnTo.focus === "function") {
+          returnTo.focus({ preventScroll: true });
+        }
+      }
+
+      showcaseHit.addEventListener("click", openShowcase);
+      showcaseClose.addEventListener("click", closeShowcase);
+      showcaseBackdrop.addEventListener("click", (event) => {
+        if (event.target === showcaseBackdrop) closeShowcase();
       });
 
       async function refreshLatest() {
