@@ -57,9 +57,6 @@ window.Adwaita = (function () {
         document.querySelectorAll("[data-i18n]").forEach((element) => {
           element.textContent = i18n.t(element.getAttribute("data-i18n"));
         });
-        document.querySelectorAll("[data-i18n-aria]").forEach((element) => {
-          element.setAttribute("aria-label", i18n.t(element.getAttribute("data-i18n-aria")));
-        });
         document.querySelectorAll(".lang button").forEach((button) => {
           button.setAttribute("aria-pressed", String(button.dataset.lang === lang));
         });
