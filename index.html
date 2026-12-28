@@ -130,9 +130,108 @@
       opacity: 1;
     }
 
+    /* Step switcher / flow bar inside the showcase dialog */
+    .showcase-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 10px 22px 0;
+      border-bottom: 1px solid var(--ring);
+      background: var(--window-bg);
+    }
+
+    .showcase-tab {
+      position: relative;
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 10px 11px;
+      border: 0;
+      background: transparent;
+      color: var(--muted-fg);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 140ms ease-out;
+    }
+
+    .showcase-tab::after {
+      content: "";
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: -1px;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transition: transform 180ms ease-out;
+    }
+
+    .showcase-tab:hover {
+      color: var(--window-fg);
+    }
+
+    .showcase-tab[aria-selected="true"] {
+      color: var(--window-fg);
+    }
+
+    .showcase-tab[aria-selected="true"]::after {
+      transform: scaleX(1);
+    }
+
+    .showcase-section[hidden] {
+      display: none;
+    }
+
+    .showcase-section {
+      animation: step-in 180ms ease-out;
+    }
+
+    @keyframes step-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .showcase-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 22px;
+      border-top: 1px solid var(--ring);
+      background: var(--window-bg);
+    }
+
+    .showcase-dots {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .showcase-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--control-hover);
+      transition: width 160ms ease-out, background-color 160ms ease-out;
+    }
+
+    .showcase-dot.active {
+      width: 18px;
+      background: var(--accent);
+    }
+
     .showcase-body {
       overflow-y: auto;
-      padding: 18px 22px 24px;
+      padding: 18px 22px 22px;
     }
 
     .showcase-intro {
@@ -563,11 +662,15 @@
           </button>
         </span>
       </div>
+      <div class="showcase-tabs" role="tablist" aria-label="Showcase steps">
+        <button class="showcase-tab" type="button" role="tab" aria-selected="true" data-step="0" data-i18n="tab_import">1 · Import</button>
+        <button class="showcase-tab" type="button" role="tab" aria-selected="false" data-step="1" data-i18n="tab_artwork">2 · Artwork</button>
+        <button class="showcase-tab" type="button" role="tab" aria-selected="false" data-step="2" data-i18n="tab_live">3 · Live</button>
+      </div>
       <div class="showcase-body">
-        <p class="showcase-intro" data-i18n="showcase_intro">A live preview of how nonsteam games works — click around inside each section.</p>
 
         <!-- 1. Import games from disk -->
-        <section class="showcase-section">
+        <section class="showcase-section" data-step-panel="0">
           <div class="showcase-section-head">
             <h2 data-i18n="sc_import_title">Import games from disk</h2>
             <p data-i18n="sc_import_desc">Scans your computer for games installed outside Steam, skips Steam games, and imports the ones you pick at once.</p>
@@ -631,7 +734,7 @@
         </section>
 
         <!-- 2. Artwork variants -->
-        <section class="showcase-section">
+        <section class="showcase-section" data-step-panel="1" hidden>
           <div class="showcase-section-head">
             <h2 data-i18n="sc_art_title">Artwork variants &amp; Steam match</h2>
             <p data-i18n="sc_art_desc">Every slot lets you browse official Steam artwork and optional SteamGridDB variants, then apply the one you prefer.</p>
@@ -673,7 +776,7 @@
         </section>
 
         <!-- 3. Live artwork & updates -->
-        <section class="showcase-section">
+        <section class="showcase-section" data-step-panel="2" hidden>
           <div class="showcase-section-head">
             <h2 data-i18n="sc_live_title">Live artwork &amp; updates</h2>
             <p data-i18n="sc_live_desc">Optionally apply artwork to a running Steam without restarting, and keep the app up to date automatically.</p>
@@ -696,6 +799,15 @@
             </div>
           </div>
         </section>
+      </div>
+      <div class="showcase-footer">
+        <button class="adw-btn-flat" id="showcase-prev" type="button" data-i18n="nav_back" disabled>Back</button>
+        <div class="showcase-dots" aria-hidden="true">
+          <span class="showcase-dot active" data-dot="0"></span>
+          <span class="showcase-dot" data-dot="1"></span>
+          <span class="showcase-dot" data-dot="2"></span>
+        </div>
+        <button class="adw-btn-suggested" id="showcase-next" type="button" data-i18n="nav_next">Next</button>
       </div>
     </section>
   </div>
@@ -896,6 +1008,12 @@
             shot_open_aria: "Open feature showcase",
             showcase_title: "What it can do",
             showcase_close_aria: "Close",
+            tab_import: "1 · Import",
+            tab_artwork: "2 · Artwork",
+            tab_live: "3 · Live",
+            nav_back: "Back",
+            nav_next: "Next",
+            nav_done: "Done",
             showcase_intro: "A live preview of how nonsteam games works — click around inside each section.",
             sc_import_title: "Import games from disk",
             sc_import_desc: "Scans your computer for games installed outside Steam, skips Steam games, and imports the ones you pick at once.",
@@ -952,6 +1070,12 @@
             shot_open_aria: "Otvoriť prehľad funkcií",
             showcase_title: "Čo to dokáže",
             showcase_close_aria: "Zavrieť",
+            tab_import: "1 · Import",
+            tab_artwork: "2 · Artwork",
+            tab_live: "3 · Live",
+            nav_back: "Späť",
+            nav_next: "Ďalej",
+            nav_done: "Hotovo",
             showcase_intro: "Živá ukážka toho, ako nonsteam games funguje — pokojne si v každej sekcii zaklikaj.",
             sc_import_title: "Import hier z disku",
             sc_import_desc: "Preskenuje počítač pre hry nainštalované mimo Steamu, preskočí Steam hry a naraz naimportuje tie, ktoré vyberieš.",
@@ -1335,6 +1459,35 @@
       });
 
       updateMockImportButton();
+
+      // Stepper flow inside the showcase dialog
+      const showcaseTabs = Array.from(document.querySelectorAll(".showcase-tab"));
+      const showcasePanels = Array.from(document.querySelectorAll("[data-step-panel]"));
+      const showcaseDots = Array.from(document.querySelectorAll(".showcase-dot"));
+      const showcasePrev = document.getElementById("showcase-prev");
+      const showcaseNext = document.getElementById("showcase-next");
+      let currentStep = 0;
+
+      function setShowcaseStep(step) {
+        currentStep = Math.max(0, Math.min(showcasePanels.length - 1, step));
+        showcaseTabs.forEach((tab, i) => tab.setAttribute("aria-selected", String(i === currentStep)));
+        showcasePanels.forEach((panel, i) => { panel.hidden = i !== currentStep; });
+        showcaseDots.forEach((dot, i) => dot.classList.toggle("active", i === currentStep));
+        showcasePrev.disabled = currentStep === 0;
+        showcaseNext.textContent = t(currentStep === showcasePanels.length - 1 ? "nav_done" : "nav_next");
+      }
+
+      showcaseTabs.forEach((tab) => {
+        tab.addEventListener("click", () => setShowcaseStep(Number(tab.dataset.step)));
+      });
+
+      showcasePrev.addEventListener("click", () => setShowcaseStep(currentStep - 1));
+      showcaseNext.addEventListener("click", () => {
+        if (currentStep === showcasePanels.length - 1) closeShowcase();
+        else setShowcaseStep(currentStep + 1);
+      });
+
+      setShowcaseStep(0);
 
       async function refreshLatest() {
         if (typeof fetch !== "function") return;
