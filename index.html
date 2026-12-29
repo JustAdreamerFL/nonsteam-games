@@ -23,6 +23,558 @@
     :root {
       --shot-width: min(760px, calc(100vw - 40px), max(280px, calc((100svh - 368px) * 1.1)));
     }
+
+    /* --------------------------------------------------------- showcase ---- */
+
+    /* The screenshot itself opens the feature view. */
+    .shot-hit {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: none;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 160ms ease-out;
+    }
+
+    .shot-hit:hover {
+      transform: scale(1.012);
+    }
+
+    .shot-hit:active {
+      transform: scale(1.004);
+    }
+
+    .shot-hit:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 4px;
+    }
+
+    .shot-hint {
+      position: absolute;
+      left: 50%;
+      bottom: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--menu-bg) 84%, transparent);
+      color: var(--menu-fg);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 0 0 1px var(--ring);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateX(-50%);
+      transition: opacity 140ms ease-out;
+      pointer-events: none;
+    }
+
+    .shot-hit:hover .shot-hint,
+    .shot-hit:focus-visible .shot-hint {
+      opacity: 1;
+    }
+
+    /* Touch screens have no hover to reveal the hint. */
+    @media (hover: none) {
+      .shot-hint {
+        opacity: 0.94;
+      }
+    }
+
+    .shot-hint svg {
+      width: 13px;
+      height: 13px;
+      flex: none;
+    }
+
+    /* The feature view: a dialog in the app's own window chrome. */
+    .showcase-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(19, 19, 23, 0.34);
+      opacity: 0;
+      transition: opacity 180ms ease-out;
+    }
+
+    .showcase-backdrop.open {
+      opacity: 1;
+    }
+
+    .showcase-backdrop[hidden],
+    .showcase[hidden] {
+      display: none;
+    }
+
+    .showcase {
+      width: min(620px, 100%);
+      max-height: min(84svh, 720px);
+      display: flex;
+      flex-direction: column;
+      transform: translateY(12px) scale(0.985);
+      opacity: 0;
+      transition: transform 180ms ease-out, opacity 180ms ease-out;
+    }
+
+    .showcase-backdrop.open .showcase {
+      transform: none;
+      opacity: 1;
+    }
+
+    /* Step switcher / flow bar inside the showcase dialog */
+    .showcase-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 10px 22px 0;
+      border-bottom: 1px solid var(--ring);
+      background: var(--window-bg);
+    }
+
+    .showcase-tab {
+      position: relative;
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 10px 11px;
+      border: 0;
+      background: transparent;
+      color: var(--muted-fg);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 140ms ease-out;
+    }
+
+    .showcase-tab::after {
+      content: "";
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: -1px;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transition: transform 180ms ease-out;
+    }
+
+    .showcase-tab:hover {
+      color: var(--window-fg);
+    }
+
+    .showcase-tab[aria-selected="true"] {
+      color: var(--window-fg);
+    }
+
+    .showcase-tab[aria-selected="true"]::after {
+      transform: scaleX(1);
+    }
+
+    .showcase-section[hidden] {
+      display: none;
+    }
+
+    .showcase-section {
+      animation: step-in 180ms ease-out;
+    }
+
+    @keyframes step-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .showcase-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 22px;
+      border-top: 1px solid var(--ring);
+      background: var(--window-bg);
+    }
+
+    .showcase-dots {
+      display: inline-flex;
+      gap: 6px;
+    }
+
+    .showcase-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--control-hover);
+      transition: width 160ms ease-out, background-color 160ms ease-out;
+    }
+
+    .showcase-dot.active {
+      width: 18px;
+      background: var(--accent);
+    }
+
+    .showcase-body {
+      overflow-y: auto;
+      padding: 18px 22px 22px;
+    }
+
+    .showcase-intro {
+      margin: 0 0 18px;
+      color: var(--muted-fg);
+      font-size: 14.5px;
+    }
+
+    .showcase-section + .showcase-section {
+      margin-top: 26px;
+    }
+
+    .showcase-section-head {
+      margin: 0 0 10px;
+    }
+
+    .showcase-section-head h2 {
+      margin: 0 0 2px;
+      color: var(--window-fg);
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .showcase-section-head p {
+      margin: 0;
+      color: var(--muted-fg);
+      font-size: 13.5px;
+      line-height: 1.4;
+    }
+
+    /* Authentic libadwaita PreferencesGroup card */
+    .adw-group {
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--menu-bg);
+      box-shadow: 0 0 0 1px var(--ring), 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .adw-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 46px;
+      padding: 9px 14px;
+    }
+
+    .adw-row + .adw-row {
+      border-top: 1px solid var(--ring);
+    }
+
+    .adw-row-main {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .adw-row-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--window-fg);
+      line-height: 1.3;
+    }
+
+    .adw-row-sub {
+      font-size: 12.5px;
+      color: var(--muted-fg);
+      line-height: 1.35;
+    }
+
+    .adw-group-label {
+      margin: 12px 0 6px 2px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--muted-fg);
+      letter-spacing: 0.01em;
+    }
+
+    /* Scan progress bar */
+    .adw-progress-wrap {
+      padding: 2px 14px 12px;
+    }
+
+    .adw-progress {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--control-bg);
+      overflow: hidden;
+    }
+
+    .adw-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 160ms ease-out;
+    }
+
+    .adw-progress-meta {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted-fg);
+    }
+
+    /* Checkbutton */
+    .adw-check {
+      appearance: none;
+      width: 19px;
+      height: 19px;
+      flex: none;
+      margin: 0;
+      border-radius: 5px;
+      border: 1.5px solid color-mix(in srgb, var(--window-fg) 26%, transparent);
+      background: transparent;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background-color 120ms ease-out, border-color 120ms ease-out;
+    }
+
+    .adw-check::after {
+      content: "";
+      width: 10px;
+      height: 6px;
+      border-left: 2px solid #ffffff;
+      border-bottom: 2px solid #ffffff;
+      transform: rotate(-45deg) translate(1px, -1px);
+      opacity: 0;
+    }
+
+    .adw-check:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .adw-check:checked::after {
+      opacity: 1;
+    }
+
+    .adw-row.clickable {
+      cursor: pointer;
+      transition: background-color 120ms ease-out;
+    }
+
+    .adw-row.clickable:hover {
+      background: var(--menu-hover);
+    }
+
+    /* Action bar under the mock Import dialog */
+    .adw-action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .adw-btn-flat,
+    .adw-btn-suggested {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 32px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 8px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 120ms ease-out, opacity 120ms ease-out;
+    }
+
+    .adw-btn-flat {
+      background: var(--control-bg);
+      color: var(--window-fg);
+    }
+
+    .adw-btn-flat:hover {
+      background: var(--control-hover);
+    }
+
+    .adw-btn-suggested {
+      background: var(--accent);
+      color: var(--accent-fg);
+    }
+
+    .adw-btn-suggested:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .adw-btn-suggested:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .adw-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--control-bg);
+      color: var(--muted-fg);
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    /* Artwork variant picker mockup */
+    .variant-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .variant-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--menu-bg);
+      box-shadow: 0 0 0 1px var(--ring);
+      cursor: pointer;
+      text-align: left;
+      transition: box-shadow 120ms ease-out, transform 120ms ease-out;
+    }
+
+    .variant-card:hover {
+      transform: translateY(-1px);
+    }
+
+    .variant-card[aria-pressed="true"] {
+      box-shadow: 0 0 0 2.5px var(--accent);
+    }
+
+    .variant-art {
+      aspect-ratio: 2 / 3;
+      width: 100%;
+      display: flex;
+      align-items: flex-end;
+      padding: 10px;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .variant-art.v1 {
+      background: linear-gradient(155deg, #274060 0%, #3b6b94 45%, #7ba4c7 100%);
+    }
+
+    .variant-art.v2 {
+      background: linear-gradient(155deg, #1b1d28 0%, #4b315d 52%, #d16b4f 100%);
+    }
+
+    .variant-art.v3 {
+      background: linear-gradient(155deg, #1f2f2b 0%, #2f6b5a 55%, #77b79c 100%);
+    }
+
+    .variant-label {
+      padding: 7px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--window-fg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .variant-check {
+      width: 14px;
+      height: 14px;
+      color: var(--accent-check);
+      opacity: 0;
+      flex: none;
+    }
+
+    .variant-card[aria-pressed="true"] .variant-check {
+      opacity: 1;
+    }
+
+    /* Adw.Switch */
+    .adw-switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      flex: none;
+      border: 0;
+      border-radius: 999px;
+      padding: 0;
+      background: color-mix(in srgb, var(--window-fg) 20%, transparent);
+      cursor: pointer;
+      transition: background-color 140ms ease-out;
+    }
+
+    .adw-switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+      transition: transform 140ms ease-out;
+    }
+
+    .adw-switch[aria-checked="true"] {
+      background: var(--accent);
+    }
+
+    .adw-switch[aria-checked="true"]::after {
+      transform: translateX(20px);
+    }
+
+    html.showcase-open {
+      overflow: hidden;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .showcase-backdrop {
+        background: rgba(0, 0, 0, 0.55);
+      }
+    }
+
+    @media (max-width: 430px) {
+      .showcase-backdrop {
+        padding: 12px;
+      }
+
+      .showcase-body {
+        padding: 16px 16px 18px;
+      }
+    }
   </style>
 </head>
 <body data-release="v0.3.93" data-release-source="fallback">
@@ -36,8 +588,17 @@
       <h1 class="title">nonsteam games</h1>
     </header>
     <figure class="shot plain scheme-swap">
-      <img class="light-only" src="assets/screenshot-light.png" width="834" height="760" alt="nonsteam games library with six game artwork cards" draggable="false">
-      <img class="dark-only" src="assets/screenshot-dark.png" width="834" height="760" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
+      <button class="shot-hit" id="shot-hit" type="button" aria-haspopup="dialog" aria-controls="showcase" data-i18n-aria="shot_open_aria">
+        <img class="light-only" src="assets/screenshot-light.png" width="834" height="760" alt="nonsteam games library with six game artwork cards" draggable="false">
+        <img class="dark-only" src="assets/screenshot-dark.png" width="834" height="760" alt="nonsteam games library with six game artwork cards in the dark theme" draggable="false">
+        <span class="shot-hint" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+            <path d="M5.5 2.5v11M2.5 5.5h11M13.5 10.5v-11M10.5 13.5h-11"/>
+            <path d="M3 3l2 2M13 3l-2 2M13 13l-2-2M3 13l2-2"/>
+          </svg>
+          <span data-i18n="shot_open">See what it can do</span>
+        </span>
+      </button>
     </figure>
     <p class="tagline" data-i18n="tagline">Add non-Steam games to Steam with proper library artwork and Big Picture covers.</p>
     <div class="actions">
@@ -90,6 +651,166 @@
       <span>GitHub</span>
     </a>
   </footer>
+  <div class="showcase-backdrop" id="showcase-backdrop" hidden>
+    <section class="window showcase" id="showcase" role="dialog" aria-modal="true" aria-labelledby="showcase-title" hidden>
+      <div class="window-bar">
+        <span></span>
+        <span class="window-title" id="showcase-title" data-i18n="showcase_title">What it can do</span>
+        <span class="window-controls">
+          <button class="control close" id="showcase-close" type="button" data-i18n-aria="showcase_close_aria" aria-label="Close">
+            <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m2.5 2.5 7 7m0-7-7 7"/></svg>
+          </button>
+        </span>
+      </div>
+      <div class="showcase-tabs" role="tablist" aria-label="Showcase steps">
+        <button class="showcase-tab" type="button" role="tab" aria-selected="true" data-step="0" data-i18n="tab_import">1 · Import</button>
+        <button class="showcase-tab" type="button" role="tab" aria-selected="false" data-step="1" data-i18n="tab_artwork">2 · Artwork</button>
+        <button class="showcase-tab" type="button" role="tab" aria-selected="false" data-step="2" data-i18n="tab_live">3 · Live</button>
+      </div>
+      <div class="showcase-body">
+
+        <!-- 1. Import games from disk -->
+        <section class="showcase-section" data-step-panel="0">
+          <div class="showcase-section-head">
+            <h2 data-i18n="sc_import_title">Import games from disk</h2>
+            <p data-i18n="sc_import_desc">Scans your computer for games installed outside Steam, skips Steam games, and imports the ones you pick at once.</p>
+          </div>
+
+          <div class="adw-group">
+            <div class="adw-row">
+              <div class="adw-row-main">
+                <div class="adw-row-title" id="mock-scan-status" data-i18n="mock_scan_done">Scan complete</div>
+                <div class="adw-row-sub" id="mock-scan-sub" data-i18n="mock_scan_sub">Found 4 games outside Steam</div>
+              </div>
+              <button class="adw-btn-flat" id="mock-rescan" type="button" data-i18n="mock_rescan">Scan again</button>
+            </div>
+            <div class="adw-progress-wrap">
+              <div class="adw-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="mock-progress">
+                <div class="adw-progress-fill" id="mock-progress-fill" style="width: 100%"></div>
+              </div>
+              <div class="adw-progress-meta">
+                <span id="mock-scan-path">/Games/</span>
+                <span id="mock-scan-pct">100%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="adw-group-label" data-i18n="mock_found_games">Found games</div>
+          <div class="adw-group" id="mock-games">
+            <label class="adw-row clickable">
+              <div class="adw-row-main">
+                <div class="adw-row-title">Factorio</div>
+                <div class="adw-row-sub">factorio/bin/x64/factorio</div>
+              </div>
+              <input class="adw-check mock-game-check" type="checkbox" checked>
+            </label>
+            <label class="adw-row clickable">
+              <div class="adw-row-main">
+                <div class="adw-row-title">Forza Horizon 4</div>
+                <div class="adw-row-sub">ForzaHorizon4/ForzaHorizon4.exe</div>
+              </div>
+              <input class="adw-check mock-game-check" type="checkbox" checked>
+            </label>
+            <label class="adw-row clickable">
+              <div class="adw-row-main">
+                <div class="adw-row-title">God of War Ragnarök</div>
+                <div class="adw-row-sub">GoWR/GoWR.exe</div>
+              </div>
+              <input class="adw-check mock-game-check" type="checkbox" checked>
+            </label>
+            <label class="adw-row clickable">
+              <div class="adw-row-main">
+                <div class="adw-row-title">Mirror's Edge</div>
+                <div class="adw-row-sub">MirrorsEdge/Binaries/MirrorsEdge.exe</div>
+              </div>
+              <input class="adw-check mock-game-check" type="checkbox" checked>
+            </label>
+          </div>
+
+          <div class="adw-action-bar">
+            <span class="adw-badge" id="mock-import-note" data-i18n="mock_skip_steam">Steam games skipped</span>
+            <button class="adw-btn-suggested" id="mock-import-btn" type="button">Import (4)</button>
+          </div>
+        </section>
+
+        <!-- 2. Artwork variants -->
+        <section class="showcase-section" data-step-panel="1" hidden>
+          <div class="showcase-section-head">
+            <h2 data-i18n="sc_art_title">Artwork variants &amp; Steam match</h2>
+            <p data-i18n="sc_art_desc">Every slot lets you browse official Steam artwork and optional SteamGridDB variants, then apply the one you prefer.</p>
+          </div>
+
+          <div class="adw-group">
+            <div class="adw-row">
+              <div class="adw-row-main">
+                <div class="adw-row-title" data-i18n="mock_match_title">Steam match</div>
+                <div class="adw-row-sub">Forza Horizon 4 · Steam store</div>
+              </div>
+              <span class="adw-badge" id="mock-variant-badge">Official</span>
+            </div>
+          </div>
+
+          <div class="variant-grid" role="group" aria-label="Artwork variants">
+            <button class="variant-card" type="button" aria-pressed="true" data-variant="Official">
+              <span class="variant-art v1">Forza Horizon 4</span>
+              <span class="variant-label">
+                <span data-i18n="mock_var_official">Official</span>
+                <svg class="variant-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.25 3 3 6-6.5"/></svg>
+              </span>
+            </button>
+            <button class="variant-card" type="button" aria-pressed="false" data-variant="SteamGridDB #1">
+              <span class="variant-art v2">Forza Horizon 4</span>
+              <span class="variant-label">
+                <span>GridDB #1</span>
+                <svg class="variant-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.25 3 3 6-6.5"/></svg>
+              </span>
+            </button>
+            <button class="variant-card" type="button" aria-pressed="false" data-variant="SteamGridDB #2">
+              <span class="variant-art v3">Forza Horizon 4</span>
+              <span class="variant-label">
+                <span>GridDB #2</span>
+                <svg class="variant-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.25 3 3 6-6.5"/></svg>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 3. Live artwork & updates -->
+        <section class="showcase-section" data-step-panel="2" hidden>
+          <div class="showcase-section-head">
+            <h2 data-i18n="sc_live_title">Live artwork &amp; updates</h2>
+            <p data-i18n="sc_live_desc">Optionally apply artwork to a running Steam without restarting, and keep the app up to date automatically.</p>
+          </div>
+
+          <div class="adw-group">
+            <div class="adw-row">
+              <div class="adw-row-main">
+                <div class="adw-row-title" data-i18n="f_live_title">Live artwork</div>
+                <div class="adw-row-sub" id="mock-live-sub" data-i18n="mock_live_off">Off — restart Steam to see new artwork</div>
+              </div>
+              <button class="adw-switch" id="mock-live-switch" type="button" role="switch" aria-checked="false" aria-label="Live artwork"></button>
+            </div>
+            <div class="adw-row">
+              <div class="adw-row-main">
+                <div class="adw-row-title" data-i18n="f_updates_title">Automatic updates</div>
+                <div class="adw-row-sub" data-i18n="f_updates_body">Checks once at every start, downloads the new version in the background, and applies it the next time you quit.</div>
+              </div>
+              <span class="adw-badge" data-i18n="mock_on">On</span>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="showcase-footer">
+        <button class="adw-btn-flat" id="showcase-prev" type="button" data-i18n="nav_back" disabled>Back</button>
+        <div class="showcase-dots" aria-hidden="true">
+          <span class="showcase-dot active" data-dot="0"></span>
+          <span class="showcase-dot" data-dot="1"></span>
+          <span class="showcase-dot" data-dot="2"></span>
+        </div>
+        <button class="adw-btn-suggested" id="showcase-next" type="button" data-i18n="nav_next">Next</button>
+      </div>
+    </section>
+  </div>
   <script src="shared/adwaita.js"></script>
   <script>
     (() => {
@@ -282,7 +1003,56 @@
             download_windows: "Download for Windows x86_64",
             unavailable: "Not currently available for {0}",
             download_aria: "Download {0} for {1}, version {2}",
-            mode_aria: "Download type: {0}"
+            mode_aria: "Download type: {0}",
+            shot_open: "See what it can do",
+            shot_open_aria: "Open feature showcase",
+            showcase_title: "What it can do",
+            showcase_close_aria: "Close",
+            tab_import: "1 · Import",
+            tab_artwork: "2 · Artwork",
+            tab_live: "3 · Live",
+            nav_back: "Back",
+            nav_next: "Next",
+            nav_done: "Done",
+            showcase_intro: "A live preview of how nonsteam games works — click around inside each section.",
+            sc_import_title: "Import games from disk",
+            sc_import_desc: "Scans your computer for games installed outside Steam, skips Steam games, and imports the ones you pick at once.",
+            mock_scan_done: "Scan complete",
+            mock_scan_running: "Scanning for games…",
+            mock_scan_sub: "Found 4 games outside Steam",
+            mock_rescan: "Scan again",
+            mock_found_games: "Found games",
+            mock_skip_steam: "Steam games skipped",
+            mock_imported: "Imported {0} games",
+            mock_import_btn: "Import ({0})",
+            sc_art_title: "Artwork variants & Steam match",
+            sc_art_desc: "Every slot lets you browse official Steam artwork and optional SteamGridDB variants, then apply the one you prefer.",
+            mock_match_title: "Steam match",
+            mock_var_official: "Official",
+            sc_live_title: "Live artwork & updates",
+            sc_live_desc: "Optionally apply artwork to a running Steam without restarting, and keep the app up to date automatically.",
+            mock_live_off: "Off — restart Steam to see new artwork",
+            mock_live_on: "On — applies to running Steam without a restart",
+            mock_on: "On",
+            group_import: "Import",
+            f_scan_title: "Scan the whole computer",
+            f_scan_body: "Import games from disk searches this computer for games installed outside Steam and skips the ones Steam already knows about.",
+            f_bulk_title: "Import them all at once",
+            f_bulk_body: "Tick the games you want, review their artwork, and import the whole batch in one go instead of adding them one by one.",
+            f_drag_title: "Or just drop an executable",
+            f_drag_body: "Drop a game's .exe on the window and it suggests a name and a Steam match before anything is written.",
+            group_artwork: "Artwork",
+            f_variants_title: "Every artwork variant",
+            f_variants_body: "Click a slot to see every variant of the artwork, preview it full size, and apply the one you like.",
+            f_match_title: "Steam match",
+            f_match_body: "The artwork follows the Steam store page it is matched to, so official images stay correct when you change the match.",
+            f_sgdb_title: "SteamGridDB",
+            f_sgdb_body: "An optional community artwork source with many more variants, if you add a free API key in Preferences.",
+            group_steam: "Steam",
+            f_live_title: "Live artwork",
+            f_live_body: "Optional, off by default: applies most artwork to a running Steam without a restart.",
+            f_updates_title: "Automatic updates",
+            f_updates_body: "Checks once at every start, downloads the new version in the background, and applies it the next time you quit."
           },
           sk: {
             tagline: "Pridaj hry mimo Steamu do Steam knižnice so správnym artworkom a Big Picture obalmi.",
@@ -295,7 +1065,56 @@
             download_windows: "Stiahnuť pre Windows x86_64",
             unavailable: "Zatiaľ nie je dostupné pre {0}",
             download_aria: "Stiahnuť {0} pre {1}, verzia {2}",
-            mode_aria: "Typ stiahnutia: {0}"
+            mode_aria: "Typ stiahnutia: {0}",
+            shot_open: "Pozri, čo to dokáže",
+            shot_open_aria: "Otvoriť prehľad funkcií",
+            showcase_title: "Čo to dokáže",
+            showcase_close_aria: "Zavrieť",
+            tab_import: "1 · Import",
+            tab_artwork: "2 · Artwork",
+            tab_live: "3 · Live",
+            nav_back: "Späť",
+            nav_next: "Ďalej",
+            nav_done: "Hotovo",
+            showcase_intro: "Živá ukážka toho, ako nonsteam games funguje — pokojne si v každej sekcii zaklikaj.",
+            sc_import_title: "Import hier z disku",
+            sc_import_desc: "Preskenuje počítač pre hry nainštalované mimo Steamu, preskočí Steam hry a naraz naimportuje tie, ktoré vyberieš.",
+            mock_scan_done: "Skenovanie dokončené",
+            mock_scan_running: "Hľadám hry…",
+            mock_scan_sub: "Nájdené 4 hry mimo Steamu",
+            mock_rescan: "Skenovať znova",
+            mock_found_games: "Nájdené hry",
+            mock_skip_steam: "Steam hry preskočené",
+            mock_imported: "Importovaných hier: {0}",
+            mock_import_btn: "Importovať ({0})",
+            sc_art_title: "Varianty artworku a zhoda na Steame",
+            sc_art_desc: "Pri každom obrázku môžeš prezerať oficiálny Steam artwork aj voliteľné SteamGridDB varianty a použiť ten najlepší.",
+            mock_match_title: "Zhoda na Steame",
+            mock_var_official: "Oficiálny",
+            sc_live_title: "Live artwork a aktualizácie",
+            sc_live_desc: "Voliteľne aplikuje artwork do bežiaceho Steamu bez reštartu a aplikáciu udržiava automaticky aktuálnu.",
+            mock_live_off: "Vypnuté — pre nový artwork reštartuj Steam",
+            mock_live_on: "Zapnuté — aplikuje sa do bežiaceho Steamu bez reštartu",
+            mock_on: "Zapnuté",
+            group_import: "Import",
+            f_scan_title: "Preskenuje celý počítač",
+            f_scan_body: "Import hier z disku prehľadá počítač a nájde hry nainštalované mimo Steamu. Hry, ktoré už Steam pozná, preskočí.",
+            f_bulk_title: "Importuje ich naraz",
+            f_bulk_body: "Vyber hry, skontroluj ich artwork a naimportuj ich všetky naraz namiesto pridávania po jednej.",
+            f_drag_title: "Alebo stačí pretiahnuť súbor",
+            f_drag_body: "Pretiahni .exe súbor hry do okna a aplikácia navrhne názov aj zhodu na Steame ešte predtým, než čokoľvek zapíše.",
+            group_artwork: "Artwork",
+            f_variants_title: "Všetky varianty artworku",
+            f_variants_body: "Klikni na obrázok a zobrazia sa všetky varianty. Môžeš si ich pozrieť na celú obrazovku a použiť ten, ktorý sa ti páči.",
+            f_match_title: "Zhoda na Steame",
+            f_match_body: "Artwork sa berie zo stránky hry na Steame. Keď zmeníš zhodu, oficiálne obrázky sa aktualizujú podľa nej.",
+            f_sgdb_title: "SteamGridDB",
+            f_sgdb_body: "Voliteľný komunitný zdroj s oveľa väčším výberom variantov po pridaní bezplatného API kľúča v nastaveniach.",
+            group_steam: "Steam",
+            f_live_title: "Live artwork",
+            f_live_body: "Voliteľné, predvolene vypnuté: väčšinu artworku použije v bežiacom Steame bez reštartu.",
+            f_updates_title: "Automatické aktualizácie",
+            f_updates_body: "Pri každom štarte skontroluje novú verziu, stiahne ju na pozadí a použije pri ďalšom ukončení aplikácie."
           }
         },
         onApply: () => render(),
@@ -510,8 +1329,165 @@
         if (event.key === "Escape" && state.open) {
           event.preventDefault();
           closeMenu(true);
+        } else if (event.key === "Escape" && showcaseOpen) {
+          event.preventDefault();
+          closeShowcase();
         }
       });
+
+      const showcaseHit = document.getElementById("shot-hit");
+      const showcaseBackdrop = document.getElementById("showcase-backdrop");
+      const showcaseDialog = document.getElementById("showcase");
+      const showcaseClose = document.getElementById("showcase-close");
+      let showcaseOpen = false;
+      let showcaseReturnFocus = null;
+      let showcaseHideTimer = null;
+
+      function openShowcase() {
+        if (showcaseOpen) return;
+        if (state.open) closeMenu(false);
+        clearTimeout(showcaseHideTimer);
+        showcaseReturnFocus = document.activeElement;
+        showcaseOpen = true;
+        showcaseBackdrop.hidden = false;
+        showcaseDialog.hidden = false;
+        document.documentElement.classList.add("showcase-open");
+        requestAnimationFrame(() => {
+          showcaseBackdrop.classList.add("open");
+          showcaseClose.focus({ preventScroll: true });
+        });
+      }
+
+      function closeShowcase() {
+        if (!showcaseOpen) return;
+        showcaseOpen = false;
+        showcaseBackdrop.classList.remove("open");
+        document.documentElement.classList.remove("showcase-open");
+        const returnTo = showcaseReturnFocus;
+        showcaseReturnFocus = null;
+        showcaseHideTimer = setTimeout(() => {
+          if (!showcaseOpen) {
+            showcaseBackdrop.hidden = true;
+            showcaseDialog.hidden = true;
+          }
+        }, 190);
+        if (returnTo && typeof returnTo.focus === "function") {
+          returnTo.focus({ preventScroll: true });
+        }
+      }
+
+      showcaseHit.addEventListener("click", openShowcase);
+      showcaseClose.addEventListener("click", closeShowcase);
+      showcaseBackdrop.addEventListener("click", (event) => {
+        if (event.target === showcaseBackdrop) closeShowcase();
+      });
+
+      // Interactive showcase previews
+      const mockScanStatus = document.getElementById("mock-scan-status");
+      const mockScanSub = document.getElementById("mock-scan-sub");
+      const mockRescan = document.getElementById("mock-rescan");
+      const mockProgress = document.getElementById("mock-progress");
+      const mockProgressFill = document.getElementById("mock-progress-fill");
+      const mockScanPath = document.getElementById("mock-scan-path");
+      const mockScanPct = document.getElementById("mock-scan-pct");
+      const mockImportNote = document.getElementById("mock-import-note");
+      const mockImportBtn = document.getElementById("mock-import-btn");
+      const mockGameChecks = Array.from(document.querySelectorAll(".mock-game-check"));
+      const mockVariantCards = Array.from(document.querySelectorAll(".variant-card"));
+      const mockVariantBadge = document.getElementById("mock-variant-badge");
+      const mockLiveSwitch = document.getElementById("mock-live-switch");
+      const mockLiveSub = document.getElementById("mock-live-sub");
+
+      function updateMockImportButton() {
+        const count = mockGameChecks.filter((c) => c.checked).length;
+        mockImportBtn.textContent = t("mock_import_btn", count);
+        mockImportBtn.disabled = count === 0;
+      }
+
+      mockGameChecks.forEach((check) => {
+        check.addEventListener("change", () => {
+          mockImportNote.textContent = t("mock_skip_steam");
+          updateMockImportButton();
+        });
+      });
+
+      mockImportBtn.addEventListener("click", () => {
+        const count = mockGameChecks.filter((c) => c.checked).length;
+        if (!count) return;
+        mockImportNote.textContent = t("mock_imported", count);
+      });
+
+      let scanTimer = null;
+      const scanPaths = ["/Games/", "/home/user/.local/share/", "/mnt/data/Games/", "/Games/"];
+      mockRescan.addEventListener("click", () => {
+        clearInterval(scanTimer);
+        let pct = 0;
+        mockScanStatus.textContent = t("mock_scan_running");
+        mockScanSub.textContent = "…";
+        mockImportNote.textContent = t("mock_skip_steam");
+        mockProgressFill.style.width = "0%";
+        mockProgress.setAttribute("aria-valuenow", "0");
+        mockScanPct.textContent = "0%";
+        mockRescan.disabled = true;
+
+        scanTimer = setInterval(() => {
+          pct = Math.min(100, pct + 14);
+          mockProgressFill.style.width = `${pct}%`;
+          mockProgress.setAttribute("aria-valuenow", String(pct));
+          mockScanPct.textContent = `${pct}%`;
+          mockScanPath.textContent = scanPaths[Math.min(scanPaths.length - 1, Math.floor(pct / 30))];
+          if (pct >= 100) {
+            clearInterval(scanTimer);
+            mockScanStatus.textContent = t("mock_scan_done");
+            mockScanSub.textContent = t("mock_scan_sub");
+            mockRescan.disabled = false;
+          }
+        }, 120);
+      });
+
+      mockVariantCards.forEach((card) => {
+        card.addEventListener("click", () => {
+          mockVariantCards.forEach((c) => c.setAttribute("aria-pressed", String(c === card)));
+          mockVariantBadge.textContent = card.dataset.variant;
+        });
+      });
+
+      mockLiveSwitch.addEventListener("click", () => {
+        const next = mockLiveSwitch.getAttribute("aria-checked") !== "true";
+        mockLiveSwitch.setAttribute("aria-checked", String(next));
+        mockLiveSub.textContent = t(next ? "mock_live_on" : "mock_live_off");
+      });
+
+      updateMockImportButton();
+
+      // Stepper flow inside the showcase dialog
+      const showcaseTabs = Array.from(document.querySelectorAll(".showcase-tab"));
+      const showcasePanels = Array.from(document.querySelectorAll("[data-step-panel]"));
+      const showcaseDots = Array.from(document.querySelectorAll(".showcase-dot"));
+      const showcasePrev = document.getElementById("showcase-prev");
+      const showcaseNext = document.getElementById("showcase-next");
+      let currentStep = 0;
+
+      function setShowcaseStep(step) {
+        currentStep = Math.max(0, Math.min(showcasePanels.length - 1, step));
+        showcaseTabs.forEach((tab, i) => tab.setAttribute("aria-selected", String(i === currentStep)));
+        showcasePanels.forEach((panel, i) => { panel.hidden = i !== currentStep; });
+        showcaseDots.forEach((dot, i) => dot.classList.toggle("active", i === currentStep));
+        showcasePrev.disabled = currentStep === 0;
+        showcaseNext.textContent = t(currentStep === showcasePanels.length - 1 ? "nav_done" : "nav_next");
+      }
+
+      showcaseTabs.forEach((tab) => {
+        tab.addEventListener("click", () => setShowcaseStep(Number(tab.dataset.step)));
+      });
+
+      showcasePrev.addEventListener("click", () => setShowcaseStep(currentStep - 1));
+      showcaseNext.addEventListener("click", () => {
+        if (currentStep === showcasePanels.length - 1) closeShowcase();
+        else setShowcaseStep(currentStep + 1);
+      });
+
+      setShowcaseStep(0);
 
       async function refreshLatest() {
         if (typeof fetch !== "function") return;
